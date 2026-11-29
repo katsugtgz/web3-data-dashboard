@@ -114,13 +114,13 @@ describe('domain bindings', () => {
     expect(findReviewedTask(feedItem({ domain: 'flop.finance' }), wwwRegistry)).toBeNull();
   });
 
-  test('fall back to the hostname of a known link only when the item declares no domain', () => {
+  test('does not fall back to item.links when domain is unset (strict D2 lookup)', () => {
     const knownLink = { url: 'https://flop.finance/docs?ref=1', known: true };
     const unknownLink = { url: 'https://flop.finance/', known: false };
     const knownSubdomainLink = { url: 'https://ask.flop.finance/docs', known: true };
-    expect(findReviewedTask(feedItem({ domain: undefined, links: [unknownLink, knownSubdomainLink, knownLink] }), registry)?.entry.task_id).toBe(FLOP);
-    expect(findReviewedTask(feedItem({ domain: undefined, links: [unknownLink, knownSubdomainLink] }), registry)).toBeNull();
-    // A declared domain is the only key once present: links never override it.
+    expect(findReviewedTask(feedItem({ domain: undefined, links: [knownLink] }), registry)).toBeNull();
+    expect(findReviewedTask(feedItem({ domain: undefined, links: [unknownLink, knownSubdomainLink, knownLink] }), registry)).toBeNull();
+    // A declared domain is the only domain key; links never substitute or override it.
     expect(findReviewedTask(feedItem({ domain: 'other.test', links: [knownLink] }), registry)).toBeNull();
   });
 });
@@ -200,7 +200,7 @@ describe('invalid input', () => {
 
   test('keeps a synthetic fixture unbound: a manifest that binds one matches nothing', () => {
     const bindings: [string, Bindings][] = [
-      ['voucher-demo', { feed_ids: ['abc'] }],
+      ['voucher-demo', { feed_ids: ['0123456789abcdef0123456789abcdef01234567'] }],
       ['voucher-demo', { card_ids: [FLOP_CARD_ID] }],
       ['browser-email-demo', { domains: ['demo.test'] }],
     ];
@@ -226,6 +226,23 @@ describe('bundled synthetic fixtures', () => {
 });
 
 describe('task registry source', () => {
+  test('buildTaskRegistry and findReviewedTask run synchronously with zero network calls', () => {
+    const realFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = (() => {
+      calls += 1;
+      throw new Error('taskRegistry must not touch the network');
+    }) as unknown as typeof fetch;
+    try {
+      const registry = buildTaskRegistry(bundledManifest, RAW_REFS);
+      expect(findReviewedTask(feedItem({ id: FLOP_FEED_IDS[0] }), registry)?.entry.task_id).toBe(FLOP);
+      expect(findReviewedTask(card({ url: 'https://unrelated.test/' }), registry)).toBeNull();
+      expect(calls).toBe(0);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   test('holds no network call: the bundled files are its only source of task data', () => {
     const source = readFileSync(join(import.meta.dir, 'taskRegistry.ts'), 'utf8');
     for (const token of ['fetch(', 'import(', 'XMLHttpRequest']) {

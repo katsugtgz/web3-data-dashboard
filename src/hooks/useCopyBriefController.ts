@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentProfile, Card, FeedItem } from '../../shared/types';
-import { buildBrief, describeBrief, isFeedItem } from '../lib/agentBrief';
+import { buildBrief, describeBrief, isFeedItem, RISK_BLOCKED_MESSAGE } from '../lib/agentBrief';
 import { copyText } from '../lib/clipboard';
 import { formatProjectTitle } from '../lib/feedDisplay';
-import type { TaskRegistry } from '../lib/taskRegistry';
 
 export type CopyRegion = 'page' | 'detail' | 'profile';
 
@@ -87,9 +86,14 @@ export function getRefBaseUrl(): string | undefined {
   }
 }
 
+/** Builds a brief with the page's task-reference base URL so Copy, Preview, and Download emit identical bytes. */
+export function buildPageBrief(target: FeedItem | Card, profile: AgentProfile): string | null {
+  return buildBrief(target, profile, { refBaseUrl: getRefBaseUrl() });
+}
+
 /** What to tell the user after a brief reaches the clipboard: the reviewed playbook, or a brief built from item data. */
-export function briefCopiedMessage(target: FeedItem | Card, label: string, isWarn: boolean, registry?: TaskRegistry): string {
-  const { verified, revision } = describeBrief(target, registry);
+export function briefCopiedMessage(target: FeedItem | Card, label: string, isWarn: boolean): string {
+  const { verified, revision } = describeBrief(target);
   if (!verified) {
     return isWarn ? `Copied ${label} brief (WARN item: verify links before running).` : `Copied ${label} agent brief to clipboard.`;
   }
@@ -153,9 +157,9 @@ export function useCopyBriefController(input: CopyControllerInput): CopyControll
   const executeCopyBrief = useCallback(
     (target: FeedItem | Card, activeProfile: AgentProfile, region: CopyRegion, notice = '') => {
       const seq = ++copySeqRef.current;
-      const md = buildBrief(target, activeProfile, { refBaseUrl: getRefBaseUrl() });
+      const md = buildPageBrief(target, activeProfile);
       if (!md) {
-        reportOutcome(region, `Brief unavailable for RISK items.${notice}`, 'warn');
+        reportOutcome(region, `${RISK_BLOCKED_MESSAGE}${notice}`, 'warn');
         return;
       }
       void copyText(md).then(ok => {

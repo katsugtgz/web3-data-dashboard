@@ -71,29 +71,25 @@ export async function validatePagesDataDir(dataDir: string): Promise<void> {
   }
 }
 
-export async function copyAndValidateSnapshots(srcDir: string, destDir: string): Promise<string[]> {
+async function copyJsonFiles(srcDir: string, destDir: string, label: string): Promise<string[]> {
   await mkdir(destDir, { recursive: true });
-  const files = await readdir(srcDir);
-  const copied: string[] = [];
+  const files = (await readdir(srcDir)).filter(file => file.endsWith('.json'));
   for (const file of files) {
-    if (!file.endsWith('.json')) continue;
     await copyFile(join(srcDir, file), join(destDir, file));
-    copied.push(file);
-    console.log(`${destDir}/${file} copied`);
+    console.log(`${label}: ${destDir}/${file} copied`);
   }
+  return files;
+}
+
+export async function copyAndValidateSnapshots(srcDir: string, destDir: string): Promise<string[]> {
+  const copied = await copyJsonFiles(srcDir, destDir, 'snapshot');
   await validatePagesDataDir(destDir);
   return copied;
 }
 
 /** Copies the task manifest and its references byte for byte: the manifest pins each reference by hash. */
 export async function copyTaskRefs(srcDir: string, destDir: string): Promise<string[]> {
-  await mkdir(destDir, { recursive: true });
-  const files = (await readdir(srcDir)).filter((file) => file.endsWith('.json'));
-  for (const file of files) {
-    await copyFile(join(srcDir, file), join(destDir, file));
-    console.log(`${destDir}/${file} copied`);
-  }
-  return files;
+  return copyJsonFiles(srcDir, destDir, 'task-ref');
 }
 
 /** Throws unless the task manifest and every reference it pins pass the integrity gate under `rootDir`. */

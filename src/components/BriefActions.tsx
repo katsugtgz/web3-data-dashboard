@@ -1,7 +1,7 @@
 import type { AgentProfile, Card, FeedItem } from '../../shared/types';
-import { buildBrief, describeBrief } from '../lib/agentBrief';
+import { describeBrief, RISK_BLOCKED_MESSAGE } from '../lib/agentBrief';
 import { downloadMarkdown } from '../lib/clipboard';
-import { getRefBaseUrl } from '../hooks/useCopyBriefController';
+import { buildPageBrief } from '../hooks/useCopyBriefController';
 import { CopyIcon, DownloadIcon, EyeIcon, EyeOffIcon, InfoIcon, ShieldAlertIcon, ShieldCheckIcon } from './Icons';
 
 interface Props<T extends FeedItem | Card> {
@@ -45,7 +45,7 @@ export function BriefActions<T extends FeedItem | Card>({
     return (
       <div className="dlg-risk-callout">
         <ShieldAlertIcon size={15} className="dlg-risk-icon" />
-        <p className="note risk-blocked">Brief unavailable for RISK items.</p>
+        <p className="note risk-blocked">{RISK_BLOCKED_MESSAGE}</p>
       </div>
     );
   }
@@ -65,7 +65,7 @@ export function BriefActions<T extends FeedItem | Card>({
         className="chip"
         onClick={() => {
           // Same context as Copy and Preview, so all three produce the same bytes.
-          const md = buildBrief(target, profile, { refBaseUrl: getRefBaseUrl() });
+          const md = buildPageBrief(target, profile);
           if (md) downloadMarkdown(`${slug}-agent-brief.md`, md);
         }}
       >

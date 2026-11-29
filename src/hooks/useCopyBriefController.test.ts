@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import type { Card, FeedItem } from '../../shared/types';
-import { briefCopiedMessage, formatCopyBlockedMessage, getRefBaseUrl, resolveLiveBriefTarget } from './useCopyBriefController';
+import type { AgentProfile, Card, FeedItem } from '../../shared/types';
+import { buildBrief } from '../lib/agentBrief';
+import { briefCopiedMessage, buildPageBrief, formatCopyBlockedMessage, getRefBaseUrl, resolveLiveBriefTarget } from './useCopyBriefController';
 
 function makeCard(over: Partial<Card> = {}): Card {
   return {
@@ -119,6 +120,36 @@ describe('getRefBaseUrl', () => {
       expect(base.origin).toBe('https://example.github.io');
       expect(base.pathname.endsWith('data/tasks/')).toBe(true);
       expect(new URL('flop-testnet-voucher.v1.json', base).pathname.endsWith('/data/tasks/flop-testnet-voucher.v1.json')).toBe(true);
+    } finally {
+      scope.window = previous;
+    }
+  });
+
+  test('resolves data/tasks/ on a non-localhost http origin and emits the Reference file line', () => {
+    const scope = globalThis as { window?: { location: { href: string } } };
+    const previous = scope.window;
+    scope.window = { location: { href: 'http://192.168.1.10:3000/' } };
+    const profile: AgentProfile = {
+      agent: 'hermes',
+      agentNote: '',
+      host: 'vps',
+      os: 'linux',
+      specs: '4 vCPU',
+      browserMode: 'headed',
+      residentialIp: true,
+      wallet: 'burner-extension',
+      walletNote: '',
+      budgetUsd: 15,
+      maxMinutes: 25,
+      language: 'en',
+    };
+    const boundItem = makeFeedItem({ id: '7331604250321743f7293ccd2a8740720b4df8b1', project: 'FLOP' });
+    try {
+      const refBaseUrl = getRefBaseUrl();
+      expect(refBaseUrl).toBe('http://192.168.1.10:3000/data/tasks/');
+      const md = buildBrief(boundItem, profile, { refBaseUrl })!;
+      expect(md).toContain('http://192.168.1.10:3000/data/tasks/flop-testnet-voucher.v1.json');
+      expect(buildPageBrief(boundItem, profile)).toBe(md);
     } finally {
       scope.window = previous;
     }

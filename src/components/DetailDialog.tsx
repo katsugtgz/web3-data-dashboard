@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import type { AgentProfile, Card, CardTask, FitKey } from '../../shared/types';
-import { buildBrief } from '../lib/agentBrief';
 import { orderDetailTasks, type OrderedDetailTask } from '../lib/detailTasks';
 import { buildCardMeta, cleanMetaText, describeDeadline } from '../lib/feedDisplay';
 import { hostnameLabel, normalizeExternalUrl, orDash } from '../lib/format';
@@ -14,7 +13,7 @@ import {
   isTaskKeyDone,
   type TaskKeyPair,
 } from '../hooks/useWatchlist';
-import { getRefBaseUrl } from '../hooks/useCopyBriefController';
+import { buildPageBrief } from '../hooks/useCopyBriefController';
 import { BriefActions } from './BriefActions';
 import { CopyStatusBanner, type CopyStatus } from './CopyStatusBanner';
 import { DomainPill } from './DomainPill';
@@ -423,7 +422,7 @@ function DetailDialogBody({
   const taskList = getCardTasks(card);
   const taskPairs = getCardTaskKeyPairs(card, taskList);
   const rows = buildDetailRows(card, chains, resolvedTicker, fit);
-  const renderedBrief = showBrief ? buildBrief(card, profile, { refBaseUrl: getRefBaseUrl() }) : null;
+  const renderedBrief = showBrief ? buildPageBrief(card, profile) : null;
   const slug = card.n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'airdrop';
 
   return (

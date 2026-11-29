@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { upsertSnapshot } from '../worker/src/lib/db';
@@ -132,6 +133,18 @@ describe('static site', () => {
   });
 });
 
+function sendRawHttpGet(port: number, rawTarget: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Uint8Array[] = [];
+    const socket = createConnection({ host: '127.0.0.1', port }, () => {
+      socket.write(`GET ${rawTarget} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+    });
+    socket.on('data', chunk => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk));
+    socket.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    socket.on('error', reject);
+  });
+}
+
 describe('static task refs', () => {
   test('serves /data/tasks/manifest.json as the file on disk, with nosniff', async () => {
     const { handle } = makeApp();
@@ -142,25 +155,39 @@ describe('static task refs', () => {
     expect(await res.json()).toEqual(TASK_MANIFEST);
   });
 
-  test.each([
-    '/data/tasks/../../package.json',
-    '/data/tasks/nonexistent.v1.json',
-  ])('%s is a 404, never the SPA shell', async path => {
+  test('/data/tasks/nonexistent.v1.json is a 404, never the SPA shell', async () => {
     const { handle } = makeApp();
-    const res = await handle(new Request(`http://radar.test${path}`));
+    const res = await handle(new Request('http://radar.test/data/tasks/nonexistent.v1.json'));
     expect(res.status).toBe(404);
     expect(await res.text()).not.toContain('radar');
   });
 
-  test('encoded parent directories under /data/tasks cannot reach a file outside dist', async () => {
+  test('unencoded and encoded parent directories under /data/tasks cannot reach a file outside dist', async () => {
     // package.json sits one level above the dist root the app serves from.
     const outside = join(distDir, 'outside');
-    mkdirSync(join(outside, 'dist'), { recursive: true });
+    mkdirSync(join(outside, 'dist', 'data', 'tasks'), { recursive: true });
+    writeFileSync(join(outside, 'dist', 'index.html'), SHELL);
     writeFileSync(join(outside, 'package.json'), 'outside dist');
     const { handle } = makeApp({ distDir: join(outside, 'dist') });
-    const res = await handle(new Request('http://radar.test/data/tasks/..%2f..%2f..%2fpackage.json'));
-    expect(res.status).toBe(404);
-    expect(await res.text()).not.toContain('outside dist');
+
+    const encodedRes = await handle(new Request('http://radar.test/data/tasks/..%2f..%2f..%2fpackage.json'));
+    expect(encodedRes.status).toBe(404);
+    expect(await encodedRes.text()).not.toContain('outside dist');
+
+    // Send raw unnormalized request lines over TCP so WHATWG new Request() does not strip /../ segments first.
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: handle });
+    try {
+      const port = server.port;
+      if (typeof port !== 'number') throw new Error('Expected ephemeral server port');
+      for (const rawPath of ['/data/tasks/../../package.json', '/data/tasks/../../../package.json']) {
+        const rawResponse = await sendRawHttpGet(port, rawPath);
+        expect(rawResponse.startsWith('HTTP/1.1 404'), rawPath).toBe(true);
+        expect(rawResponse, rawPath).not.toContain('outside dist');
+        expect(rawResponse, rawPath).not.toContain('radar');
+      }
+    } finally {
+      await server.stop(true);
+    }
   });
 });
 

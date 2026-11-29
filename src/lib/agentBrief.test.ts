@@ -2,9 +2,19 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentProfile, Card, FeedItem } from '../../shared/types';
-import type { TaskManifestV1 } from '../../shared/taskContract';
+import type { TaskManifestV1, TaskRefV1 } from '../../shared/taskContract';
 import bundledManifest from '../../data/tasks/manifest.json';
-import { buildBrief, describeBrief, planBrief, PREFLIGHT_HEADING, PREFLIGHT_LINES, UNVERIFIED_LABEL } from './agentBrief';
+import {
+  buildBrief,
+  buildVerifiedPlaybook,
+  describeBrief,
+  planBrief,
+  PREFLIGHT_HEADING,
+  PREFLIGHT_LINES,
+  RISK_BLOCKED_MESSAGE,
+  UNVERIFIED_BRIEF_TEXT,
+  UNVERIFIED_LABEL,
+} from './agentBrief';
 import { buildTaskRegistry, RAW_REFS } from './taskRegistry';
 
 const FORBIDDEN_CJK_RE =
@@ -1015,8 +1025,9 @@ describe('brief status and reference context', () => {
       label: 'Verified playbook v1',
       badge: 'Playbook v1',
     });
-    expect(describeBrief(unboundItem)).toEqual({ blocked: false, verified: false, label: 'Unverified read-only brief', badge: 'Unverified' });
-    expect(describeBrief(riskBoundItem)).toEqual({ blocked: true, verified: false, label: 'Brief unavailable for RISK items.', badge: 'Blocked' });
+    expect(describeBrief(unboundItem)).toEqual({ blocked: false, verified: false, label: UNVERIFIED_BRIEF_TEXT, badge: 'Unverified' });
+    expect(describeBrief(riskBoundItem)).toEqual({ blocked: true, verified: false, label: RISK_BLOCKED_MESSAGE, badge: 'Blocked' });
+    expect(UNVERIFIED_LABEL).toBe(`> ${UNVERIFIED_BRIEF_TEXT}`);
 
     const verifiedPlan = planBrief(boundItem, profile);
     expect(verifiedPlan.blocked).toBe(false);
@@ -1061,7 +1072,7 @@ describe('brief status and reference context', () => {
     expect(describeBrief(hostileBoundCard).badge).toBe('Unverified');
   });
 
-  test('lists the reference file only from an https or localhost base', () => {
+  test('lists the reference file from http(s) bases without credentials and rejects unsafe schemes or credentials', () => {
     const refLine = (refBaseUrl?: string): string | undefined =>
       buildBrief(boundItem, profile, { refBaseUrl })!.split('\n').find(line => line.startsWith('- Reference file'));
 
@@ -1069,15 +1080,15 @@ describe('brief status and reference context', () => {
       /^- Reference file \(read-only; save as `data\/tasks\/flop-testnet-voucher\.v1\.json`[^\n]*\): https:\/\/example\.pages\.dev\/web3-data-dashboard\/data\/tasks\/flop-testnet-voucher\.v1\.json$/,
     );
     expect(refLine('http://localhost:3000/data/tasks/')?.endsWith('http://localhost:3000/data/tasks/flop-testnet-voucher.v1.json')).toBe(true);
+    expect(refLine('http://192.168.1.10:3000/data/tasks/')?.endsWith('http://192.168.1.10:3000/data/tasks/flop-testnet-voucher.v1.json')).toBe(true);
     const unsafe = [
       undefined,
       '',
-      'http://192.168.1.5/data/tasks/',
-      'http://example.com/data/tasks/',
       'javascript:alert(1)',
       'data:text/plain,x',
       'file:///C:/app/data/tasks/',
       'https://user:pass@example.com/data/tasks/',
+      'http://user:pass@192.168.1.10:3000/data/tasks/',
       'not a url',
     ];
     for (const base of unsafe) {
@@ -1085,6 +1096,20 @@ describe('brief status and reference context', () => {
     }
     // An unsafe base changes nothing else in the playbook.
     expect(buildBrief(boundItem, profile, { refBaseUrl: 'javascript:alert(1)' })).toBe(buildBrief(boundItem, profile));
+  });
+
+  test('marks human steps and human checkpoints in verified playbooks with ⛔ HUMAN-REQUIRED', () => {
+    const entry = (bundledManifest as unknown as TaskManifestV1).tasks.find(t => t.task_id === 'voucher-demo')!;
+    const ref = RAW_REFS['voucher-demo.v1.json'] as unknown as TaskRefV1;
+    const md = buildVerifiedPlaybook({ entry, ref }, profile);
+    const stepsSection = md.slice(md.indexOf('## Steps'), md.indexOf('## Checkpoints'));
+    const checkpointsSection = md.slice(md.indexOf('## Checkpoints'), md.indexOf('## Constraints'));
+
+    expect(stepsSection).toContain('1. [agent] Check the fixture eligibility');
+    expect(stepsSection).not.toContain('⛔ HUMAN-REQUIRED: [agent]');
+    expect(stepsSection).toContain('2. ⛔ HUMAN-REQUIRED: [human] Hand off the simulated voucher claim');
+    expect(stepsSection).toContain('3. [agent] Check the synthetic receipt');
+    expect(checkpointsSection).toContain('1. ⛔ HUMAN-REQUIRED: voucher_claim_handoff (wallet_signature)');
   });
 
   test('carries one verbatim preflight and only the reviewed sources', () => {

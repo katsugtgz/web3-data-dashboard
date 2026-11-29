@@ -105,15 +105,7 @@ export function findReviewedTask(
     const byId = registry.byFeedId.get(item.id);
     if (byId) return byId;
     const domain = item.domain?.trim().toLowerCase();
-    if (domain) return registry.byDomain.get(domain) ?? null;
-    // No declared domain: only a link the feed marked as known may supply the hostname.
-    for (const link of item.links) {
-      if (link.known !== true) continue;
-      const host = hostnameOf(link.url);
-      const match = host ? registry.byDomain.get(host) : undefined;
-      if (match) return match;
-    }
-    return null;
+    return domain ? registry.byDomain.get(domain) ?? null : null;
   }
   const byId = item.id ? registry.byCardId.get(item.id) : undefined;
   if (byId) return byId;

@@ -2236,10 +2236,6 @@ dialog#agent-profile-dialog::backdrop {
   margin-left: auto;
 }
 
-.project-card .project-foot {
-  flex-wrap: wrap;
-}
-
 .profile-form {
   display: flex;
   flex-direction: column;
