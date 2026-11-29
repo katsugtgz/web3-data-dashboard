@@ -42,10 +42,12 @@ VITE_API_BASE=http://localhost:8787 bun dev
 ## Checks & Gates
 
 ```bash
-bun run typecheck       # tsc across root + worker
-bun test                # unit tests (normalizers, parser, safety, clustering, brief, X, AI, discovery)
+bun run typecheck       # tsc across root + worker + server
+bun test                # unit tests (normalizers, parser, safety, clustering, brief, registry, server, X, AI, discovery)
+bun run check:tasks     # validates data/tasks/manifest.json, SHA-256 refs, golden report, and skill preflight
+bun run test:py         # runs skills/web3-radar-task Python unittest suite (requires Python 3.9+)
 bash scripts/check-no-cjk.sh
-bun run build:pages     # builds dist/ + copies data/snapshot/*.json
+bun run build:pages     # builds dist/, validates snapshots & task refs, copies data/snapshot/*.json and data/tasks/*.json
 bun run doctor          # React Doctor (100/100 target)
 ```
 

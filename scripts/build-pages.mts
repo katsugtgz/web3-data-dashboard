@@ -2,6 +2,7 @@ import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { findGamblingAirdropViolations, findGamblingFeedViolations } from '../shared/gamblingFilter';
 import type { AirdropFeed, FeedResponse } from '../shared/types';
+import { checkTaskRefs } from './check-task-refs.mts';
 
 const REQUIRED_SNAPSHOT_VALIDATORS: readonly [string, (data: unknown) => boolean][] = [
   [
@@ -70,21 +71,38 @@ export async function validatePagesDataDir(dataDir: string): Promise<void> {
   }
 }
 
-export async function copyAndValidateSnapshots(srcDir: string, destDir: string): Promise<string[]> {
+async function copyJsonFiles(srcDir: string, destDir: string, label: string): Promise<string[]> {
   await mkdir(destDir, { recursive: true });
-  const files = await readdir(srcDir);
-  const copied: string[] = [];
+  const files = (await readdir(srcDir)).filter(file => file.endsWith('.json'));
   for (const file of files) {
-    if (!file.endsWith('.json')) continue;
     await copyFile(join(srcDir, file), join(destDir, file));
-    copied.push(file);
-    console.log(`${destDir}/${file} copied`);
+    console.log(`${label}: ${destDir}/${file} copied`);
   }
+  return files;
+}
+
+export async function copyAndValidateSnapshots(srcDir: string, destDir: string): Promise<string[]> {
+  const copied = await copyJsonFiles(srcDir, destDir, 'snapshot');
   await validatePagesDataDir(destDir);
   return copied;
+}
+
+/** Copies the task manifest and its references byte for byte: the manifest pins each reference by hash. */
+export async function copyTaskRefs(srcDir: string, destDir: string): Promise<string[]> {
+  return copyJsonFiles(srcDir, destDir, 'task-ref');
+}
+
+/** Throws unless the task manifest and every reference it pins pass the integrity gate under `rootDir`. */
+export async function assertTaskRefsIntact(rootDir = '.'): Promise<void> {
+  const result = await checkTaskRefs({ rootDir });
+  if (!result.ok) {
+    throw new Error(`Task reference check failed:\n${result.problems.map(problem => ` - ${problem}`).join('\n')}`);
+  }
 }
 
 if (import.meta.main) {
   await Bun.$`vite build`;
   await copyAndValidateSnapshots('data/snapshot', 'dist/data');
+  await assertTaskRefsIntact();
+  await copyTaskRefs('data/tasks', 'dist/data/tasks');
 }
