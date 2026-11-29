@@ -75,9 +75,23 @@ export function extractContributionJson(body: string): string | null {
   return blocks.length === 1 ? blocks[0][1] : null;
 }
 
-/** The 64-hex contribution id from the issue's first marker comment, or null. */
-export function extractContributionIdMarker(body: string): string | null {
-  return body.match(/<!--\s*contribution-id:\s*([0-9a-f]{64})\s*-->/)?.[1] ?? null;
+function validateIssueBody(
+  body: string,
+  manifest: TaskManifestV1,
+  refs: ReadonlyMap<string, TaskRefV1>,
+): ContributionResult | null {
+  const json = extractContributionJson(body);
+  return json === null ? null : validateContribution(json, manifest, refs);
+}
+
+/** SHA-256 hex of the canonical validated report in `body`, or null when absent or invalid. */
+export function deriveContributionId(
+  body: string,
+  manifest: TaskManifestV1,
+  refs: ReadonlyMap<string, TaskRefV1>,
+): string | null {
+  const result = validateIssueBody(body, manifest, refs);
+  return result?.ok ? createHash('sha256').update(result.canonical, 'utf8').digest('hex') : null;
 }
 
 const STALE_CODES: ReadonlySet<string> = new Set(['stale_revision', 'unknown_revision', 'ref_sha256_mismatch']);
@@ -90,23 +104,31 @@ export function evaluateContributionIssue(input: {
   refs: ReadonlyMap<string, TaskRefV1>;
   existingBodies: readonly ExistingIssueBody[];
 }): ContributionCheck {
-  const json = extractContributionJson(input.body);
-  const result: ContributionResult | null = json === null ? null : validateContribution(json, input.manifest, input.refs);
-  if (!result?.ok) {
-    const stale = result !== null && STALE_CODES.has(result.code);
+  // Derive ids from validated canonical reports for both current and earlier issues;
+  // never trust author-written HTML comment markers.
+  const contributionId = deriveContributionId(input.body, input.manifest, input.refs);
+  if (contributionId === null) {
+    const result = validateIssueBody(input.body, input.manifest, input.refs);
+    const stale = result !== null && !result.ok && STALE_CODES.has(result.code);
     const outcome: ContributionOutcome = stale ? 'stale-revision' : 'invalid-contribution';
     return { outcome, contributionId: null, comment: commentFor(outcome) };
   }
-  // The id comes from the validated report, never from a marker the issue author wrote.
-  const contributionId = createHash('sha256').update(result.canonical, 'utf8').digest('hex');
   const duplicate = input.existingBodies.some(
-    issue => issue.number < input.issueNumber && extractContributionIdMarker(issue.body) === contributionId,
+    issue =>
+      issue.number < input.issueNumber &&
+      deriveContributionId(issue.body, input.manifest, input.refs) === contributionId,
   );
   const outcome: ContributionOutcome = duplicate ? 'duplicate' : 'validated';
   return { outcome, contributionId, comment: commentFor(outcome) };
 }
 
-async function loadTasks(rootDir: string): Promise<{ manifest: TaskManifestV1; refs: Map<string, TaskRefV1> }> {
+export interface ContributionTasks {
+  manifest: TaskManifestV1;
+  refs: Map<string, TaskRefV1>;
+}
+
+/** Loads and validates the task manifest and every referenced task file under `rootDir`. */
+export async function loadTasks(rootDir: string): Promise<ContributionTasks> {
   const read = async (relPath: string): Promise<unknown> => {
     const json = parseStrictJson(await readFile(join(rootDir, relPath), 'utf8'), MAX_TASK_FILE_BYTES);
     if (!json.ok) throw new Error(`${relPath}: ${json.error}`);
@@ -172,10 +194,10 @@ export async function runContributionCheck(options: RunContributionCheckOptions 
     Accept: 'application/vnd.github+json',
     'User-Agent': USER_AGENT,
   };
-  const api = `https://api.github.com/repos/${repo}/issues`;
+  const issuesUrl = `https://api.github.com/repos/${repo}/issues`;
 
   const existingBodies: ExistingIssueBody[] = [];
-  let nextUrl: string | null = `${api}?state=all&labels=${TASK_LABEL}&per_page=100&page=1`;
+  let nextUrl: string | null = `${issuesUrl}?state=all&labels=${TASK_LABEL}&per_page=100&page=1`;
   for (let page = 1; page <= maxPages && nextUrl; page++) {
     const response = await fetchImpl(nextUrl, { headers, signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw new Error(`GitHub list issues HTTP ${response.status}`);
@@ -193,18 +215,24 @@ export async function runContributionCheck(options: RunContributionCheckOptions 
   const check = evaluateContributionIssue({ body, issueNumber, manifest, refs, existingBodies });
 
   // One comment per issue: a later run on the same issue replaces the bot's earlier verdict.
-  const listed = await fetchImpl(`${api}/${issueNumber}/comments?per_page=100`, { headers, signal: AbortSignal.timeout(timeoutMs) });
-  if (!listed.ok) throw new Error(`GitHub list comments HTTP ${listed.status}`);
-  const earlier = ((await listed.json()) as GithubComment[]).find(
-    comment => comment.body.startsWith(COMMENT_MARK) && comment.user?.type === 'Bot',
-  );
-  const commented = await fetchImpl(earlier ? `https://api.github.com/repos/${repo}/issues/comments/${earlier.id}` : `${api}/${issueNumber}/comments`, {
-    method: earlier ? 'PATCH' : 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body: check.comment }),
+  const listRes = await fetchImpl(`${issuesUrl}/${issueNumber}/comments?per_page=100`, {
+    headers,
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!commented.ok) throw new Error(`GitHub ${earlier ? 'update' : 'create'} comment HTTP ${commented.status}`);
+  if (!listRes.ok) throw new Error(`GitHub list comments HTTP ${listRes.status}`);
+  const earlier = ((await listRes.json()) as GithubComment[]).find(
+    comment => comment.body.startsWith(COMMENT_MARK) && comment.user?.type === 'Bot',
+  );
+  const writeRes = await fetchImpl(
+    earlier ? `https://api.github.com/repos/${repo}/issues/comments/${earlier.id}` : `${issuesUrl}/${issueNumber}/comments`,
+    {
+      method: earlier ? 'PATCH' : 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: check.comment }),
+      signal: AbortSignal.timeout(timeoutMs),
+    },
+  );
+  if (!writeRes.ok) throw new Error(`GitHub ${earlier ? 'update' : 'create'} comment HTTP ${writeRes.status}`);
   return check;
 }
 
