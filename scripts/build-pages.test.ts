@@ -17,7 +17,7 @@ async function makeTempDir(): Promise<string> {
 
 async function seedValidSnapshots(dir: string): Promise<void> {
   await writeFile(join(dir, 'airdrops.json'), JSON.stringify({ cards: [{ r: 1 }], tge: [], counts: { active: 1, preToken: 1 }, fetchedAt: 1 }));
-  await writeFile(join(dir, 'markets.json'), JSON.stringify({ generatedAt: 1, sections: [{ id: 'crypto', rows: [{}] }], sectors: [] }));
+  await writeFile(join(dir, 'markets.json'), JSON.stringify({ generatedAt: 1, sections: [{ id: 'crypto', rows: [{ cells: ['Bitcoin'] }] }], sectors: [] }));
   await writeFile(join(dir, 'feed.json'), JSON.stringify({ generatedAt: 1, items: [{ id: '1' }] }));
   await writeFile(join(dir, 'sources.json'), JSON.stringify([{ id: 'telegram:alpha', status: 'ok' }]));
 }
@@ -37,6 +37,8 @@ describe('build-pages snapshot validation', () => {
 
     const copied = await copyAndValidateSnapshots(src, dest);
     expect(copied.sort()).toEqual(['airdrops.json', 'feed.json', 'markets.json', 'sources.json']);
+    const airdrops = await Bun.file(join(dest, 'airdrops.json')).json();
+    expect(airdrops.cards.filter((c: { n: string }) => c.n === 'GIWA')).toHaveLength(1);
   });
 
   test('copies task refs byte for byte, JSON files only', async () => {

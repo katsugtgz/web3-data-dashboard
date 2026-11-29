@@ -41,11 +41,10 @@ interface Props {
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STALE_THRESHOLD_MS = 86_400_000;
 
-const DEFAULT_SORT_TARGETS: Record<MarketSectionId, readonly string[]> = {
+const DEFAULT_SORT_TARGETS: Partial<Record<MarketSectionId, readonly string[]>> = {
   crypto: ['market cap', '24h volume'],
   defi: ['tvl'],
   yields: ['tvl'],
-  predictions: ['24h volume'],
   trending: ['boosts'],
   github: ['updated'],
 };

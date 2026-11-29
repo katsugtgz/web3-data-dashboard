@@ -315,6 +315,13 @@ a:hover {
   color: var(--color-text-accent);
 }
 
+/* Keep the three primary destinations visible above the rail fade on narrow phones. */
+@media (max-width: 360px) {
+  .tabstrip .tab-count {
+    display: none;
+  }
+}
+
 /* Main Content Area */
 main.app-content {
   order: 3;
@@ -364,6 +371,12 @@ footer.app-footer {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--spacing-3);
+}
+
+.footer-inner .footer-disclaimer {
+  border-top: 1px solid var(--color-border);
+  margin-top: var(--spacing-4);
+  padding-top: var(--spacing-3);
 }
 
 footer a {

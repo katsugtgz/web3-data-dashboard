@@ -71,19 +71,18 @@ export const TYPE_MAP: Record<string, string[]> = {
 export const TABS: Tab[] = [
   { id: 'drops', label: 'Drops' },
   { id: 'airdrops', label: 'Airdrops' },
+  { id: 'meta', label: 'Meta' },
   { id: 'crypto', label: 'Crypto' },
   { id: 'defi', label: 'DeFi' },
   { id: 'yields', label: 'Yields' },
-  { id: 'predictions', label: 'Predictions' },
   { id: 'trending', label: 'Trending' },
   { id: 'github', label: 'GitHub' },
 ];
 
-export const MARKET_SECTIONS_ORDER: MarketSectionId[] = [
+export const MARKET_SECTIONS_ORDER: Exclude<MarketSectionId, 'predictions'>[] = [
   'crypto',
   'defi',
   'yields',
-  'predictions',
   'trending',
   'github',
 ];

@@ -77,6 +77,17 @@ export function deriveDashboardHeaderState(input: DashboardHeaderDerivedInput): 
     };
   }
 
+  if (tab === 'meta') {
+    return {
+      totalCount: 0,
+      headerFetchedAt: null,
+      headerFailed: false,
+      headerIsLiveApi: false,
+      headerStale: false,
+      isMarketTab: false,
+    };
+  }
+
   const activeMarket = marketSections?.find(s => s.id === tab);
   const fetchedAt = activeMarket?.fetchedAt ?? marketsGeneratedAt ?? null;
   const stale =

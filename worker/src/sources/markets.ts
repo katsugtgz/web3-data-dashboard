@@ -14,7 +14,6 @@ export interface MarketUrls {
   coingeckoCategories?: string;
   coinpaprikaTickers?: string;
   binanceTickers?: string;
-  polymarket?: string;
   dexBoosts?: string;
   dexProfiles?: string;
   github?: string;
@@ -27,8 +26,6 @@ const DEFAULT_URLS = {
     'https://api.coingecko.com/api/v3/coins/categories?order=market_cap_change_24h_desc',
   coinpaprikaTickers: 'https://api.coinpaprika.com/v1/tickers?quotes=USD',
   binanceTickers: 'https://data-api.binance.vision/api/v3/ticker/24hr',
-  polymarket:
-    'https://gamma-api.polymarket.com/markets?active=true&closed=false&order=volume24hr&ascending=false&limit=30',
   dexBoosts: 'https://api.dexscreener.com/token-boosts/latest/v1',
   dexProfiles: 'https://api.dexscreener.com/token-profiles/latest/v1',
 };
@@ -288,34 +285,10 @@ export async function fetchCryptoSection(nowMs = Date.now(), urls: MarketUrls = 
   }
 }
 
-interface PolyMarket {
-  question?: string;
-  slug?: string;
-  conditionId?: string;
-  id?: number | string;
-  icon?: string;
-  image?: string;
-  outcomePrices?: string;
-  volume24hr?: number | string;
-  liquidity?: number | string;
-  endDate?: string;
-}
-
 /** Numeric sort anchor for USD-formatted cells; null mirrors fmtUsd's absent value. */
 function usdSort(amount: number | string | null | undefined): number | null {
   const n = Number(amount ?? NaN);
   return Number.isFinite(n) && n > 0 ? n : null;
-}
-
-/** Numeric anchor for a 0..1 probability; null mirrors parseYesProb's "—". */
-function yesProbSort(outcomePrices?: string): number | null {
-  if (!outcomePrices) return null;
-  try {
-    const p = Number(JSON.parse(outcomePrices)[0]);
-    return Number.isFinite(p) && p >= 0 && p <= 1 ? p : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Unix-ms anchor for an ISO date cell; null mirrors fmtIsoDate's "TBA". */
@@ -323,66 +296,6 @@ function isoDateSort(input?: string | null): number | null {
   if (!input) return null;
   const t = Date.parse(input);
   return Number.isNaN(t) ? null : t;
-}
-
-function parseYesProb(outcomePrices?: string): string {
-  if (!outcomePrices) return '—';
-  try {
-    const arr = JSON.parse(outcomePrices) as unknown[];
-    const p = Number(arr[0]);
-    if (Number.isFinite(p) && p >= 0 && p <= 1) {
-      if (p > 0 && p < 0.005) return '<1%';
-      if (p > 0.995 && p < 1) return '>99%';
-      return `${Math.round(p * 100)}%`;
-    }
-  } catch {
-    return '—';
-  }
-  return '—';
-}
-
-/** Pure row mapping for the Polymarket payload: the sort contract's seam. */
-export function normalizePredictionRows(markets: PolyMarket[]): MarketRow[] {
-  return markets.slice(0, 30).map(m => {
-    const icon = safeHttpsUrl(m.icon) ?? safeHttpsUrl(m.image) ?? undefined;
-    return {
-      // slug (unique, feeds href) > conditionId (contract key) > numeric id.
-      id: m.slug ?? m.conditionId ?? (m.id != null ? String(m.id) : undefined),
-      cells: [
-        stripOrTranslateCjk(m.question ?? 'Market') || 'Market',
-        parseYesProb(m.outcomePrices),
-        fmtUsd(Number(m.volume24hr ?? 0)),
-        fmtUsd(Number(m.liquidity ?? 0)),
-        fmtIsoDate(m.endDate),
-      ],
-      sortValues: [
-        stripOrTranslateCjk(m.question ?? 'Market') || 'Market',
-        yesProbSort(m.outcomePrices),
-        usdSort(m.volume24hr),
-        usdSort(m.liquidity),
-        isoDateSort(m.endDate),
-      ],
-      href: m.slug ? `https://polymarket.com/event/${encodeURIComponent(m.slug)}` : undefined,
-      ...(icon ? { icon } : {}),
-    };
-  });
-}
-
-export async function fetchPredictionsSection(nowMs = Date.now(), urls: MarketUrls = {}): Promise<MarketSection> {
-  const url = urls.polymarket ?? DEFAULT_URLS.polymarket;
-  const markets = await fetchJson<PolyMarket[]>(url);
-  if (!Array.isArray(markets) || markets.length === 0) throw new Error('Empty Polymarket feed');
-  return {
-    id: 'predictions',
-    title: 'Prediction Markets',
-    blurb: 'Active Polymarket event contracts ranked by 24h trading volume.',
-    cols: ['Market', 'Yes %', '24h volume', 'Liquidity', 'Ends'],
-    rows: normalizePredictionRows(markets),
-    source: 'Polymarket',
-    sourceUrl: 'https://polymarket.com',
-    fetchedAt: nowMs,
-    stale: false,
-  };
 }
 
 interface DexTokenEntry {

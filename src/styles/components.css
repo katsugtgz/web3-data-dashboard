@@ -809,6 +809,13 @@ select.select-compact {
   object-fit: cover;
 }
 
+/* First-party light variants are never cropped, recolored, or stretched. */
+.avatar img[data-logo-origin="first-party"] {
+  background-color: #fff;
+  object-fit: contain;
+  padding: 7px;
+}
+
 /* Cards Grid */
 .grid {
   display: grid;

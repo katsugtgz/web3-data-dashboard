@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { TABS } from '../../shared/constants';
 import {
   computeNextTabIndex,
   getTabGroupMeta,
@@ -7,7 +8,7 @@ import {
   safeReplaceHash,
 } from './useDashboardTabs';
 
-const IDS = ['drops', 'airdrops', 'crypto', 'defi', 'yields', 'predictions', 'trending', 'github'] as const;
+const IDS = TABS.map(tab => tab.id);
 
 describe('computeNextTabIndex', () => {
   test('ArrowRight and ArrowDown advance with wrap-around', () => {
@@ -20,13 +21,18 @@ describe('computeNextTabIndex', () => {
   test('ArrowLeft and ArrowUp step backward with wrap-around', () => {
     expect(computeNextTabIndex(IDS, 'airdrops', 'ArrowLeft')).toBe(0);
     expect(computeNextTabIndex(IDS, 'airdrops', 'ArrowUp')).toBe(0);
-    expect(computeNextTabIndex(IDS, 'drops', 'ArrowLeft')).toBe(7);
-    expect(computeNextTabIndex(IDS, 'drops', 'ArrowUp')).toBe(7);
+    expect(computeNextTabIndex(IDS, 'drops', 'ArrowLeft')).toBe(IDS.length - 1);
+    expect(computeNextTabIndex(IDS, 'drops', 'ArrowUp')).toBe(IDS.length - 1);
   });
 
   test('Home and End jump to first and last indices', () => {
     expect(computeNextTabIndex(IDS, 'defi', 'Home')).toBe(0);
-    expect(computeNextTabIndex(IDS, 'drops', 'End')).toBe(7);
+    expect(computeNextTabIndex(IDS, 'drops', 'End')).toBe(IDS.length - 1);
+  });
+
+  test('traverses Meta between Airdrops and Crypto in both navigation modes', () => {
+    expect(IDS[computeNextTabIndex(IDS, 'airdrops', 'ArrowDown', 'vertical')]).toBe('meta');
+    expect(IDS[computeNextTabIndex(IDS, 'meta', 'ArrowRight', 'horizontal')]).toBe('crypto');
   });
 
   test('unhandled keys and empty lists return -1', () => {
@@ -38,7 +44,7 @@ describe('computeNextTabIndex', () => {
 
   test('unknown currentId starts from index 0', () => {
     expect(computeNextTabIndex(IDS, 'missing', 'ArrowRight')).toBe(1);
-    expect(computeNextTabIndex(IDS, 'missing', 'ArrowLeft')).toBe(7);
+    expect(computeNextTabIndex(IDS, 'missing', 'ArrowLeft')).toBe(IDS.length - 1);
   });
 
   test('horizontal strip ignores ArrowUp/ArrowDown but keeps Left/Right', () => {
@@ -51,9 +57,10 @@ describe('computeNextTabIndex', () => {
 });
 
 describe('getTabGroupMeta', () => {
-  test('maps radar and market tabs to labels and section groups', () => {
+  test('maps radar, Meta and market tabs to labels and section groups', () => {
     expect(getTabGroupMeta('drops')).toEqual({ id: 'drops', label: 'Drops', group: 'RADAR' });
     expect(getTabGroupMeta('airdrops')).toEqual({ id: 'airdrops', label: 'Airdrops', group: 'RADAR' });
+    expect(getTabGroupMeta('meta')).toEqual({ id: 'meta', label: 'Meta', group: 'META' });
     expect(getTabGroupMeta('crypto')).toEqual({ id: 'crypto', label: 'Crypto', group: 'MARKETS' });
     expect(getTabGroupMeta('github')).toEqual({ id: 'github', label: 'GitHub', group: 'MARKETS' });
   });
@@ -84,6 +91,9 @@ describe('useDashboardTabs hash normalization and safety', () => {
     expect(isUnknownTabHash('#drops?type=testnet')).toBe(false);
     expect(isUnknownTabHash('#?type=testnet')).toBe(false);
     expect(isUnknownTabHash('#crypto')).toBe(false);
+    expect(isUnknownTabHash('#meta')).toBe(false);
+    expect(isUnknownTabHash('#predictions')).toBe(true);
+    expect(isDropsQueryHash('#meta')).toBe(false);
     expect(isDropsQueryHash('#drops?q=base')).toBe(true);
   });
 

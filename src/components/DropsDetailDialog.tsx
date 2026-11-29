@@ -84,6 +84,7 @@ function DropsDetailBody({
     source: dedupeFeedSources(item.sources)[0]?.platform,
     sectionId: 'drops',
     logoIndex,
+    allowReviewedMark: item.risk.level !== 'risk',
   });
   const renderedBrief = showBrief ? buildPageBrief(item, profile) : null;
   const slug = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'drop'}-drop`;

@@ -180,13 +180,6 @@ table.demo th.th-num {
     max-width: 420px;
   }
 
-  #panel-predictions table.demo th[scope='col']:first-child,
-  #panel-predictions table.demo tbody th[scope='row'] {
-    width: 44%;
-    min-width: 300px;
-    max-width: 480px;
-  }
-
   #panel-trending table.demo th[scope='col']:first-child,
   #panel-trending table.demo tbody th[scope='row'] {
     width: 46%;

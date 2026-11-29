@@ -57,6 +57,7 @@ function CompactDropRow({ item, logoIndex, radarIndex, onDetails, onCopyBrief, o
     source: sources[0]?.platform,
     sectionId: 'drops',
     logoIndex,
+    allowReviewedMark: item.risk.level !== 'risk',
   });
 
   return (

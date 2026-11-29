@@ -1,3 +1,5 @@
+import { resolveReviewedProjectMark, usesProjectFallbackOnly } from './projectBrandMarks';
+
 export type SvgPrimitive =
   | {
       tag: 'path';
@@ -183,10 +185,13 @@ export interface ResolveEntityVisualInput {
   chain?: string | null;
   sectionId?: string | null;
   logoIndex?: ProjectLogoIndex | null;
+  allowReviewedMark?: boolean;
 }
 
 export interface ResolvedEntityVisual {
   imageUrls: string[];
+  reviewedMark?: string | null;
+  fallbackOnly?: boolean;
   cryptoVisual: CryptoVisual | null;
   chainVisual: ChainVisual | null;
   isChainEntity: boolean;
@@ -2426,7 +2431,6 @@ const SOURCE_REGISTRY: ReadonlyArray<{ visual: SourceVisual; aliases: readonly s
   { visual: { id: 'binance-vision', label: 'Binance Vision', iconKind: 'flame', color: '#D97706' }, aliases: ['binance vision', 'binance'] },
   { visual: { id: 'defillama', label: 'DefiLlama', iconKind: 'layers', color: '#2563EB' }, aliases: ['defillama', 'defi llama'] },
   { visual: { id: 'defillama-yields', label: 'DefiLlama Yields', iconKind: 'percent', color: '#0D9488' }, aliases: ['defillama yields', 'defi llama yields'] },
-  { visual: { id: 'polymarket', label: 'Polymarket', iconKind: 'target', color: '#1D4ED8' }, aliases: ['polymarket'] },
   { visual: { id: 'dexscreener', label: 'DexScreener', iconKind: 'trending', color: '#16A34A' }, aliases: ['dexscreener', 'dex screener'] },
   { visual: { id: 'github-search', label: 'GitHub Search', iconKind: 'github', color: '#6366F1' }, aliases: ['github search', 'github'] },
   { visual: { id: 'merkl', label: 'Merkl', iconKind: 'sparkles', color: '#7C3AED' }, aliases: ['merkl'] },
@@ -3107,6 +3111,8 @@ function pushUniqueSafeUrl(target: string[], candidate: string | null | undefine
 
 export function resolveEntityVisual(input: ResolveEntityVisualInput): ResolvedEntityVisual {
   const resolvedTicker = extractTickerFallback(input.name, input.ticker ?? input.symbol);
+  const fallbackOnly = usesProjectFallbackOnly(input);
+  const reviewedMark = resolveReviewedProjectMark(input);
   const imageUrls: string[] = [];
 
   // 1. Authoritative upstream URLs first
@@ -3160,10 +3166,12 @@ export function resolveEntityVisual(input: ResolveEntityVisualInput): ResolvedEn
   const hash = fnv1aHash(hashSeed);
 
   return {
-    imageUrls,
-    cryptoVisual,
+    imageUrls: fallbackOnly ? [] : imageUrls,
+    reviewedMark,
+    fallbackOnly,
+    cryptoVisual: fallbackOnly ? null : cryptoVisual,
     chainVisual,
-    isChainEntity,
+    isChainEntity: !fallbackOnly && isChainEntity,
     monogram: extractMonogram(input.name, resolvedTicker),
     palette: BRAND_PALETTES[hash % BRAND_PALETTES.length],
     geometricKind: GEOMETRIC_KINDS[(hash >>> 4) % GEOMETRIC_KINDS.length],

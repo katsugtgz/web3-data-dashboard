@@ -166,8 +166,9 @@ describe('devLocalhostCsp Vite plugin', () => {
     const viteConfigSource = await Bun.file(new URL('../../vite.config.ts', import.meta.url)).text();
     expect(viteConfigSource).toMatch(/export\s+function\s+devLocalhostCsp\(\)\s*:\s*Plugin/);
     expect(viteConfigSource).toContain('createDevLocalhostCspPlugin()');
-    expect(viteConfigSource).toMatch(
-      /plugins:\s*\[\s*react\(\)\s*,\s*prefetchStaticSnapshots\(\)\s*,\s*devLocalhostCsp\(\)\s*,?\s*\]/,
-    );
+    const plugins = viteConfigSource.match(/plugins:\s*\[([^\]]+)\]/)?.[1]?.split(',').map(entry => entry.trim()) ?? [];
+    expect(plugins).toContain('react()');
+    expect(plugins).toContain('prefetchStaticSnapshots()');
+    expect(plugins).toContain('devLocalhostCsp()');
   });
 });

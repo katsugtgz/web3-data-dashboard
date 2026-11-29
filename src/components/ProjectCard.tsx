@@ -119,6 +119,7 @@ interface AvatarProps {
   source?: string | null;
   logoIndex?: ProjectLogoIndex | null;
   shape?: 'rounded' | 'circle';
+  allowReviewedMark?: boolean;
   className?: string;
 }
 
@@ -134,6 +135,7 @@ export function Avatar({
   logoIndex,
   shape = 'rounded',
   className,
+  allowReviewedMark,
 }: AvatarProps) {
   return (
     <EntityAvatar
@@ -148,6 +150,7 @@ export function Avatar({
       size={size}
       shape={shape}
       className={className}
+      allowReviewedMark={allowReviewedMark}
     />
   );
 }
@@ -168,6 +171,7 @@ function CardHeader({ card: c, chains, logoIndex, saved, onToggleSaved, onDetail
     <div className="cardrow">
       <Avatar
         name={c.n}
+        allowReviewedMark={!c.b.includes('risk')}
         src={c.img}
         ticker={resolvedTicker}
         url={c.url}

@@ -40,7 +40,7 @@ function CompactProjectRow({ card: c, saved, doneTasks, logoIndex, onToggleSaved
     <tr className={isRisk ? 'is-risk' : undefined}>
       <th scope="row">
         <div className="compact-entity">
-          <Avatar name={c.n} src={c.img} ticker={resolvedTicker} url={c.url} chain={chains[0]} source={c.source} logoIndex={logoIndex} size={26} />
+          <Avatar name={c.n} allowReviewedMark={!isRisk} src={c.img} ticker={resolvedTicker} url={c.url} chain={chains[0]} source={c.source} logoIndex={logoIndex} size={26} />
           <div className="compact-entity-text">
             <button type="button" className="compact-name-btn" onClick={() => onDetails(c)}>
               <span className="sr">Rank {c.r}: </span>

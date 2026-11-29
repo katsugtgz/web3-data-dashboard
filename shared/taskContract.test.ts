@@ -1214,11 +1214,11 @@ function expand(part: Json): Expanded {
 }
 
 function applyMutations(baseDoc: unknown, mutations: Mutation[]): unknown {
-  const doc = JSON.parse(JSON.stringify(baseDoc));
+  const doc = structuredClone(baseDoc);
   for (const { path, value } of mutations) {
     let node: any = doc;
     for (let i = 0; i < path.length - 1; i++) node = node[path[i]];
-    node[path[path.length - 1]] = JSON.parse(JSON.stringify(value));
+    node[path[path.length - 1]] = structuredClone(value);
   }
   return doc;
 }

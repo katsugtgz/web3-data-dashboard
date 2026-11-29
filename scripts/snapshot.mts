@@ -1,3 +1,4 @@
+import { filterPublicMarkets, isPublicMarketSectionId } from '../shared/publicMarkets';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import type {
   AirdropFeed,
@@ -46,7 +47,6 @@ import {
   enrichYieldRowIcons,
   fetchCryptoSection,
   fetchGithubSection,
-  fetchPredictionsSection,
   fetchTrendingSection,
   normalizeDefiProtocols,
   normalizeDefiYields,
@@ -403,9 +403,9 @@ export function mergeSectionsWithPrior(
   priorSections: MarketSection[],
   requiredIds: readonly MarketSectionId[],
 ): MarketSection[] | null {
-  const byId = new Map(freshSections.map(s => [s.id, s]));
+  const byId = new Map(freshSections.filter(s => isPublicMarketSectionId(s.id)).map(s => [s.id, s]));
   for (const prior of priorSections) {
-    if (!byId.has(prior.id)) byId.set(prior.id, prior);
+    if (isPublicMarketSectionId(prior.id) && !byId.has(prior.id)) byId.set(prior.id, prior);
   }
   for (const id of requiredIds) {
     if (!byId.has(id)) return null;
@@ -450,7 +450,7 @@ async function buildMarkets(
       });
       if (res.ok) {
         const parsed: unknown = await res.json();
-        if (isValidMarketsPayload(parsed)) return parsed;
+        if (isValidMarketsPayload(parsed)) return filterPublicMarkets(parsed);
         console.warn('Worker markets payload invalid, using local fallback');
       }
     } catch (err) {
@@ -461,11 +461,10 @@ async function buildMarkets(
   const fresh: MarketSection[] = [];
   let sectors: MarketSector[] = [];
 
-  const [cryptoRes, defiRes, yieldsRes, polyRes, dexRes, ghRes] = await Promise.allSettled([
+  const [cryptoRes, defiRes, yieldsRes, dexRes, ghRes] = await Promise.allSettled([
     fetchCryptoSection(nowMs),
     (protocolsRawPromise ?? fetchJson('https://api.llama.fi/protocols')).then(r => normalizeDefiProtocols(r, nowMs)),
     fetchJson('https://yields.llama.fi/pools').then(r => normalizeDefiYields(r, nowMs)),
-    fetchPredictionsSection(nowMs),
     fetchTrendingSection(nowMs),
     fetchGithubSection(nowMs),
   ]);
@@ -479,7 +478,6 @@ async function buildMarkets(
   for (const [name, r] of [
     ['defi', defiRes],
     ['yields', yieldsRes],
-    ['predictions', polyRes],
     ['trending', dexRes],
     ['github', ghRes],
   ] as const) {
@@ -493,7 +491,7 @@ async function buildMarkets(
   const sections = defiSec
     ? merged.sections.map(s => (s.id === 'yields' ? enrichYieldRowIcons(s, defiSec) : s))
     : merged.sections;
-  return { generatedAt: nowMs, sections, sectors: merged.sectors };
+  return filterPublicMarkets({ generatedAt: nowMs, sections, sectors: merged.sectors });
 }
 
 /** Matches Worker parseDropPost's guard: ticker fallback applies only when no projectDomain is present. */

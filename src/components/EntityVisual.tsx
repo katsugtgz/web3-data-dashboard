@@ -53,6 +53,7 @@ export interface EntityAvatarProps {
   sectionId?: string | null;
   logoIndex?: ProjectLogoIndex | null;
   resolved?: ResolvedEntityVisual;
+  allowReviewedMark?: boolean;
   size?: number;
   shape?: 'rounded' | 'circle';
   className?: string;
@@ -336,9 +337,10 @@ function GeometricEmblemSvg({
 function collectAvatarUrls(
   explicitUrls: readonly string[] | undefined,
   directUrls: readonly (string | null | undefined)[],
-  resolvedUrls: readonly string[],
+  visual: ResolvedEntityVisual,
 ): string[] {
-  const out: string[] = [];
+  if (visual.fallbackOnly) return [];
+  const out: string[] = visual.reviewedMark ? [visual.reviewedMark] : [];
   const push = (value: string | null | undefined) => {
     const safe = sanitizeImageUrl(value);
     if (safe && !out.includes(safe)) out.push(safe);
@@ -347,8 +349,20 @@ function collectAvatarUrls(
     for (const url of explicitUrls) push(url);
   }
   for (const url of directUrls) push(url);
-  for (const url of resolvedUrls) push(url);
+  for (const url of visual.imageUrls) push(url);
   return out;
+}
+
+function reviewedAvatarSize(visual: ResolvedEntityVisual, requestedSize: number): number {
+  return visual.reviewedMark ? Math.max(36, requestedSize) : requestedSize;
+}
+
+function markOrigin(activeUrl: string | null, visual: ResolvedEntityVisual): 'first-party' | undefined {
+  return activeUrl && activeUrl === visual.reviewedMark ? 'first-party' : undefined;
+}
+
+function imageBackground(origin: 'first-party' | undefined, loaded: boolean): CSSProperties | undefined {
+  return origin ? undefined : { backgroundColor: loaded ? 'var(--color-background-surface)' : 'transparent' };
 }
 
 function avatarBorderRadius(size: number, shape: 'rounded' | 'circle'): string {
@@ -376,7 +390,8 @@ export function EntityAvatar({
   sectionId,
   logoIndex,
   resolved,
-  size = 36,
+  size: requestedSize = 36,
+  allowReviewedMark,
   shape = 'rounded',
   className,
 }: EntityAvatarProps) {
@@ -397,9 +412,11 @@ export function EntityAvatar({
       chain,
       sectionId,
       logoIndex,
+      allowReviewedMark,
     });
 
-  const urls = collectAvatarUrls(imageUrls, [src, img, logo, icon], visual.imageUrls);
+  const urls = collectAvatarUrls(imageUrls, [src, img, logo, icon], visual);
+  const size = reviewedAvatarSize(visual, requestedSize);
   const urlsKey = urls.join('\n');
 
   const [imgState, setImgState] = useState<{ key: string; index: number; loadedUrl: string | null }>({
@@ -444,9 +461,8 @@ export function EntityAvatar({
     flexShrink: 0,
   };
 
-  const imgStyle: CSSProperties = {
-    backgroundColor: isLoaded ? 'var(--color-background-surface)' : 'transparent',
-  };
+  const imageOrigin = markOrigin(activeUrl, visual);
+  const imgStyle = imageBackground(imageOrigin, isLoaded);
 
   const rootClass = className ? `avatar entity-avatar ${className}` : 'avatar entity-avatar';
 
@@ -469,6 +485,7 @@ export function EntityAvatar({
         <img
           key={activeUrl}
           src={activeUrl}
+          data-logo-origin={imageOrigin}
           alt=""
           loading="lazy"
           decoding="async"

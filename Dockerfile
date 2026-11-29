@@ -10,9 +10,8 @@ RUN bun install --frozen-lockfile
 COPY . .
 ENV VITE_API_BASE=same-origin \
     VITE_BASE=/
-# The task registry bundles data/tasks into the frontend, so the integrity gate runs first.
-RUN bun scripts/check-task-refs.mts
-RUN bun run build && bun run check:gambling
+# Use the same vetted fallback data and manifest checks as GitHub Pages.
+RUN bun run build:pages && bun run check:gambling
 
 # Stage 2: runtime. Nothing under server/, worker/ or shared/ imports an npm
 # package at runtime, so no node_modules and no install step here.
@@ -24,10 +23,6 @@ ENV NODE_ENV=production \
     PORT=3000 \
     DB_PATH=/app/data/radar.sqlite
 COPY --from=build /app/dist ./dist
-# Bundled offline snapshots: the frontend falls back to these while the API warms up.
-COPY --from=build /app/data/snapshot ./dist/data
-# Reviewed task references, served read-only at /data/tasks/ next to the snapshots.
-COPY --from=build /app/data/tasks ./dist/data/tasks
 COPY worker ./worker
 COPY shared ./shared
 COPY server ./server

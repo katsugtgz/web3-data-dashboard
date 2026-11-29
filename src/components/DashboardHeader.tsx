@@ -76,6 +76,50 @@ function FeedStatusText({
   return <span>Syncing…</span>;
 }
 
+type FeedPillProps = Pick<Props, 'cardCount' | 'fetchedAt' | 'failed' | 'isLiveApi'> & {
+  isStale: boolean;
+  isMarketTab: boolean;
+};
+
+function FeedStatusPill({ cardCount, fetchedAt, failed, isLiveApi, isStale, isMarketTab }: FeedPillProps) {
+  const isWarn = failed || isStale;
+  const isLive = fetchedAt !== null && isLiveApi && !isWarn;
+  const title = fetchedAt !== null
+    ? `${totalStatusPrefix(failed, isLiveApi, isStale)} ${cardCount} items · updated ${formatRelativeTime(fetchedAt)}`
+    : failed ? 'Unable to load radar data' : 'Syncing radar data';
+
+  return (
+    <div
+      className={`feed-pill${isLive ? ' is-live' : ''}${isWarn ? ' is-warn' : ''}`}
+      role="status"
+      aria-live="polite"
+      title={title}
+    >
+      <span className="status-dot" aria-hidden="true" />
+      <FeedStatusText
+        cardCount={cardCount}
+        fetchedAt={fetchedAt}
+        failed={failed}
+        isLiveApi={isLiveApi}
+        isStale={isStale}
+        isMarketTab={isMarketTab}
+      />
+    </div>
+  );
+}
+
+function ThemeButton({ resolvedTheme, onToggleTheme }: Pick<Props, 'resolvedTheme' | 'onToggleTheme'>) {
+  const dark = resolvedTheme === 'dark';
+  const title = dark ? 'Switch to light theme' : 'Switch to dark theme';
+  const Icon = dark ? SunIcon : MoonIcon;
+  return (
+    <button type="button" className="ctrl-btn" onClick={onToggleTheme} aria-label={title} title={title}>
+      <Icon size={15} />
+      <span className="ctrl-label">{dark ? 'Light' : 'Dark'}</span>
+    </button>
+  );
+}
+
 export function DashboardHeader({
   activeTabLabel,
   activeSectionGroup,
@@ -92,9 +136,7 @@ export function DashboardHeader({
   onOpenProfile,
   onToggleTheme,
 }: Props) {
-  const isWarn = failed || isStale;
-  const isLive = fetchedAt !== null && isLiveApi && !isWarn;
-  const themeAction = resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+  const isMeta = activeSectionGroup === 'META';
   const headerRef = useRef<HTMLElement>(null);
 
   // Publish the topbar's rendered height so the sticky mobile tab strip sits directly beneath it.
@@ -136,20 +178,10 @@ export function DashboardHeader({
         </div>
 
         <div className="top-controls">
-          <div
-            className={`feed-pill${isLive ? ' is-live' : ''}${isWarn ? ' is-warn' : ''}`}
-            role="status"
-            aria-live="polite"
-            title={
-              fetchedAt !== null
-                ? `${totalStatusPrefix(failed, isLiveApi, isStale)} ${cardCount} items · updated ${formatRelativeTime(fetchedAt)}`
-                : failed
-                  ? 'Unable to load radar data'
-                  : 'Syncing radar data'
-            }
-          >
-            <span className="status-dot" aria-hidden="true" />
-            <FeedStatusText
+          {isMeta ? (
+            <div className="feed-pill">Curated</div>
+          ) : (
+            <FeedStatusPill
               cardCount={cardCount}
               fetchedAt={fetchedAt}
               failed={failed}
@@ -157,20 +189,22 @@ export function DashboardHeader({
               isStale={isStale}
               isMarketTab={isMarketTab}
             />
-          </div>
+          )}
 
           <div className="top-actions">
-            <button
-              type="button"
-              className="ctrl-btn"
-              onClick={onRefresh}
-              disabled={loading}
-              aria-label="Refresh feeds"
-              title="Refresh feeds"
-            >
-              <RefreshCwIcon size={15} className={loading ? 'spin' : undefined} />
-              <span className="ctrl-label">Refresh</span>
-            </button>
+            {!isMeta && (
+              <button
+                type="button"
+                className="ctrl-btn"
+                onClick={onRefresh}
+                disabled={loading}
+                aria-label="Refresh feeds"
+                title="Refresh feeds"
+              >
+                <RefreshCwIcon size={15} className={loading ? 'spin' : undefined} />
+                <span className="ctrl-label">Refresh</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -195,16 +229,7 @@ export function DashboardHeader({
               <span className="ctrl-label">Validate</span>
             </button>
 
-            <button
-              type="button"
-              className="ctrl-btn"
-              onClick={onToggleTheme}
-              aria-label={themeAction}
-              title={themeAction}
-            >
-              {resolvedTheme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
-              <span className="ctrl-label">{resolvedTheme === 'dark' ? 'Light' : 'Dark'}</span>
-            </button>
+            <ThemeButton resolvedTheme={resolvedTheme} onToggleTheme={onToggleTheme} />
           </div>
         </div>
       </div>

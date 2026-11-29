@@ -8,7 +8,6 @@ import {
   fetchTrendingSection,
   normalizeDefiProtocols,
   normalizeDefiYields,
-  normalizePredictionRows,
   normalizeTrendingRows,
 } from '../src/sources/markets';
 import { FORBIDDEN_CJK_RE } from './helpers';
@@ -82,36 +81,6 @@ describe('market row sort contract', () => {
     expect(sec.rows[0].id).toBe('lido');
     expect(sec.rows[0].cells[4]).toBe('-9.03%');
     expect(sec.rows[0].sortValues).toEqual(['Lido', 'Liquid Staking', 'Ethereum', 15_260_000_000, -9.03125, -17.75]);
-  });
-
-  test('predictions rows carry stable native ids; null anchors mirror absent display values', () => {
-    const rows = normalizePredictionRows([
-      {
-        slug: 'fed-december-cut',
-        conditionId: '0xcond1',
-        id: 987,
-        question: 'Fed cut?',
-        outcomePrices: '["0.75","0.25"]',
-        volume24hr: 1_234_567,
-        liquidity: 0, // absent: null anchor mirrors fmtUsd's em dash
-        endDate: '2026-12-17T00:00:00Z',
-      },
-      {
-        // No slug/conditionId/id/endDate: undefined id, null date anchor.
-        question: 'Open-ended market',
-        outcomePrices: 'not-json',
-      },
-    ]);
-    expect(rows).toHaveLength(2);
-    const fed = rows[0]!; // length asserted above
-    const openEnded = rows[1]!;
-    expect(fed.cells).toEqual(['Fed cut?', '75%', '$1.23M', '—', '2026-12-17']);
-    expect(fed.sortValues).toEqual(['Fed cut?', 0.75, 1_234_567, null, Date.parse('2026-12-17T00:00:00Z')]);
-    expect(openEnded.id).toBeUndefined();
-    expect(openEnded.cells[1]).toBe('—'); // unparseable outcomePrices renders an em dash
-    const openAnchors = openEnded.sortValues ?? [];
-    expect(openAnchors[1]).toBeNull();
-    expect(openAnchors[4]).toBeNull();
   });
 
   test('trending rows key on chain:address and null out absent boosts/links', () => {
@@ -194,14 +163,6 @@ describe('market row sort contract', () => {
     expect(trending[0].cells[3]).toBe('https://project.example.com/info');
     expect(FORBIDDEN_CJK_RE.test(JSON.stringify(trending))).toBe(false);
 
-    const pred = normalizePredictionRows([
-      { slug: 'low', question: 'Low?', outcomePrices: '["0.002","0.998"]' },
-      { slug: 'high', question: 'High?', outcomePrices: '["0.998","0.002"]' },
-      { slug: 'zero', question: 'Zero?', outcomePrices: '["0","1"]' },
-      { slug: 'one', question: 'One?', outcomePrices: '["1","0"]' },
-      { slug: 'edge', question: 'Edge?', outcomePrices: '["0.005","0.995"]' },
-    ]);
-    expect(pred.map(r => r.cells[1])).toEqual(['<1%', '>99%', '0%', '100%', '1%']);
   });
 
   test('fetchCryptoSection uses CoinGecko -> CoinPaprika -> Binance fallback chain, usdSort anchors, CJK strip, and body cancel', async () => {
@@ -359,7 +320,7 @@ describe('market row sort contract', () => {
     }
   });
 
-  test('captures sanitized https:// icons across crypto, defi, yields, predictions, trending, and github, and avoids mid-word trending cuts', async () => {
+  test('captures sanitized https:// icons across crypto, defi, yields, trending, and github, and avoids mid-word trending cuts', async () => {
     const prevFetch = globalThis.fetch;
     try {
       // 1. CoinGecko crypto primary captures https image and drops http/unsafe URLs.
@@ -455,25 +416,7 @@ describe('market row sort contract', () => {
       expect(enrichedYields.rows[1].icon).toBe('https://icons.llama.fi/aave-v3.png');
       expect(enrichedYields.rows[2].icon).toBe('https://cdn.custom.fi/icon.png');
 
-      // 3. Polymarket captures icon (falling back to image), strictly https.
-      const preds = normalizePredictionRows([
-        {
-          slug: 'm1',
-          question: 'Will ETH hit 5k?',
-          icon: 'https://polymarket-upload.s3.us-east-2.amazonaws.com/eth-icon.png',
-          image: 'https://polymarket-upload.s3.us-east-2.amazonaws.com/eth-img.png',
-        },
-        {
-          slug: 'm2',
-          question: 'Will BTC hit 150k?',
-          icon: 'http://insecure.polymarket.com/bad.png',
-          image: 'https://polymarket-upload.s3.us-east-2.amazonaws.com/btc-img.png',
-        },
-      ]);
-      expect(preds[0].icon).toBe('https://polymarket-upload.s3.us-east-2.amazonaws.com/eth-icon.png');
-      expect(preds[1].icon).toBe('https://polymarket-upload.s3.us-east-2.amazonaws.com/btc-img.png');
-
-      // 4. DexScreener captures https icon, ignores bare hash/non-https, preserves icon across boost+profile merge,
+      // 3. DexScreener captures https icon, ignores bare hash/non-https, preserves icon across boost+profile merge,
       //    and truncates long descriptions cleanly at word boundaries (~96 char budget, never mid-word).
       const longDesc =
         "The meme comes from Block's Dessa announcement celebrating community builders across Solana and Ethereum liquidity pools today";

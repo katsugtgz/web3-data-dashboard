@@ -1,6 +1,7 @@
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import workerApp, { type Env } from '../worker/src/index';
+import { isPublicSnapshot } from '../shared/publicMarkets';
 import { listSnapshotMeta, toHealthMap } from '../worker/src/lib/db';
 import { openDb, type RadarDb } from './db';
 import { createRadarScheduler, WARMUP_JOBS, type Scheduler } from './scheduler';
@@ -43,7 +44,6 @@ const ENV_KEYS = [
   'PENDLE_POINTS_URL',
   'MERKL_OPPORTUNITIES_URL',
   'AIRDROPALERT_CALENDAR_URL',
-  'POLYMARKET_URL',
   'COINGECKO_MARKETS_URL',
   'DEX_BOOSTS_URL',
   'GITHUB_SEARCH_URL',
@@ -93,7 +93,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     });
 
   async function health(request: Request): Promise<Response> {
-    const rows = await listSnapshotMeta(deps.db);
+    const rows = (await listSnapshotMeta(deps.db)).filter(row => isPublicSnapshot(row.key));
     const scheduler = deps.scheduler?.status() ?? null;
     return json(
       {
