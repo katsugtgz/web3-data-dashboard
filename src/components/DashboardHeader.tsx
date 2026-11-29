@@ -183,11 +183,12 @@ export function DashboardHeader({
               <span className="ctrl-label">Agent profile</span>
             </button>
 
+            {/* Short visible label avoids crowding the status pill at 721-1120px; aria-label gives the full spec name. */}
             <button
               type="button"
               className="ctrl-btn"
               onClick={onOpenContribution}
-              aria-label="Validate task contribution"
+              aria-label="Validate contribution"
               title="Validate task run JSON contribution"
             >
               <ShieldCheckIcon size={15} />

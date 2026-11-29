@@ -57,6 +57,18 @@ function withStorage(storage: unknown, run: () => void): void {
   }
 }
 
+/** Installs a stand-in crypto value for one async block, then restores the original descriptor. */
+async function withCrypto(value: unknown, run: () => Promise<void>): Promise<void> {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  Object.defineProperty(globalThis, 'crypto', { value, configurable: true, writable: true });
+  try {
+    await run();
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'crypto', original);
+    else delete (globalThis as { crypto?: unknown }).crypto;
+  }
+}
+
 afterEach(() => {
   delete (globalThis as { localStorage?: unknown }).localStorage;
 });
@@ -80,14 +92,35 @@ describe('contributionId', () => {
     expect(await contributionId('other')).not.toBe(id);
   });
 
-  test('is empty where the browser withholds SubtleCrypto', async () => {
-    const original = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
-    Object.defineProperty(globalThis, 'crypto', { value: { subtle: undefined }, configurable: true, writable: true });
-    try {
-      expect(await contributionId(CANONICAL)).toBe('');
-    } finally {
-      if (original) Object.defineProperty(globalThis, 'crypto', original);
-      else delete (globalThis as { crypto?: unknown }).crypto;
+  test('computes the exact same SHA-256 hash when SubtleCrypto or global crypto is absent', async () => {
+    const nistVectors: [input: string, expected: string][] = [
+      ['', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'],
+      ['abc', 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'],
+      [
+        'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq',
+        '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1',
+      ],
+    ];
+    const boundarySamples = [
+      CANONICAL,
+      'x'.repeat(55),
+      'x'.repeat(56),
+      'x'.repeat(63),
+      'x'.repeat(64),
+      'x'.repeat(65),
+      'é'.repeat(20),
+    ];
+
+    for (const cryptoStub of [{ subtle: undefined }, undefined]) {
+      await withCrypto(cryptoStub, async () => {
+        expect(await contributionId(CANONICAL)).toBe('87748cba3a4ebeccfac28a92f8d75ef3e44e3dcf580b071483ca27fea6006410');
+        for (const [input, expected] of nistVectors) {
+          expect(await contributionId(input)).toBe(expected);
+        }
+        for (const sample of boundarySamples) {
+          expect(await contributionId(sample)).toBe(createHash('sha256').update(sample, 'utf8').digest('hex'));
+        }
+      });
     }
   });
 });
@@ -117,7 +150,27 @@ describe('buildIssueUrl', () => {
     expect(issue.body).toContain(`| Ref SHA-256 | ${PREVIEW.ref_sha256} |`);
   });
 
-  test('leaves the marker out when no id could be computed', () => {
+  test('keeps the contribution-id marker even when SubtleCrypto is absent', async () => {
+    await withCrypto({ subtle: undefined }, async () => {
+      const id = await contributionId(CANONICAL);
+      const issue = buildIssueUrl(PREVIEW, CANONICAL, id);
+      expect(issue.body).toContain(contributionIdMarker('87748cba3a4ebeccfac28a92f8d75ef3e44e3dcf580b071483ca27fea6006410'));
+    });
+  });
+
+  test('escapes backticks in canonical JSON to prevent breaking out of the fenced code block', () => {
+    const withBackticks = '{"note":"before```\\n## Injected"}';
+    const issue = buildIssueUrl(PREVIEW, withBackticks, ID);
+    const fenceMatch = issue.body.match(/```json\n([\s\S]*?)\n```/);
+    expect(fenceMatch).not.toBeNull();
+    expect(issue.body.match(/^```.*$/gm)).toEqual(['```json', '```']);
+    expect(fenceMatch![1]).not.toContain('`');
+    expect(fenceMatch![1]).toContain('\\u0060\\u0060\\u0060');
+    const reparsed = parseStrictJson(fenceMatch![1], MAX_CONTRIBUTION_BYTES);
+    expect(reparsed).toEqual({ ok: true, value: JSON.parse(withBackticks) });
+  });
+
+  test('leaves the marker out when given an empty id', () => {
     const issue = buildIssueUrl(PREVIEW, CANONICAL, '');
     expect(issue.body).not.toContain('contribution-id');
   });

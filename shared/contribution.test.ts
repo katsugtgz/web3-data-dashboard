@@ -352,4 +352,38 @@ describe('validateContribution acceptance', () => {
     );
     expect(mixed).toMatchObject({ ok: false, code: 'secret_detected' });
   });
+
+  test('prioritizes secret and PII detection ahead of URL rejection', () => {
+    const secretAfterUrl = validate(
+      reportText(report => {
+        report.a = LINK;
+        report.z = SECRET;
+      }),
+    );
+    expect(secretAfterUrl).toMatchObject({ ok: false, code: 'secret_detected' });
+
+    const combinedInOneField = validate(
+      reportText(report => {
+        report.note = `${LINK} ${SECRET}`;
+      }),
+    );
+    expect(combinedInOneField).toMatchObject({ ok: false, code: 'secret_detected' });
+
+    const piiAfterUrl = validate(
+      reportText(report => {
+        report.a = LINK;
+        report.z = EMAIL;
+      }),
+    );
+    expect(piiAfterUrl).toMatchObject({ ok: false, code: 'pii_detected' });
+
+    const secretPiiAndUrl = validate(
+      reportText(report => {
+        report.a = LINK;
+        report.b = EMAIL;
+        report.z = OTP;
+      }),
+    );
+    expect(secretPiiAndUrl).toMatchObject({ ok: false, code: 'secret_detected' });
+  });
 });

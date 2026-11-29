@@ -29,7 +29,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** The issue link together with the id it was built for. The id is empty when the browser cannot hash. */
+/** The issue link together with the id it was built for. */
 type PreparedIssue = ContributionIssue & { id: string };
 
 const OUTCOME_BADGE: Record<StepOutcome, string> = {
@@ -58,7 +58,7 @@ export function ContributionOutcome({ result, issue, duplicate, onCopyBody, onOp
   if (!result) return null;
   if (!result.ok) {
     return (
-      <p className="dlg-risk-callout" role="alert">
+      <p className="dlg-risk-callout">
         <AlertTriangleIcon size={15} className="dlg-risk-icon" />
         <span>{result.message}</span>
       </p>
@@ -220,19 +220,21 @@ function ContributionForm({
     };
   }, [result]);
 
-  // Any edit invalidates the earlier verdict, so a link never points at text that is no longer in the box.
-  const edit = (next: string): void => {
-    setText(next);
-    setResult(null);
+  const resetVerdict = (): void => {
     setIssue(null);
     setDuplicate(false);
     setCopyStatus(null);
   };
 
+  // Any edit invalidates the earlier verdict, so a link never points at text that is no longer in the box.
+  const edit = (next: string): void => {
+    setText(next);
+    setResult(null);
+    resetVerdict();
+  };
+
   const validate = (): void => {
-    setCopyStatus(null);
-    setIssue(null);
-    setDuplicate(false);
+    resetVerdict();
     setResult(validateContribution(text, manifest, refs));
   };
 
@@ -283,7 +285,6 @@ function ContributionForm({
             id="contribution-input"
             className="contribution-input mono"
             value={text}
-            maxLength={MAX_CONTRIBUTION_BYTES}
             onChange={event => edit(event.target.value)}
             aria-describedby="contribution-size"
             placeholder="Paste the run report JSON"

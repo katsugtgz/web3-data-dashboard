@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CONTRIBUTION_REPO } from '../../shared/constants';
 import { MAX_CONTRIBUTION_BYTES, validateContribution, type ContributionPreview } from '../../shared/contribution';
 import { parseManifest, parseStrictJson, parseTaskRef, type TaskManifestV1, type TaskRefV1 } from '../../shared/taskContract';
-import { MAX_ISSUE_URL_LENGTH, buildIssueUrl, contributionId } from '../lib/contributionIssue';
+import { MAX_ISSUE_URL_LENGTH, buildIssueUrl, contributionId, loadRecordedContributionIds, recordContributionId } from '../lib/contributionIssue';
 import { ContributionDialog, ContributionOutcome } from './ContributionDialog';
 
 type Mutable = Record<string, any>;
@@ -63,14 +63,15 @@ const outcome = (extra: Partial<React.ComponentProps<typeof ContributionOutcome>
 const anchorTags = (html: string): string[] => html.match(/<a [^>]*>/g) ?? [];
 
 describe('ContributionDialog', () => {
-  test('renders a bounded paste box and a Validate button, with nothing to submit', () => {
+  test('renders an untruncated paste box and a Validate button, with nothing to submit', () => {
     const html = render(<ContributionDialog open manifest={manifest} refs={refs} onClose={noop} />);
 
     expect(html).toContain('id="contribution-dialog"');
     expect(html).toContain('aria-labelledby="contribution-title"');
     expect(html).toContain('Validate contribution');
-    expect(html).toContain(`maxLength="${MAX_CONTRIBUTION_BYTES}"`);
+    expect(html).not.toMatch(/maxlength=/i);
     expect(html).toContain('aria-describedby="contribution-size"');
+    expect(html).toContain('aria-live="polite"');
     expect(html).toContain('Validate</span></button>');
     expect(html).toContain(` / ${MAX_CONTRIBUTION_BYTES} bytes`);
     // Nothing is validated yet, so the dialog holds no link at all.
@@ -79,17 +80,38 @@ describe('ContributionDialog', () => {
     expect(render(<ContributionDialog open={false} manifest={manifest} refs={refs} onClose={noop} />)).not.toContain('<textarea');
   });
 
-  test('shows ref-resolved official sources and a prefilled GitHub issue link for the golden report', async () => {
+  test('shows ref-resolved official sources and a prefilled GitHub issue link for the golden report with zero network calls', async () => {
     const realFetch = globalThis.fetch;
+    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const stored = new Map<string, string>();
     let calls = 0;
     globalThis.fetch = (() => {
       calls += 1;
       throw new Error('the contribution dialog must not touch the network');
     }) as unknown as typeof fetch;
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          stored.set(key, value);
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
     try {
-      const id = await contributionId(accepted.canonical);
-      const issue = { ...buildIssueUrl(accepted.preview, accepted.canonical, id), id };
-      const html = outcome({ result: accepted, issue });
+      const dialogHtml = render(<ContributionDialog open manifest={manifest} refs={refs} onClose={noop} />);
+      expect(dialogHtml).toContain('id="contribution-dialog"');
+
+      const result = validateContribution(GOLDEN, manifest, refs);
+      if (!result.ok) throw new Error(`golden report must validate: ${result.code}`);
+      const id = await contributionId(result.canonical);
+      expect(loadRecordedContributionIds()).toEqual([]);
+      recordContributionId(id);
+      expect(loadRecordedContributionIds()).toEqual([id]);
+
+      const issue = { ...buildIssueUrl(result.preview, result.canonical, id), id };
+      const html = outcome({ result, issue });
 
       expect(issue.tooLong).toBe(false);
       expect(issue.url!.length).toBeLessThanOrEqual(MAX_ISSUE_URL_LENGTH);
@@ -110,12 +132,14 @@ describe('ContributionDialog', () => {
       expect(html).toContain(FLOP_REF.steps[0].title);
       expect(html).toContain(FLOP_REF.steps[1].title);
       expect(html).toContain('blocked_not_active');
-      expect(html).toContain(accepted.preview.ref_sha256);
+      expect(html).toContain(result.preview.ref_sha256);
       expect(html).toContain(FLOP_REF.checkpoints[0].action);
       expect(html).not.toContain('already recorded an issue');
       expect(calls).toBe(0);
     } finally {
       globalThis.fetch = realFetch;
+      if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
     }
   });
 
@@ -128,7 +152,8 @@ describe('ContributionDialog', () => {
     for (const [text, reason] of cases) {
       const result = validateContribution(text, manifest, refs);
       const html = outcome({ result, issue: null });
-      expect(html).toContain('role="alert"');
+      expect(html).toContain('class="dlg-risk-callout"');
+      expect(html).not.toContain('role="alert"');
       expect(html).toContain(reason);
       for (const marker of [SECRET, SECRET_TAIL, EMAIL, EMAIL_TAIL]) expect(html).not.toContain(marker);
       // A rejected report gets no summary and no way to open an issue.
@@ -137,6 +162,19 @@ describe('ContributionDialog', () => {
       expect(html).not.toContain('Valid report');
       expect(html).not.toContain(FLOP_REF.steps[0].title);
     }
+  });
+
+  test('rejects reports larger than 16 KiB with the fixed input_too_large error message', () => {
+    const oversizedJson = GOLDEN.padEnd(MAX_CONTRIBUTION_BYTES + 1, ' ');
+    const result = validateContribution(oversizedJson, manifest, refs);
+    expect(result).toEqual({
+      ok: false,
+      code: 'input_too_large',
+      message: 'The report is larger than 16384 bytes.',
+    });
+    const html = outcome({ result, issue: null });
+    expect(html).toContain('The report is larger than 16384 bytes.');
+    expect(html).not.toContain('not one valid JSON document');
   });
 
   test('adds an advisory local duplicate notice only for a report this browser recorded', async () => {

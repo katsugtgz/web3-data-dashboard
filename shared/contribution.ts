@@ -1,7 +1,7 @@
 /**
  * Read-only contribution validator. Decides whether a pasted run report may be
- * offered to maintainers, and what may be shown from it. Pure and synchronous so
- * the dialog, the CI issue checker, and their tests share one implementation.
+ * offered to maintainers, and what may be shown from it. Pure and synchronous,
+ * used by the read-only browser validator and its tests.
  *
  * Every rejection carries fixed English text. No message repeats any part of the
  * pasted report, and the preview resolves titles and links from the reviewed task
@@ -110,7 +110,7 @@ export type ContributionResult =
 
 /**
  * Validates one pasted run report against the manifest and the reviewed refs.
- * Order: size, strict JSON, links, secret and PII scrub, contribution rules,
+ * Order: size, strict JSON, secret and PII scrub, links, contribution rules,
  * schema, manifest pinning, then the ref's steps, sources, and checkpoint.
  */
 export function validateContribution(
@@ -121,14 +121,14 @@ export function validateContribution(
   if (new TextEncoder().encode(text).byteLength > MAX_CONTRIBUTION_BYTES) return reject('input_too_large');
   const parsed = parseStrictJson(text, MAX_CONTRIBUTION_BYTES);
   if (!parsed.ok) return reject(contractCode(parsed.error));
-  if (containsUrl(parsed.value)) return reject('url_not_allowed');
 
-  // Scrub before any schema work. ref_sha256 is exempt because the manifest pins it.
-  // A finding can then only sit in a field the schema, the ref cross-checks, or the checkpoint equality
+  // Scrub before URL and schema checks. ref_sha256 is exempt because the manifest pins it.
+  // A finding can then only sit in a field the URL check, schema, ref cross-checks, or checkpoint equality
   // rule refuses, so it outranks every code below. It is dropped only on the one path that accepts the
   // report, where the checkpoint has just been proven equal to the reviewed text.
   const scrub = scanSecrets(parsed.value, REF_SHA_EXEMPT);
   const fail = (code: ContributionErrorCode): ContributionRejection => reject(scrub ?? code);
+  if (containsUrl(parsed.value)) return fail('url_not_allowed');
 
   const root = (parsed.value ?? {}) as Record<string, unknown>;
   if (root.status === 'invalid_input') return fail('invalid_input_not_contributable');
@@ -149,6 +149,7 @@ export function validateContribution(
   if (revision < entry.revision) return fail('stale_revision');
   if (revision > entry.revision) return fail('unknown_revision');
   if (refSha256 !== entry.ref_sha256) return fail('ref_sha256_mismatch');
+  // Fail closed when a caller passes an incomplete refs map (BUNDLED_TASK_REGISTRY populates every manifest entry).
   const ref = refs.get(entry.task_id);
   if (!ref) return fail('unsupported_task');
   if (ref.mode !== 'live_read_only') return fail('fixture_not_contributable');
