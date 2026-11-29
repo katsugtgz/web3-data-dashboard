@@ -41,11 +41,6 @@ export function DashboardFooter({
             DefiLlama
             <span className="sr"> (opens in a new tab)</span>
           </a>
-          ,{' '}
-          <a href="https://polymarket.com" target="_blank" rel="noopener noreferrer">
-            Polymarket
-            <span className="sr"> (opens in a new tab)</span>
-          </a>
           , and public Telegram channels. Built on Cloudflare Workers &amp; GitHub Pages. Original dashboard by{' '}
           <a href="https://x.com/ASSO7878/" target="_blank" rel="noopener noreferrer">
             @ASSO7878<span className="sr"> (opens in a new tab)</span>

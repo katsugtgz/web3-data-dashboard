@@ -113,13 +113,14 @@ export default function App() {
   const dropsSearchRef = useRef<HTMLInputElement>(null);
   const airdropSearchRef = useRef<HTMLInputElement>(null);
   const marketSearchRef = useRef<HTMLInputElement>(null);
+  const metaSearchRef = useRef<HTMLInputElement>(null);
 
   const [contributionOpen, setContributionOpen] = useState(false);
   const handleOpenContribution = useCallback(() => setContributionOpen(true), []);
   const handleCloseContribution = useCallback(() => setContributionOpen(false), []);
 
   const { tab, visitedTabs, tabRefs, tabbarRef, selectTab, onTabKey } = useDashboardTabs({
-    searchRefs: { drops: dropsSearchRef, airdrops: airdropSearchRef, markets: marketSearchRef },
+    searchRefs: { drops: dropsSearchRef, airdrops: airdropSearchRef, meta: metaSearchRef, markets: marketSearchRef },
     isModalOpen: () => Boolean(detail) || dropsDetail !== null || copyFlow.profileOpen || contributionOpen,
   });
 
@@ -260,6 +261,7 @@ export default function App() {
             marketsLoading={marketsLoading}
             marketsFailed={marketsFailed}
             marketSearchRef={marketSearchRef}
+            metaSearchRef={metaSearchRef}
             sectors={markets?.sectors}
           />
 

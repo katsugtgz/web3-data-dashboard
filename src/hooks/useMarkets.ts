@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { filterPublicMarkets } from '../../shared/publicMarkets';
 import type { MarketsResponse } from '../../shared/types';
 import { getJson } from '../lib/api';
 import { createPollLifecycle, type PollMode } from '../lib/polling';
@@ -42,7 +43,7 @@ export function useMarkets(): MarketsState {
           }
           hasLiveRef.current = res.source === 'api';
           etagRef.current = res.etag;
-          setMarkets(res.body);
+          setMarkets(filterPublicMarkets(res.body));
           setIsLiveApi(res.source === 'api');
         }
         poll.settle(true);

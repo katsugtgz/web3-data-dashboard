@@ -315,6 +315,13 @@ a:hover {
   color: var(--color-text-accent);
 }
 
+/* Keep the three primary destinations visible above the rail fade on narrow phones. */
+@media (max-width: 360px) {
+  .tabstrip .tab-count {
+    display: none;
+  }
+}
+
 /* Main Content Area */
 main.app-content {
   order: 3;

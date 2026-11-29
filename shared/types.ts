@@ -86,6 +86,7 @@ export interface AirdropFeed {
   fetchedAt: number;
 }
 
+/** Includes the retired legacy section id so old snapshots can still be filtered. */
 export type MarketSectionId = 'crypto' | 'defi' | 'yields' | 'predictions' | 'trending' | 'github';
 
 export interface MarketRow {

@@ -1,12 +1,13 @@
 import { MARKET_SECTIONS_ORDER } from '../../shared/constants';
 import { filterGamblingAirdropFeed } from '../../shared/gamblingFilter';
+import { withOfficialTestnets } from '../../shared/officialTestnets';
+import { filterPublicMarkets, isPublicSnapshot } from '../../shared/publicMarkets';
 import type {
   AirdropFeed,
   HealthResponse,
   MarketSection,
   MarketSectionId,
   MarketSector,
-  MarketsResponse,
 } from '../../shared/types';
 import { runIfDue } from './lib/cronGate';
 import {
@@ -49,7 +50,6 @@ import {
   enrichYieldRowIcons,
   fetchCryptoSection,
   fetchGithubSection,
-  fetchPredictionsSection,
   fetchTrendingSection,
   type MarketUrls,
 } from './sources/markets';
@@ -81,7 +81,6 @@ export interface Env {
   PENDLE_POINTS_URL?: string;
   MERKL_OPPORTUNITIES_URL?: string;
   AIRDROPALERT_CALENDAR_URL?: string;
-  POLYMARKET_URL?: string;
   COINGECKO_MARKETS_URL?: string;
   DEX_BOOSTS_URL?: string;
   GITHUB_SEARCH_URL?: string;
@@ -461,7 +460,6 @@ export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
   await ensureSourcesSynced(env.DB);
   const urls: MarketUrls = {
     coingeckoMarkets: env.COINGECKO_MARKETS_URL,
-    polymarket: env.POLYMARKET_URL,
     dexBoosts: env.DEX_BOOSTS_URL,
     github: env.GITHUB_SEARCH_URL,
   };
@@ -619,7 +617,6 @@ export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
       }
     })(),
     runIsolated(env.DB, 'markets:crypto', nowMs, () => fetchCryptoSection(nowMs, urls)),
-    runIsolated(env.DB, 'markets:predictions', nowMs, () => fetchPredictionsSection(nowMs, urls)),
     runIsolated(env.DB, 'markets:trending', nowMs, () => fetchTrendingSection(nowMs, urls)),
     (async () => {
       // Transient D1 read failure must not abort the cron (domain seeding, X
@@ -763,7 +760,8 @@ export async function buildMarketsPayload(db: D1Database, nowMs: number): Promis
   // generatedAt = newest source fetchedAt: content-derived, so the exact body
   // (and its ETag) is stable across cache misses while no section updates.
   const generatedAt = sections.reduce((m, s) => Math.max(m, s.fetchedAt), 0);
-  const payload: MarketsResponse = { generatedAt, sections, sectors };
+  const payload = filterPublicMarkets({ generatedAt, sections, sectors });
+  if (payload.sections.length === 0) return null;
   const body = JSON.stringify(payload);
   return { body, etag: await bodyEtag(body) };
 }
@@ -795,6 +793,10 @@ function parseFeedParams(url: URL): CanonicalFeedParams {
 export function buildCacheKey(requestUrl: string | URL): Request {
   const url = typeof requestUrl === 'string' ? new URL(requestUrl) : requestUrl;
   const base = `${url.origin}${url.pathname}`;
+  // Do not serve old cached public market content or a pre-checklist airdrop body.
+  if (url.pathname === '/markets.json' || url.pathname === '/airdrops.json') {
+    return new Request(`${base}?__radar_public=2`, { method: 'GET' });
+  }
   if (url.pathname !== '/feed.json') {
     return new Request(base, { method: 'GET' });
   }
@@ -894,7 +896,7 @@ export default {
 
     if (url.pathname === '/health') {
       // Metadata-only: /health is no-store and must not read full snapshot bodies.
-      const rows = await listSnapshotMeta(env.DB);
+      const rows = (await listSnapshotMeta(env.DB)).filter(row => isPublicSnapshot(row.key));
       const body: HealthResponse = {
         ok: rows.length > 0 && rows.every(r => r.ok === 1),
         snapshots: toHealthMap(rows),
@@ -909,7 +911,7 @@ export default {
           if (!row || !row.body || row.body === '{}') return null;
           try {
             const parsed = JSON.parse(row.body) as AirdropFeed;
-            const filtered = filterGamblingAirdropFeed(parsed);
+            const filtered = withOfficialTestnets(filterGamblingAirdropFeed(parsed));
             if (filtered !== parsed) {
               const body = JSON.stringify(filtered);
               return { body, etag: await bodyEtag(body) };

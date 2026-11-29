@@ -3,3 +3,5 @@
 @import './styles/components.css';
 @import './styles/feeds.css';
 @import './styles/dialogs-markets.css';
+
+@import './styles/meta.css';

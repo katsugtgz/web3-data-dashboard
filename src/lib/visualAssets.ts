@@ -2426,7 +2426,6 @@ const SOURCE_REGISTRY: ReadonlyArray<{ visual: SourceVisual; aliases: readonly s
   { visual: { id: 'binance-vision', label: 'Binance Vision', iconKind: 'flame', color: '#D97706' }, aliases: ['binance vision', 'binance'] },
   { visual: { id: 'defillama', label: 'DefiLlama', iconKind: 'layers', color: '#2563EB' }, aliases: ['defillama', 'defi llama'] },
   { visual: { id: 'defillama-yields', label: 'DefiLlama Yields', iconKind: 'percent', color: '#0D9488' }, aliases: ['defillama yields', 'defi llama yields'] },
-  { visual: { id: 'polymarket', label: 'Polymarket', iconKind: 'target', color: '#1D4ED8' }, aliases: ['polymarket'] },
   { visual: { id: 'dexscreener', label: 'DexScreener', iconKind: 'trending', color: '#16A34A' }, aliases: ['dexscreener', 'dex screener'] },
   { visual: { id: 'github-search', label: 'GitHub Search', iconKind: 'github', color: '#6366F1' }, aliases: ['github search', 'github'] },
   { visual: { id: 'merkl', label: 'Merkl', iconKind: 'sparkles', color: '#7C3AED' }, aliases: ['merkl'] },

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { TABS } from '../../shared/constants';
 
-export type NavGroup = 'RADAR' | 'MARKETS';
+export type NavGroup = 'RADAR' | 'META' | 'MARKETS';
 
 export interface TabGroupMeta {
   id: string;
@@ -17,7 +17,7 @@ export function getTabGroupMeta(tabId: string): TabGroupMeta {
   return {
     id: found.id,
     label: found.label,
-    group: RADAR_TAB_IDS.has(found.id) ? 'RADAR' : 'MARKETS',
+    group: found.id === 'meta' ? 'META' : RADAR_TAB_IDS.has(found.id) ? 'RADAR' : 'MARKETS',
   };
 }
 
@@ -50,6 +50,7 @@ interface DashboardTabsInput {
   searchRefs: {
     drops: RefObject<HTMLInputElement | null>;
     airdrops: RefObject<HTMLInputElement | null>;
+    meta: RefObject<HTMLInputElement | null>;
     markets?: RefObject<HTMLInputElement | null>;
   };
   /** "/" search focus is suppressed while a modal or the details dialog is up. */
@@ -129,6 +130,19 @@ export function useDashboardTabs({ searchRefs, isModalOpen }: DashboardTabsInput
   }, [markVisited]);
 
   useEffect(() => {
+    if (getTabOrientation() !== 'horizontal') return;
+    const button = tabRefs.current[tab];
+    const strip = button?.closest('.tabstrip');
+    if (!button || !strip) return;
+    const buttonBounds = button.getBoundingClientRect();
+    const stripBounds = strip.getBoundingClientRect();
+    // Match the rail's 28px fade mask so selected labels never sit in it.
+    if (buttonBounds.left < stripBounds.left || buttonBounds.right > stripBounds.right - 28) {
+      button.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+  }, [tab]);
+
+  useEffect(() => {
     const isEditable = (node: EventTarget | null): boolean => {
       if (!(node instanceof HTMLElement)) return false;
       return (
@@ -141,17 +155,14 @@ export function useDashboardTabs({ searchRefs, isModalOpen }: DashboardTabsInput
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || isModalOpen()) return;
       if (isEditable(e.target) || isEditable(document.activeElement)) return;
-      const targetInput =
-        tab === 'drops'
-          ? searchRefs.drops.current
-          : tab === 'airdrops'
-            ? searchRefs.airdrops.current
-            : (searchRefs.markets?.current ??
-              document.querySelector<HTMLInputElement>(`#panel-${tab} input[type="search"]`));
+      const targetInput = tab === 'drops' || tab === 'airdrops' || tab === 'meta'
+        ? searchRefs[tab].current
+        : (searchRefs.markets?.current ?? document.querySelector<HTMLInputElement>(`#panel-${tab} input[type="search"]`));
       e.preventDefault();
       if (targetInput) {
         targetInput.focus();
       } else {
+        if (tab === 'meta') return; // The lazily loaded search input may not exist yet.
         selectTab('drops');
         requestAnimationFrame(() => searchRefs.drops.current?.focus());
       }

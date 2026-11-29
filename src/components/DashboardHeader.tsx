@@ -92,6 +92,7 @@ export function DashboardHeader({
   onOpenProfile,
   onToggleTheme,
 }: Props) {
+  const isMeta = activeSectionGroup === 'META';
   const isWarn = failed || isStale;
   const isLive = fetchedAt !== null && isLiveApi && !isWarn;
   const themeAction = resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
@@ -136,41 +137,47 @@ export function DashboardHeader({
         </div>
 
         <div className="top-controls">
-          <div
-            className={`feed-pill${isLive ? ' is-live' : ''}${isWarn ? ' is-warn' : ''}`}
-            role="status"
-            aria-live="polite"
-            title={
-              fetchedAt !== null
-                ? `${totalStatusPrefix(failed, isLiveApi, isStale)} ${cardCount} items · updated ${formatRelativeTime(fetchedAt)}`
-                : failed
-                  ? 'Unable to load radar data'
-                  : 'Syncing radar data'
-            }
-          >
-            <span className="status-dot" aria-hidden="true" />
-            <FeedStatusText
-              cardCount={cardCount}
-              fetchedAt={fetchedAt}
-              failed={failed}
-              isLiveApi={isLiveApi}
-              isStale={isStale}
-              isMarketTab={isMarketTab}
-            />
-          </div>
+          {isMeta ? (
+            <div className="feed-pill">Curated</div>
+          ) : (
+            <div
+              className={`feed-pill${isLive ? ' is-live' : ''}${isWarn ? ' is-warn' : ''}`}
+              role="status"
+              aria-live="polite"
+              title={
+                fetchedAt !== null
+                  ? `${totalStatusPrefix(failed, isLiveApi, isStale)} ${cardCount} items · updated ${formatRelativeTime(fetchedAt)}`
+                  : failed
+                    ? 'Unable to load radar data'
+                    : 'Syncing radar data'
+              }
+            >
+              <span className="status-dot" aria-hidden="true" />
+              <FeedStatusText
+                cardCount={cardCount}
+                fetchedAt={fetchedAt}
+                failed={failed}
+                isLiveApi={isLiveApi}
+                isStale={isStale}
+                isMarketTab={isMarketTab}
+              />
+            </div>
+          )}
 
           <div className="top-actions">
-            <button
-              type="button"
-              className="ctrl-btn"
-              onClick={onRefresh}
-              disabled={loading}
-              aria-label="Refresh feeds"
-              title="Refresh feeds"
-            >
-              <RefreshCwIcon size={15} className={loading ? 'spin' : undefined} />
-              <span className="ctrl-label">Refresh</span>
-            </button>
+            {!isMeta && (
+              <button
+                type="button"
+                className="ctrl-btn"
+                onClick={onRefresh}
+                disabled={loading}
+                aria-label="Refresh feeds"
+                title="Refresh feeds"
+              >
+                <RefreshCwIcon size={15} className={loading ? 'spin' : undefined} />
+                <span className="ctrl-label">Refresh</span>
+              </button>
+            )}
 
             <button
               type="button"

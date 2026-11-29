@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { META_DIRECTORY } from './shared/metaPrograms.js';
 import { createDevLocalhostCspPlugin } from './src/lib/devCsp';
 
 const BASE = process.env.VITE_BASE || (process.env.GITHUB_ACTIONS ? '/web3-data-dashboard/' : '/');
@@ -67,12 +68,29 @@ function prefetchStaticSnapshots(): Plugin {
   };
 }
 
+function exportMetaDirectory(): Plugin {
+  const fileName = 'data/meta.json';
+  const body = JSON.stringify(META_DIRECTORY, null, 2) + '\n';
+  return {
+    name: 'export-meta-directory',
+    configureServer(server) {
+      server.middlewares.use(`${server.config.base}${fileName}`, (_request, response) => {
+        response.setHeader('Content-Type', 'application/json; charset=utf-8');
+        response.end(body);
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName, source: body });
+    },
+  };
+}
+
 export function devLocalhostCsp(): Plugin {
   return createDevLocalhostCspPlugin();
 }
 
 export default defineConfig({
-  plugins: [react(), prefetchStaticSnapshots(), devLocalhostCsp()],
+  plugins: [react(), prefetchStaticSnapshots(), exportMetaDirectory(), devLocalhostCsp()],
   base: BASE,
   build: { target: 'esnext', outDir: 'dist' },
 });

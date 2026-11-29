@@ -50,7 +50,7 @@ jobs:
       - name: Verify Pages snapshot artifacts
         run: |
           jq -e 'type == "object" and (.cards | type == "array" and length > 0)' dist/data/airdrops.json > /dev/null
-          jq -e 'type == "object" and (.sections | type == "array" and length >= 6)' dist/data/markets.json > /dev/null
+          jq -e 'type == "object" and ([.sections[].id] | sort == ["crypto", "defi", "github", "trending", "yields"])' dist/data/markets.json > /dev/null
           jq -e 'type == "object" and (.items | type == "array" and length > 0)' dist/data/feed.json > /dev/null
           jq -e 'type == "array" and length > 0' dist/data/sources.json > /dev/null
           jq -e 'type == "object" and .kind == "task_manifest" and .schema_version == 1' dist/data/tasks/manifest.json > /dev/null

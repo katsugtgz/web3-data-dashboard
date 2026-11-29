@@ -31,7 +31,7 @@ const REQUIRED_CHAINS = [
 
 const REQUIRED_SOURCES = [
   'telegram', 'x', 'feed', 'sheet', 'surf', 'CoinGecko', 'CoinPaprika',
-  'Binance Vision', 'DefiLlama', 'DefiLlama Yields', 'Polymarket',
+  'Binance Vision', 'DefiLlama', 'DefiLlama Yields',
   'DexScreener', 'GitHub Search', 'Merkl', 'Pendle', 'AirdropAlert',
   'ASSO7878', 'arndxt',
 ] as const;

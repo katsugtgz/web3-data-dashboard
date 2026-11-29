@@ -7,12 +7,12 @@ import type { ProjectLogoIndex } from '../lib/visualAssets';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { DropsPanel } from './DropsPanel';
 import {
+  BotIcon,
   CoinsIcon,
   GitBranchIcon,
   LayersIcon,
   PercentIcon,
   SparklesIcon,
-  TargetIcon,
   TrendingUpIcon,
   ZapIcon,
   type IconProps,
@@ -21,17 +21,20 @@ import {
 const LazyAirdropPanel = lazy(() => import('./AirdropPanel').then(m => ({ default: m.AirdropPanel })));
 const LazyMarketPanel = lazy(() => import('./MarketPanel').then(m => ({ default: m.MarketPanel })));
 
+const LazyMetaPanel = lazy(() => import('./MetaPanel').then(m => ({ default: m.MetaPanel })));
+
 const RADAR_IDS = new Set(['drops', 'airdrops']);
 const RADAR_TABS = TABS.filter(t => RADAR_IDS.has(t.id));
-const MARKET_TABS = TABS.filter(t => !RADAR_IDS.has(t.id));
+const META_TABS = TABS.filter(t => t.id === 'meta');
+const MARKET_TABS = TABS.filter(t => !RADAR_IDS.has(t.id) && t.id !== 'meta');
 
 const TAB_ICON: Record<string, ComponentType<IconProps>> = {
   drops: ZapIcon,
   airdrops: SparklesIcon,
+  meta: BotIcon,
   crypto: CoinsIcon,
   defi: LayersIcon,
   yields: PercentIcon,
-  predictions: TargetIcon,
   trending: TrendingUpIcon,
   github: GitBranchIcon,
 };
@@ -130,6 +133,20 @@ export function AppSidebarNav({
           ))}
 
           <span className="nav-group-label" role="presentation" aria-hidden="true">
+            META
+          </span>
+          {META_TABS.map(t => (
+            <SidebarTabButton
+              key={t.id}
+              id={t.id}
+              label={t.label}
+              selected={t.id === tab}
+              tabRefs={tabRefs}
+              onSelectTab={onSelectTab}
+            />
+          ))}
+
+          <span className="nav-group-label" role="presentation" aria-hidden="true">
             MARKETS
           </span>
           {MARKET_TABS.map(t => (
@@ -201,6 +218,7 @@ interface MainContentProps {
   marketsLoading: boolean;
   marketsFailed: boolean;
   marketSearchRef?: RefObject<HTMLInputElement | null>;
+  metaSearchRef: RefObject<HTMLInputElement | null>;
   sectors?: MarketSector[];
 }
 
@@ -214,10 +232,11 @@ export function MainPanels({
   marketsLoading,
   marketsFailed,
   marketSearchRef,
+  metaSearchRef,
   sectors,
 }: MainContentProps) {
   const missingMarketSection =
-    tab !== 'drops' && tab !== 'airdrops' && !mountedMarkets.some(s => s.id === tab);
+    tab !== 'drops' && tab !== 'airdrops' && tab !== 'meta' && !mountedMarkets.some(s => s.id === tab);
 
   return (
     <main id="main" ref={mainRef} className="app-content" tabIndex={-1}>
@@ -245,6 +264,16 @@ export function MainPanels({
             </section>
           )}
         </div>
+      )}
+
+      {visitedTabs.has('meta') && (
+        <section role="tabpanel" id="panel-meta" aria-labelledby="tab-meta" hidden={tab !== 'meta'}>
+          <ChunkErrorBoundary label="Meta">
+            <Suspense fallback={<p className="note" role="status">Loading Meta…</p>}>
+              <LazyMetaPanel searchRef={metaSearchRef} />
+            </Suspense>
+          </ChunkErrorBoundary>
+        </section>
       )}
 
       {mountedMarkets.map(section => (

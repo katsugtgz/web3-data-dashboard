@@ -63,6 +63,7 @@ describe('gambling / betting / casino hard filter', () => {
     for (const bad of [
       'https://comingsoon.yeet.com/',
       'https://polymarket.com/?r=cryptorank',
+      'https://competition.delphi.fyi/',
       'https://kalshi.com/march-matchups',
       'https://stake.com/casino',
       'https://stake.us/',

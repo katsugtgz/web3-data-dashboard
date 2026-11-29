@@ -1,7 +1,9 @@
-import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { findGamblingAirdropViolations, findGamblingFeedViolations } from '../shared/gamblingFilter';
-import type { AirdropFeed, FeedResponse } from '../shared/types';
+import { withOfficialTestnets } from '../shared/officialTestnets';
+import { filterPublicMarkets } from '../shared/publicMarkets';
+import type { AirdropFeed, FeedResponse, MarketsResponse } from '../shared/types';
 import { checkTaskRefs } from './check-task-refs.mts';
 
 const REQUIRED_SNAPSHOT_VALIDATORS: readonly [string, (data: unknown) => boolean][] = [
@@ -84,6 +86,15 @@ async function copyJsonFiles(srcDir: string, destDir: string, label: string): Pr
 export async function copyAndValidateSnapshots(srcDir: string, destDir: string): Promise<string[]> {
   const copied = await copyJsonFiles(srcDir, destDir, 'snapshot');
   await validatePagesDataDir(destDir);
+  const airdropPath = join(destDir, 'airdrops.json');
+  const marketPath = join(destDir, 'markets.json');
+  const airdrops = JSON.parse(await readFile(airdropPath, 'utf8')) as AirdropFeed;
+  const markets = filterPublicMarkets(JSON.parse(await readFile(marketPath, 'utf8')) as MarketsResponse);
+  if (markets.sections.length === 0) throw new Error('No supported market sections in Pages snapshot');
+  await Promise.all([
+    writeFile(airdropPath, JSON.stringify(withOfficialTestnets(airdrops))),
+    writeFile(marketPath, JSON.stringify(markets)),
+  ]);
   return copied;
 }
 
