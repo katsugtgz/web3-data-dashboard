@@ -1005,6 +1005,85 @@
       "expect": null
     },
     {
+      "context": "scrub",
+      "name": "scrub.jwt_after_non_ascii",
+      "input": {
+        "$join": [
+          "\u00e9",
+          "ey",
+          "JhbGciOiJIUzI1NiJ9.ey",
+          "JzdWIiOiJmeGl0dXJlIn0.c2ln",
+          "bmF0dXJl",
+          "OF9GSVhUVVJF"
+        ]
+      },
+      "expect": "secret_detected"
+    },
+    {
+      "context": "scrub",
+      "name": "scrub.bearer_nel_is_not_token",
+      "input": {
+        "$join": [
+          "bea",
+          "rer\u0085abcdefgh"
+        ]
+      },
+      "expect": null
+    },
+    {
+      "context": "scrub",
+      "name": "scrub.seed_words_nel_separated_is_not_phrase",
+      "input": {
+        "$join": [
+          "abandon\u0085",
+          "ability\u0085",
+          "able\u0085",
+          "about\u0085",
+          "above\u0085",
+          "absent\u0085",
+          "absorb\u0085",
+          "abstract\u0085",
+          "absurd\u0085",
+          "abuse\u0085",
+          "access\u0085",
+          "accident"
+        ]
+      },
+      "expect": null
+    },
+    {
+      "context": "scrub",
+      "name": "scrub.pii_key_before_secret_key",
+      "input": {
+        "email": "x",
+        "token": "y"
+      },
+      "expect": "secret_detected"
+    },
+    {
+      "context": "scrub",
+      "name": "scrub.pii_key_with_secret_value",
+      "input": {
+        "email": {
+          "$join": [
+            "1",
+            "2",
+            "3",
+            "4"
+          ]
+        }
+      },
+      "expect": "secret_detected"
+    },
+    {
+      "context": "scrub",
+      "name": "scrub.separator_nel_in_key",
+      "input": {
+        "api\u0085key": "x"
+      },
+      "expect": null
+    },
+    {
       "context": "strict_json",
       "name": "strict_json.duplicate_key",
       "input": "{\"a\":1,\"a\":2}",
@@ -1294,6 +1373,271 @@
         ]
       },
       "expect": false
+    },
+    {
+      "context": "ref",
+      "name": "ref.title_left_angle_bracket",
+      "base": "voucher-demo",
+      "mutations": [
+        {
+          "path": [
+            "title"
+          ],
+          "value": "a < b"
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_reference"
+    },
+    {
+      "context": "ref",
+      "name": "ref.networks_empty",
+      "base": "voucher-demo",
+      "mutations": [
+        {
+          "path": [
+            "networks"
+          ],
+          "value": []
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_reference"
+    },
+    {
+      "context": "ref",
+      "name": "ref.networks_whitespace",
+      "base": "voucher-demo",
+      "mutations": [
+        {
+          "path": [
+            "networks"
+          ],
+          "value": [
+            " "
+          ]
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_reference"
+    },
+    {
+      "context": "ref",
+      "name": "ref.steps_empty",
+      "base": "voucher-demo",
+      "mutations": [
+        {
+          "path": [
+            "steps"
+          ],
+          "value": []
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_reference"
+    },
+    {
+      "context": "ref",
+      "name": "ref.official_source_empty_host_url",
+      "base": "browser-email-demo",
+      "mutations": [
+        {
+          "path": [
+            "official_sources",
+            0,
+            "url"
+          ],
+          "value": "https:///no-host/"
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_reference"
+    },
+    {
+      "context": "ref",
+      "name": "ref.wallet_human_capability",
+      "base": "voucher-demo",
+      "mutations": [
+        {
+          "path": [
+            "required_capabilities"
+          ],
+          "value": [
+            "wallet_human"
+          ]
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_reference"
+    },
+    {
+      "context": "ref",
+      "name": "ref.reviewed_activation_on_fixture",
+      "base": "voucher-demo",
+      "mutations": [
+        {
+          "path": [
+            "steps",
+            0,
+            "check"
+          ],
+          "value": {
+            "type": "reviewed_activation"
+          }
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "mode_not_allowed"
+    },
+    {
+      "context": "ref",
+      "name": "ref.fixture_without_human_step",
+      "base": "voucher-demo",
+      "mutations": [
+        {
+          "path": [
+            "steps",
+            1,
+            "actor"
+          ],
+          "value": "agent"
+        },
+        {
+          "path": [
+            "steps",
+            1,
+            "checkpoint_id"
+          ],
+          "value": null
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_reference"
+    },
+    {
+      "context": "ref",
+      "name": "ref.http_json_pins_bad_pin_key",
+      "base": "flop-testnet-voucher",
+      "mutations": [
+        {
+          "path": [
+            "steps",
+            1,
+            "check",
+            "pins"
+          ],
+          "value": {
+            "caip-2": "polkadot:918abd58fb16306b30ef3886514cfaeb"
+          }
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_reference"
+    },
+    {
+      "context": "ref",
+      "name": "ref.active_live_without_checkpoints",
+      "base": "flop-testnet-voucher",
+      "mutations": [
+        {
+          "path": [
+            "activation",
+            "state"
+          ],
+          "value": "active"
+        },
+        {
+          "path": [
+            "proof"
+          ],
+          "value": {
+            "kind": "onchain_receipt",
+            "pins": {
+              "chain": "c1",
+              "contract": "k1",
+              "event": "Ev",
+              "recipient": "r1",
+              "voucher_id": "v1"
+            }
+          }
+        },
+        {
+          "path": [
+            "checkpoints"
+          ],
+          "value": []
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_reference"
+    },
+    {
+      "context": "manifest",
+      "name": "manifest.tasks_empty",
+      "base": "manifest",
+      "mutations": [
+        {
+          "path": [
+            "tasks"
+          ],
+          "value": []
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_manifest",
+      "py_error": "invalid_manifest"
+    },
+    {
+      "context": "manifest",
+      "name": "manifest.invalid_card_id_not_uuid",
+      "base": "manifest",
+      "mutations": [
+        {
+          "path": [
+            "tasks",
+            2,
+            "bindings",
+            "card_ids"
+          ],
+          "value": [
+            "not-a-uuid"
+          ]
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_manifest"
+    },
+    {
+      "context": "manifest",
+      "name": "manifest.invalid_feed_id_not_hex40",
+      "base": "manifest",
+      "mutations": [
+        {
+          "path": [
+            "tasks",
+            2,
+            "bindings",
+            "feed_ids"
+          ],
+          "value": [
+            "not-hex-40"
+          ]
+        }
+      ],
+      "expect_valid": false,
+      "ts_error": "invalid_field_value",
+      "py_error": "invalid_manifest"
     }
   ]
 }

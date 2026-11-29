@@ -12,6 +12,7 @@ import {
   ERROR_CODES,
   ErrorCode,
   ID_RE,
+  MAX_TASK_FILE_BYTES,
   RUN_STATUSES,
   SHA256_RE,
   SOURCE_KINDS,
@@ -422,6 +423,8 @@ describe('scanSecrets', () => {
     expect(scanSecrets({ email_token: 'x' })).toBe('secret_detected');
     expect(scanSecrets({ a: EMAIL_SAMPLE, b: { token: 'x' } })).toBe('secret_detected');
     expect(scanSecrets({ b: { token: 'x' }, a: EMAIL_SAMPLE })).toBe('secret_detected');
+    expect(scanSecrets({ email: 'x', token: 'y' })).toBe('secret_detected');
+    expect(scanSecrets({ email: '1234' })).toBe('secret_detected');
   });
 
   test('exempts only the named paths', () => {
@@ -544,7 +547,14 @@ function liveRef(): TaskRefV1 {
         checkpoint_id: null,
       },
     ],
-    checkpoints: [],
+    checkpoints: [
+      {
+        id: 'claim',
+        type: 'wallet_signature',
+        action: 'Complete the claim in the official app.',
+        resume_when: 'Claim confirmed.',
+      },
+    ],
     proof: {
       kind: 'onchain_receipt',
       pins: { chain: 'demo-chain', contract: 'c1', event: 'Claimed', recipient: 'r1', voucher_id: 'v1' },
@@ -638,16 +648,25 @@ function browserRef(): TaskRefV1 {
     mode: 'synthetic_fixture',
     adapter: 'fixture_browser_email',
     review: { ...REVIEW },
-    networks: [],
+    networks: ['fixture-app'],
     activation: { state: 'not_active', source_ids: [] },
     required_capabilities: ['browser', 'email_inbox'],
     official_sources: [],
     steps: [
       {
+        id: 'auth',
+        title: 'Sign in to the official app',
+        actor: 'human',
+        depends_on: [],
+        source_ids: [],
+        check: null,
+        checkpoint_id: 'login',
+      },
+      {
         id: 'status',
         title: 'Check the account status',
         actor: 'agent',
-        depends_on: [],
+        depends_on: ['auth'],
         source_ids: [],
         check: { type: 'fixture_account_status' },
         checkpoint_id: null,
@@ -655,6 +674,7 @@ function browserRef(): TaskRefV1 {
     ],
     checkpoints: [
       { id: 'activation', type: 'await_activation', action: 'Wait for the campaign.', resume_when: 'Later.' },
+      { id: 'login', type: 'login', action: 'Sign in.', resume_when: 'Signed in.' },
     ],
     proof: { kind: 'unknown_until_active' },
     fixture: {
@@ -729,7 +749,7 @@ describe('parseTaskRef', () => {
       }],
       ['reviewed text at the 400 char limit', (r) => {
         r.title = 'a'.repeat(400);
-        r.summary = 'Use "quotes" and <angles.';
+        r.summary = 'Use "quotes" and dashes - ok.';
       }],
       ['reviewed_activation check on an http adapter', (r) => {
         r.steps[0].check = { type: 'reviewed_activation' };
@@ -768,25 +788,35 @@ describe('parseTaskRef', () => {
       ['review missing reviewed_at', (r) => { delete r.review.reviewed_at; }, 'invalid_field_value', '$.review.reviewed_at'],
       ['reviewed_at with a URL', (r) => { r.review.reviewed_at = 'see www.demo.test'; }, 'invalid_field_value', '$.review.reviewed_at'],
       ['networks is not an array', (r) => { r.networks = 'demo-chain'; }, 'invalid_field_value', '$.networks'],
+      ['empty networks list', (r) => { r.networks = []; }, 'invalid_field_value', '$.networks'],
+      ['networks over 256 items', (r) => { r.networks = Array.from({ length: 257 }, (_, i) => `net-${i}`); }, 'invalid_field_value', '$.networks'],
       ['empty network name', (r) => { r.networks = ['']; }, 'invalid_field_value', '$.networks[0]'],
+      ['whitespace network name', (r) => { r.networks = [' ']; }, 'invalid_field_value', '$.networks[0]'],
+      ['duplicate network name', (r) => { r.networks = ['demo-chain', 'demo-chain']; }, 'invalid_field_value', '$.networks[1]'],
       ['unknown activation state', (r) => { r.activation.state = 'maybe'; }, 'invalid_field_value', '$.activation.state'],
       ['activation extra field', (r) => { r.activation.note = 'x'; }, 'unknown_field', '$.activation.note'],
       ['activation source does not resolve', (r) => { r.activation.source_ids = ['ghost']; }, 'invalid_reference', '$.activation.source_ids[0]'],
       ['not active without an await_activation checkpoint', (r) => { r.activation.state = 'not_active'; }, 'invalid_field_value', '$.checkpoints'],
       ['unknown state without an await_activation checkpoint', (r) => { r.activation.state = 'unknown'; }, 'invalid_field_value', '$.checkpoints'],
+      ['active live task without checkpoints', (r) => { r.checkpoints = []; }, 'invalid_field_value', '$.checkpoints'],
       ['unknown checkpoint type', (r) => { r.checkpoints = [{ ...checkpoint, type: 'wait' }]; }, 'invalid_field_value', '$.checkpoints[0].type'],
       ['checkpoint with a URL in action', (r) => { r.checkpoints = [{ ...checkpoint, action: 'Open https://app.demo.test.' }]; }, 'invalid_field_value', '$.checkpoints[0].action'],
       ['checkpoint with a backtick in resume_when', (r) => { r.checkpoints = [{ ...checkpoint, resume_when: 'Type `yes`.' }]; }, 'invalid_field_value', '$.checkpoints[0].resume_when'],
       ['checkpoint missing action', (r) => { r.checkpoints = [{ id: 'login', type: 'login', resume_when: 'Signed in.' }]; }, 'invalid_field_value', '$.checkpoints[0].action'],
       ['unknown capability', (r) => { r.required_capabilities = ['gpu']; }, 'invalid_field_value', '$.required_capabilities[0]'],
+      ['wallet_human capability is forbidden', (r) => { r.required_capabilities = ['wallet_human']; }, 'invalid_field_value', '$.required_capabilities[0]'],
+      ['duplicate capability', (r) => { r.required_capabilities = ['network_read', 'network_read']; }, 'invalid_field_value', '$.required_capabilities[1]'],
       ['duplicate source ids', (r) => { r.official_sources[1].id = 'docs'; }, 'invalid_field_value', '$.official_sources[1].id'],
       ['source with unknown kind', (r) => { r.official_sources[0].kind = 'blog'; }, 'invalid_field_value', '$.official_sources[0].kind'],
       ['source with an http URL', (r) => { r.official_sources[0].url = 'http://docs.demo.test/claim'; }, 'invalid_field_value', '$.official_sources[0].url'],
       ['source URL with credentials', (r) => { r.official_sources[0].url = 'https://user:pw@docs.demo.test/claim'; }, 'invalid_field_value', '$.official_sources[0].url'],
       ['source URL without a host', (r) => { r.official_sources[0].url = 'https://'; }, 'invalid_field_value', '$.official_sources[0].url'],
+      ['source URL with empty host slash', (r) => { r.official_sources[0].url = 'https:///no-host/'; }, 'invalid_field_value', '$.official_sources[0].url'],
       ['source URL with a newline', (r) => { r.official_sources[0].url = 'https://docs.demo.test/claim\n'; }, 'invalid_field_value', '$.official_sources[0].url'],
       ['source extra field', (r) => { r.official_sources[0].method = 'GET'; }, 'unknown_field', '$.official_sources[0].method'],
       ['live task without sources', (r) => { r.official_sources = []; }, 'invalid_field_value', '$.official_sources'],
+      ['empty steps list', (r) => { r.steps = []; }, 'invalid_field_value', '$.steps'],
+      ['steps over 32 items', (r) => { r.steps = Array.from({ length: 33 }, (_, i) => ({ id: `step-${i}`, title: 'Step', actor: 'agent', depends_on: [], source_ids: [], check: null, checkpoint_id: null })); }, 'invalid_field_value', '$.steps'],
       ['duplicate step ids', (r) => { r.steps[1].id = 'check-status'; }, 'invalid_field_value', '$.steps[1].id'],
       ['step extra field', (r) => { r.steps[0].notes = 'x'; }, 'unknown_field', '$.steps[0].notes'],
       ['step depends on a later step', (r) => { r.steps[0].depends_on = ['confirm']; }, 'invalid_reference', '$.steps[0].depends_on[0]'],
@@ -801,9 +831,12 @@ describe('parseTaskRef', () => {
       ['check extra field', (r) => { r.steps[0].check.timeout = 5; }, 'unknown_field', '$.steps[0].check.timeout'],
       ['http_json_pins on a documentation source', (r) => { r.steps[0].check.source_id = 'docs'; }, 'invalid_reference', '$.steps[0].check.source_id'],
       ['http_json_pins with empty pins', (r) => { r.steps[0].check.pins = {}; }, 'invalid_field_value', '$.steps[0].check.pins'],
+      ['http_json_pins with bad pin key', (r) => { r.steps[0].check.pins = { 'caip-2': 'x' }; }, 'invalid_field_value', '$.steps[0].check.pins.caip-2'],
+      ['http_json_pins with over 32 pins', (r) => { r.steps[0].check.pins = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`k${i}`, 'v'])); }, 'invalid_field_value', '$.steps[0].check.pins'],
       ['http_json_pins with an empty pin value', (r) => { r.steps[0].check.pins = { active: '' }; }, 'invalid_field_value', '$.steps[0].check.pins.active'],
       ['http_json_pins with a non-ASCII pin value', (r) => { r.steps[0].check.pins = { active: 'caf\u00e9' }; }, 'invalid_field_value', '$.steps[0].check.pins.active'],
       ['http_json_pins on a fixture adapter', (r) => { r.mode = 'synthetic_fixture'; r.adapter = 'fixture_voucher'; r.fixture = voucherRef().fixture; r.steps[0].check = { type: 'fixture_eligibility' }; r.steps[1].check = { type: 'http_json_pins', source_id: 'docs', pins: { a: 'b' } }; }, 'invalid_field_value', '$.steps[1].check.type'],
+      ['reviewed_activation on a fixture adapter', (r) => { r.mode = 'synthetic_fixture'; r.adapter = 'fixture_voucher'; r.fixture = voucherRef().fixture; r.steps[0].check = { type: 'reviewed_activation' }; }, 'invalid_field_value', '$.steps[0].check.type'],
       ['fixture checks on the http adapter', (r) => { r.steps[0].check = { type: 'fixture_receipt' }; }, 'invalid_field_value', '$.steps[0].check.type'],
       ['fixture_account_status on the voucher adapter', (r) => { r.mode = 'synthetic_fixture'; r.adapter = 'fixture_browser_email'; r.fixture = browserRef().fixture; r.steps[0].check = { type: 'fixture_account_status' }; r.steps[1].check = { type: 'fixture_eligibility' }; }, 'invalid_field_value', '$.steps[1].check.type'],
       ['unknown proof kind', (r) => { r.proof = { kind: 'email' }; }, 'invalid_field_value', '$.proof.kind'],
@@ -818,7 +851,8 @@ describe('parseTaskRef', () => {
       }, 'invalid_field_value', '$.proof.required_status'],
       ['title with a URL', (r) => { r.title = 'See www.demo.test'; }, 'invalid_field_value', '$.title'],
       ['summary with a backtick', (r) => { r.summary = 'Run `npm install` first.'; }, 'invalid_field_value', '$.summary'],
-      ['title with an angle bracket', (r) => { r.title = 'a > b'; }, 'invalid_field_value', '$.title'],
+      ['title with a > angle bracket', (r) => { r.title = 'a > b'; }, 'invalid_field_value', '$.title'],
+      ['title with a < angle bracket', (r) => { r.title = 'a < b'; }, 'invalid_field_value', '$.title'],
       ['title with a tab', (r) => { r.title = 'a\tb'; }, 'invalid_field_value', '$.title'],
       ['non-ASCII title', (r) => { r.title = 'caf\u00e9'; }, 'invalid_field_value', '$.title'],
       ['empty title', (r) => { r.title = ''; }, 'invalid_field_value', '$.title'],
@@ -830,6 +864,7 @@ describe('parseTaskRef', () => {
   test('rejects invalid voucher fixtures', () => {
     expectRejections(parseTaskRef, voucherRef, [
       ['fixture missing on a synthetic task', (r) => { r.fixture = null; }, 'invalid_field_value', '$.fixture'],
+      ['fixture without a human step', (r) => { r.steps[0].actor = 'agent'; r.steps[0].checkpoint_id = null; }, 'invalid_field_value', '$.steps'],
       ['fixture extra field', (r) => { r.fixture.seed = 1; }, 'unknown_field', '$.fixture.seed'],
       ['fixture without cases', (r) => { r.fixture.cases = {}; }, 'invalid_field_value', '$.fixture.cases'],
       ['case key is not an id', (r) => { r.fixture.cases.UPPER = r.fixture.cases.ineligible; }, 'invalid_field_value', '$.fixture.cases.UPPER'],
@@ -911,13 +946,12 @@ describe('parseManifest', () => {
     expect(Object.keys(doc.tasks[0].bindings)).toEqual(['card_ids', 'feed_ids', 'domains']);
   });
 
-  test('accepts an empty task list and plain hostnames', () => {
+  test('accepts valid plain hostnames in bindings', () => {
     const doc = mutate(manifest, (m) => {
       m.tasks = m.tasks.slice(0, 1);
       m.tasks[0].bindings.domains = ['xn--mnchen-3ya.de', '192.168.0.1', 'a.b.c.d', 'e2e-demo.test'];
     });
     expect(parseManifest(doc).ok).toBe(true);
-    expect(parseManifest(mutate(manifest, (m) => { m.tasks = []; })).ok).toBe(true);
   });
 
   test('rejects roots that are not objects', () => {
@@ -929,6 +963,8 @@ describe('parseManifest', () => {
       ['unknown top-level field', (m) => { m.version = 1; }, 'unknown_field', '$.version'],
       ['missing tasks', (m) => { delete m.tasks; }, 'invalid_field_value', '$.tasks'],
       ['tasks is not an array', (m) => { m.tasks = {}; }, 'invalid_manifest', '$.tasks'],
+      ['empty tasks list', (m) => { m.tasks = []; }, 'invalid_manifest', '$.tasks'],
+      ['tasks over 256 items', (m) => { m.tasks = Array.from({ length: 257 }, (_, i) => ({ task_id: `t-${i}`, revision: 1, ref_path: `t-${i}.v1.json`, ref_sha256: 'ab'.repeat(32), bindings: { card_ids: [], feed_ids: [], domains: [] } })); }, 'invalid_manifest', '$.tasks'],
       ['wrong schema_version', (m) => { m.schema_version = 2; }, 'invalid_manifest', '$.schema_version'],
       ['wrong kind', (m) => { m.kind = 'task_list'; }, 'invalid_manifest', '$.kind'],
       ['entry is not an object', (m) => { m.tasks[0] = 'x'; }, 'invalid_manifest', '$.tasks[0]'],
@@ -945,8 +981,10 @@ describe('parseManifest', () => {
       ['bindings missing domains', (m) => { delete m.tasks[0].bindings.domains; }, 'invalid_field_value', '$.tasks[0].bindings.domains'],
       ['card_ids is not an array', (m) => { m.tasks[0].bindings.card_ids = 'x'; }, 'invalid_field_value', '$.tasks[0].bindings.card_ids'],
       ['empty card id', (m) => { m.tasks[0].bindings.card_ids = ['']; }, 'invalid_field_value', '$.tasks[0].bindings.card_ids[0]'],
+      ['card id is not a UUID', (m) => { m.tasks[0].bindings.card_ids = ['not-a-uuid']; }, 'invalid_field_value', '$.tasks[0].bindings.card_ids[0]'],
+      ['feed id is not 40 hex chars', (m) => { m.tasks[0].bindings.feed_ids = ['not-40-hex']; }, 'invalid_field_value', '$.tasks[0].bindings.feed_ids[0]'],
       ['card id with a space', (m) => { m.tasks[0].bindings.card_ids = ['a b']; }, 'invalid_field_value', '$.tasks[0].bindings.card_ids[0]'],
-      ['card id bound twice in one task', (m) => { m.tasks[0].bindings.card_ids = ['c1', 'c1']; }, 'invalid_manifest', '$.tasks[0].bindings.card_ids[1]'],
+      ['card id bound twice in one task', (m) => { m.tasks[0].bindings.card_ids = [CARD_ID, CARD_ID]; }, 'invalid_manifest', '$.tasks[0].bindings.card_ids[1]'],
       ['card id bound by two tasks', (m) => { m.tasks[1].bindings.card_ids = [CARD_ID]; }, 'invalid_manifest', '$.tasks[1].bindings.card_ids[0]'],
       ['feed id bound by two tasks', (m) => { m.tasks[1].bindings.feed_ids = [FEED_ID]; }, 'invalid_manifest', '$.tasks[1].bindings.feed_ids[0]'],
       ['domain bound by two tasks', (m) => { m.tasks[1].bindings.domains = ['demo.test']; }, 'invalid_manifest', '$.tasks[1].bindings.domains[0]'],
@@ -1111,8 +1149,6 @@ const REPO = join(import.meta.dir, '..');
 const TASK_FILES = 'data/tasks';
 const GOLDEN_REPORT = 'skills/web3-radar-task/tests/golden/flop-testnet-voucher.v1.blocked_not_active.json';
 const VECTORS = 'skills/web3-radar-task/tests/contract-vectors.json';
-// The largest limit contract.py applies to a task file.
-const MAX_TASK_FILE_BYTES = 262144;
 
 describe('bundled task files', () => {
   test('the manifest, every reference, and the golden report satisfy the contract', () => {
@@ -1142,15 +1178,26 @@ describe('bundled task files', () => {
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Finding = 'secret_detected' | 'pii_detected';
-type Vector = {
-  name: string;
-  context: 'scrub' | 'contribution_url' | 'strict_json';
-  input: Json;
-  expect: Finding | ErrorCode | boolean | null;
-  exempt_paths?: string[];
-  max_bytes?: number;
-  equals?: Json;
-};
+type Mutation = { path: (string | number)[]; value: Json };
+type Vector =
+  | {
+      name: string;
+      context: 'scrub' | 'contribution_url' | 'strict_json';
+      input: Json;
+      expect: Finding | ErrorCode | boolean | null;
+      exempt_paths?: string[];
+      max_bytes?: number;
+      equals?: Json;
+    }
+  | {
+      name: string;
+      context: 'ref' | 'manifest';
+      base: string;
+      mutations: Mutation[];
+      expect_valid: boolean;
+      ts_error?: ErrorCode;
+      py_error?: ErrorCode;
+    };
 
 type Expanded = string | number | boolean | null | Uint8Array | Expanded[] | { [key: string]: Expanded };
 
@@ -1166,32 +1213,52 @@ function expand(part: Json): Expanded {
   return Object.fromEntries(Object.entries(part).map(([key, value]) => [key, expand(value)]));
 }
 
-function runVector(vector: Vector): Finding | ErrorCode | boolean | null {
+function applyMutations(baseDoc: unknown, mutations: Mutation[]): unknown {
+  const doc = JSON.parse(JSON.stringify(baseDoc));
+  for (const { path, value } of mutations) {
+    let node: any = doc;
+    for (let i = 0; i < path.length - 1; i++) node = node[path[i]];
+    node[path[path.length - 1]] = JSON.parse(JSON.stringify(value));
+  }
+  return doc;
+}
+
+function runVector(vector: Vector): { actual: Finding | ErrorCode | boolean | null; expected: Finding | ErrorCode | boolean | null } {
+  if (!('input' in vector)) {
+    const file = vector.context === 'manifest' ? 'manifest.json' : `${vector.base}.v1.json`;
+    const baseDoc = parseOk(readFileSync(join(REPO, TASK_FILES, file), 'utf8'), MAX_TASK_FILE_BYTES);
+    const doc = applyMutations(baseDoc, vector.mutations);
+    const result = vector.context === 'manifest' ? parseManifest(doc) : parseTaskRef(doc);
+    const expected = vector.expect_valid ? true : (vector.ts_error ?? null);
+    const actual = result.ok ? true : result.error;
+    return { actual, expected };
+  }
   const input = expand(vector.input);
   const exemptPaths = new Set(vector.exempt_paths ?? []);
-  if (vector.context === 'scrub') return scanSecrets(input, exemptPaths);
-  if (vector.context === 'contribution_url') return containsUrl(input, exemptPaths);
+  if (vector.context === 'scrub') return { actual: scanSecrets(input, exemptPaths), expected: vector.expect };
+  if (vector.context === 'contribution_url') return { actual: containsUrl(input, exemptPaths), expected: vector.expect };
   let text: string;
   try {
     // contract.py rejects bytes that are not UTF-8 before it parses.
     text = input instanceof Uint8Array ? new TextDecoder('utf-8', { fatal: true }).decode(input) : String(input);
   } catch {
-    return 'malformed_json';
+    return { actual: 'malformed_json', expected: vector.expect };
   }
   const result = parseStrictJson(text, vector.max_bytes ?? 8192);
-  if (!result.ok) return result.error;
+  if (!result.ok) return { actual: result.error, expected: vector.expect };
   if ('equals' in vector) expect(result.value).toEqual(vector.equals);
-  return null;
+  return { actual: null, expected: vector.expect };
 }
 
 describe('contract vectors', () => {
   const vectors = (parseOk(readFileSync(join(REPO, VECTORS), 'utf8'), 1048576) as { vectors: Vector[] }).vectors;
 
   test('TypeScript gives the Python result on every vector in contract-vectors.json', () => {
-    expect(vectors).toHaveLength(135);
-    expect(new Set(vectors.map((vector) => vector.name)).size).toBe(135);
+    expect(vectors).toHaveLength(154);
+    expect(new Set(vectors.map((vector) => vector.name)).size).toBe(154);
     for (const vector of vectors) {
-      expect({ name: vector.name, actual: runVector(vector) }).toEqual({ name: vector.name, actual: vector.expect });
+      const { actual, expected } = runVector(vector);
+      expect({ name: vector.name, actual }).toEqual({ name: vector.name, actual: expected });
     }
   });
 });

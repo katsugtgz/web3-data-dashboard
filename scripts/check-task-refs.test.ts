@@ -152,15 +152,48 @@ describe('checkTaskRefs', () => {
     expect(await checkTaskRefs({ rootDir: root })).toEqual({ ok: true, problems: [], fixed: [] });
   });
 
-  test('checks the task registry only once src/lib/taskRegistry.ts exists', async () => {
+  test('checks the task registry bidirectionally once src/lib/taskRegistry.ts exists', async () => {
     const registry = 'src/lib/taskRegistry.ts';
     const missingOne = await problemsAfter((root) => write(root, registry, "const RAW_REFS = { 'voucher-demo.v1.json': '' };\n"));
     expect(missingOne).toEqual([
       'src/lib/taskRegistry.ts: does not bundle browser-email-demo.v1.json',
       'src/lib/taskRegistry.ts: does not bundle flop-testnet-voucher.v1.json',
     ]);
+
+    const extraKey = await problemsAfter((root) =>
+      write(
+        root,
+        registry,
+        "const RAW_REFS = { 'voucher-demo.v1.json': '', 'browser-email-demo.v1.json': '', 'flop-testnet-voucher.v1.json': '', 'stale-demo.v1.json': '' };\n",
+      ),
+    );
+    expect(extraKey).toEqual([
+      'src/lib/taskRegistry.ts: bundles stale-demo.v1.json, which is not in data/tasks/manifest.json',
+    ]);
+
+    const both = await problemsAfter((root) =>
+      write(root, registry, "const RAW_REFS = { 'voucher-demo.v1.json': '', 'stale-demo.v1.json': '' };\n"),
+    );
+    expect(both).toEqual([
+      'src/lib/taskRegistry.ts: does not bundle browser-email-demo.v1.json',
+      'src/lib/taskRegistry.ts: does not bundle flop-testnet-voucher.v1.json',
+      'src/lib/taskRegistry.ts: bundles stale-demo.v1.json, which is not in data/tasks/manifest.json',
+    ]);
+
     const root = copyOfRepo();
-    write(root, registry, "const RAW_REFS = { 'voucher-demo.v1.json': '', 'browser-email-demo.v1.json': '', 'flop-testnet-voucher.v1.json': '' };\n");
+    write(
+      root,
+      registry,
+      [
+        "// 'comment-only.v1.json': ''",
+        'export const RAW_REFS: Record<string, unknown> = {',
+        '  \'voucher-demo.v1.json\': "\'value-only.v1.json\'",',
+        '  "browser-email-demo.v1.json": { nested: "nested-only.v1.json" },',
+        '  `flop-testnet-voucher.v1.json`: "",',
+        '};',
+        '',
+      ].join('\n'),
+    );
     expect(await checkTaskRefs({ rootDir: root })).toEqual({ ok: true, problems: [], fixed: [] });
   });
 });

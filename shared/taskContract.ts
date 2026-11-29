@@ -8,6 +8,8 @@
 
 export const TASK_SCHEMA_VERSION = 1 as const;
 
+export const MAX_TASK_FILE_BYTES = 262144;
+
 export const RUN_STATUSES = [
   'invalid_input',
   'blocked_not_active',
@@ -551,8 +553,8 @@ const SECRET_KEY_TOKENS = new Set([
 const SECRET_KEY_RE = /(?:api_?key|private_?key|auth_?token|set_?cookie|session_?id)/;
 const PII_KEY_TOKENS = new Set(['email', 'phone', 'phonenumber']);
 const PII_KEY_RE = /(?:phone_?number|e_?mail)/;
-// \s plus the separators Python's \s adds, so both languages fold the same keys.
-const SEPARATOR_RUN_RE = /[-\s\u001c-\u001f\u0085]+/g;
+// Explicit ASCII whitespace so TS and Python fold the exact same keys (NFKC normalizes Unicode spaces).
+const SEPARATOR_RUN_RE = /[- \t\r\n\f\v]+/g;
 
 function keyFinding(key: string): Finding | null {
   const kl = normalizeText(key).toLowerCase();
@@ -564,9 +566,10 @@ function keyFinding(key: string): Finding | null {
   return null;
 }
 
-const JWT_RE = /\beyj[a-z0-9_-]{4,}\.eyj[a-z0-9_-]{4,}\.[a-z0-9_-]{4,}\b/;
-const BEARER_RE = /(?:^|[^a-z0-9_])bearer\s+[a-z0-9._~+/=-]{8,}/;
-const COOKIE_RE = /(?:^|[^a-z0-9_])(?:set-cookie\s*:|__(?:secure|host)-[a-z0-9_.-]+=|sessionid=|connect\.sid=|phpsessid=)/;
+const ASCII_WS_RE = /[ \t\r\n\f\v]+/;
+const JWT_RE = /(?:^|[^a-z0-9_])eyj[a-z0-9_-]{4,}\.eyj[a-z0-9_-]{4,}\.[a-z0-9_-]{4,}(?:$|[^a-z0-9_])/;
+const BEARER_RE = /(?:^|[^a-z0-9_])bearer[ \t\r\n\f\v]+[a-z0-9._~+/=-]{8,}/;
+const COOKIE_RE = /(?:^|[^a-z0-9_])(?:set-cookie[ \t\r\n\f\v]*:|__(?:secure|host)-[a-z0-9_.-]+=|sessionid=|connect\.sid=|phpsessid=)/;
 const HEX64_RE = /(?:^|[^0-9a-f])(?:0x)?[0-9a-f]{64}(?:$|[^0-9a-f])/;
 const OTP_RE = /(?:^|[^0-9a-z_-])[0-9]{4,8}(?:$|[^0-9a-z_-])/;
 const EMAIL_RE = /[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,24}/;
@@ -580,7 +583,7 @@ const SEED_STOPWORDS = new Set([
 /** A run of 12 or more clean words contains a 12, 15, 18, 21, or 24 word phrase. Stopwords break a run. */
 function looksLikeSeedPhrase(norm: string): boolean {
   let run = 0;
-  for (const token of norm.split(/\s+/)) {
+  for (const token of norm.split(ASCII_WS_RE)) {
     if (SEED_WORD_RE.test(token) && !SEED_STOPWORDS.has(token)) {
       if (++run >= 12) return true;
     } else {
@@ -622,9 +625,11 @@ function valueFinding(node: unknown, path: string, exemptPaths: ReadonlySet<stri
 export function scanSecrets(value: unknown, exemptPaths: ReadonlySet<string> = NO_EXEMPTIONS): Finding | null {
   let piiSeen = false;
   const secretSeen = walk(value, '$', null, (node, path, key) => {
-    const finding = (key === null ? null : keyFinding(key)) ?? valueFinding(node, path, exemptPaths);
-    if (finding === 'secret_detected') return true;
-    if (finding === 'pii_detected') piiSeen = true;
+    const kf = key === null ? null : keyFinding(key);
+    if (kf === 'secret_detected') return true;
+    const vf = valueFinding(node, path, exemptPaths);
+    if (vf === 'secret_detected') return true;
+    if (kf === 'pii_detected' || vf === 'pii_detected') piiSeen = true;
     return false;
   });
   return secretSeen ? 'secret_detected' : piiSeen ? 'pii_detected' : null;
@@ -646,7 +651,7 @@ export function containsUrl(value: unknown, exemptPaths: ReadonlySet<string> = N
 const ASCII_RE = /^[\x20-\x7e]+$/;
 const ASCII_TOKEN_RE = /^[\x21-\x7e]+$/;
 const REVIEWED_TEXT_RE = /^[\x20-\x7e]{1,400}$/;
-const REVIEWED_TEXT_FORBIDDEN_RE = /[\u00ab\u00bb`>]|https?:\/\/|www\./i;
+const REVIEWED_TEXT_FORBIDDEN_RE = /[\u00ab\u00bb`<>]|https?:\/\/|www\./i;
 
 function isOneOf<T extends string>(options: readonly T[], value: unknown): value is T {
   return options.includes(value as T);
@@ -673,9 +678,10 @@ function isReviewedText(value: unknown): boolean {
 /** An https URL with a host and no embedded credentials. */
 function isCleanHttpsUrl(value: unknown): boolean {
   if (typeof value !== 'string' || !ASCII_TOKEN_RE.test(value)) return false;
+  if (!value.startsWith('https://') || value.startsWith('https:///')) return false;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && url.username === '' && url.password === '';
+    return url.protocol === 'https:' && url.hostname.length > 0 && url.username === '' && url.password === '';
   } catch {
     return false;
   }
@@ -755,33 +761,48 @@ function checkStepShape(value: unknown, path: string): Fail | null {
   return null;
 }
 
+const ADAPTER_CHECKS: Record<TaskAdapter, readonly StepCheck['type'][]> = {
+  fixture_voucher: ['fixture_eligibility', 'fixture_receipt'],
+  fixture_browser_email: ['fixture_account_status'],
+  http_read_only: ['reviewed_activation', 'http_json_pins'],
+};
+const STEP_CHECK_TYPES = new Set<string>([
+  'reviewed_activation',
+  'http_json_pins',
+  'fixture_eligibility',
+  'fixture_receipt',
+  'fixture_account_status',
+]);
+const PIN_KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const NETWORK_RE = /^[a-z0-9][a-z0-9:._-]{0,127}$/;
+
 /** A step check must be one the adapter supports and must point at a source of the right kind. */
 function checkStepCheck(value: unknown, path: string, adapter: TaskAdapter, sourceKinds: SourceKinds): Fail | null {
   if (value === null) return null;
   if (!isRecord(value)) return fail('invalid_field_value', path);
-  switch (value.type) {
-    case 'reviewed_activation':
-      return checkKeys(value, ['type'], path);
-    case 'fixture_eligibility':
-    case 'fixture_receipt':
-      return adapter !== 'fixture_voucher' ? fail('invalid_field_value', `${path}.type`) : checkKeys(value, ['type'], path);
-    case 'fixture_account_status':
-      return adapter !== 'fixture_browser_email' ? fail('invalid_field_value', `${path}.type`) : checkKeys(value, ['type'], path);
-    case 'http_json_pins': {
-      if (adapter !== 'http_read_only') return fail('invalid_field_value', `${path}.type`);
-      const badKeys = checkKeys(value, ['type', 'source_id', 'pins'], path);
-      if (badKeys) return badKeys;
-      if (!isId(value.source_id)) return fail('invalid_field_value', `${path}.source_id`);
-      if (sourceKinds.get(value.source_id) !== 'public_read_only_endpoint') return fail('invalid_reference', `${path}.source_id`);
-      if (!isRecord(value.pins) || Object.keys(value.pins).length === 0) return fail('invalid_field_value', `${path}.pins`);
-      for (const key of Object.keys(value.pins)) {
-        if (key.length === 0 || !isAscii(value.pins[key])) return fail('invalid_field_value', `${path}.pins.${key}`);
-      }
-      return null;
-    }
-    default:
-      return fail('invalid_field_value', `${path}.type`);
+  if (typeof value.type !== 'string' || !STEP_CHECK_TYPES.has(value.type)) {
+    return fail('invalid_field_value', `${path}.type`);
   }
+  if (!ADAPTER_CHECKS[adapter].includes(value.type as StepCheck['type'])) {
+    return fail('invalid_field_value', `${path}.type`);
+  }
+  if (value.type !== 'http_json_pins') {
+    return checkKeys(value, ['type'], path);
+  }
+  const badKeys = checkKeys(value, ['type', 'source_id', 'pins'], path);
+  if (badKeys) return badKeys;
+  if (!isId(value.source_id)) return fail('invalid_field_value', `${path}.source_id`);
+  if (sourceKinds.get(value.source_id) !== 'public_read_only_endpoint') return fail('invalid_reference', `${path}.source_id`);
+  if (!isRecord(value.pins)) return fail('invalid_field_value', `${path}.pins`);
+  const pinKeys = Object.keys(value.pins);
+  if (pinKeys.length === 0 || pinKeys.length > 32) return fail('invalid_field_value', `${path}.pins`);
+  for (const key of pinKeys) {
+    const pinValue = value.pins[key];
+    if (!PIN_KEY_RE.test(key) || !isAscii(pinValue) || (pinValue as string).length > 256) {
+      return fail('invalid_field_value', `${path}.pins.${key}`);
+    }
+  }
+  return null;
 }
 
 function checkProof(value: unknown, path: string, active: boolean, sourceKinds: SourceKinds): Fail | null {
@@ -849,9 +870,8 @@ function checkBrowserCase(value: unknown, path: string): Fail | null {
  * Validates a task ref: exact keys, field types, and every cross-field rule of contract v1.
  * Returns the same object typed as TaskRefV1, or the first violation with its path.
  *
- * ponytail: the spec leaves `networks`, `review` fields, and fixture case names without a
- * format rule. They accept non-empty ASCII, reviewed text, and ID_RE names respectively.
- * Tighten if the spec names a format.
+ * `networks` items match `NETWORK_RE`, `review` fields hold reviewed text, and fixture
+ * case names use `ID_RE`.
  */
 export function parseTaskRef(value: unknown): { ok: true; ref: TaskRefV1 } | Fail {
   if (!isRecord(value)) return fail('invalid_field_value', '$');
@@ -880,8 +900,17 @@ export function parseTaskRef(value: unknown): { ok: true; ref: TaskRefV1 } | Fai
   if (!isReviewedText(review.reviewed_by)) return fail('invalid_field_value', '$.review.reviewed_by');
   if (!isReviewedText(review.reviewed_at)) return fail('invalid_field_value', '$.review.reviewed_at');
 
-  const badNetworks = checkArray(value.networks, '$.networks', isAscii);
-  if (badNetworks) return badNetworks;
+  if (!Array.isArray(value.networks) || value.networks.length === 0 || value.networks.length > 256) {
+    return fail('invalid_field_value', '$.networks');
+  }
+  const seenNetworks = new Set<string>();
+  for (let i = 0; i < value.networks.length; i++) {
+    const item = value.networks[i];
+    if (typeof item !== 'string' || !NETWORK_RE.test(item) || seenNetworks.has(item)) {
+      return fail('invalid_field_value', `$.networks[${i}]`);
+    }
+    seenNetworks.add(item);
+  }
 
   const activation = value.activation;
   if (!isRecord(activation)) return fail('invalid_field_value', '$.activation');
@@ -893,11 +922,18 @@ export function parseTaskRef(value: unknown): { ok: true; ref: TaskRefV1 } | Fai
   const badActivationSources = checkArray(activationSources, '$.activation.source_ids', isId);
   if (badActivationSources) return badActivationSources;
 
-  const badCapabilities = checkArray(value.required_capabilities, '$.required_capabilities', (item) => isOneOf(CAPABILITIES, item));
-  if (badCapabilities) return badCapabilities;
+  if (!Array.isArray(value.required_capabilities)) return fail('invalid_field_value', '$.required_capabilities');
+  const seenCapabilities = new Set<string>();
+  for (let i = 0; i < value.required_capabilities.length; i++) {
+    const item = value.required_capabilities[i];
+    if (!isOneOf(CAPABILITIES, item) || item === 'wallet_human' || seenCapabilities.has(item)) {
+      return fail('invalid_field_value', `$.required_capabilities[${i}]`);
+    }
+    seenCapabilities.add(item);
+  }
 
   const sources = value.official_sources;
-  if (!Array.isArray(sources)) return fail('invalid_field_value', '$.official_sources');
+  if (!Array.isArray(sources) || sources.length > 32) return fail('invalid_field_value', '$.official_sources');
   const sourceKinds = new Map<string, SourceKind>();
   for (let i = 0; i < sources.length; i++) {
     const sourcePath = `$.official_sources[${i}]`;
@@ -918,7 +954,7 @@ export function parseTaskRef(value: unknown): { ok: true; ref: TaskRefV1 } | Fai
 
   const active = activation.state === 'active';
   const checkpoints = value.checkpoints;
-  if (!Array.isArray(checkpoints)) return fail('invalid_field_value', '$.checkpoints');
+  if (!Array.isArray(checkpoints) || checkpoints.length > 32) return fail('invalid_field_value', '$.checkpoints');
   const checkpointIds = new Set<string>();
   let awaitsActivation = false;
   for (let i = 0; i < checkpoints.length; i++) {
@@ -931,9 +967,12 @@ export function parseTaskRef(value: unknown): { ok: true; ref: TaskRefV1 } | Fai
     awaitsActivation ||= checkpoint.type === 'await_activation';
   }
   if (!active && !awaitsActivation) return fail('invalid_field_value', '$.checkpoints');
+  if (value.mode === 'live_read_only' && active && checkpoints.length === 0) {
+    return fail('invalid_field_value', '$.checkpoints');
+  }
 
   const steps = value.steps;
-  if (!Array.isArray(steps)) return fail('invalid_field_value', '$.steps');
+  if (!Array.isArray(steps) || steps.length === 0 || steps.length > 32) return fail('invalid_field_value', '$.steps');
   const stepIds = new Set<string>();
   for (let i = 0; i < steps.length; i++) {
     const stepPath = `$.steps[${i}]`;
@@ -969,12 +1008,18 @@ export function parseTaskRef(value: unknown): { ok: true; ref: TaskRefV1 } | Fai
     const badFixture = checkKeys(fixture, ['cases'], '$.fixture');
     if (badFixture) return badFixture;
     const cases = fixture.cases;
-    if (!isRecord(cases) || Object.keys(cases).length === 0) return fail('invalid_field_value', '$.fixture.cases');
-    for (const name of Object.keys(cases)) {
+    const caseNames = isRecord(cases) ? Object.keys(cases) : [];
+    if (!isRecord(cases) || caseNames.length === 0 || caseNames.length > 64) {
+      return fail('invalid_field_value', '$.fixture.cases');
+    }
+    for (const name of caseNames) {
       const casePath = `$.fixture.cases.${name}`;
       if (!isId(name)) return fail('invalid_field_value', casePath);
       const badCase = adapter === 'fixture_voucher' ? checkVoucherCase(cases[name], casePath) : checkBrowserCase(cases[name], casePath);
       if (badCase) return badCase;
+    }
+    if (!steps.some((step) => (step as TaskStep).actor === 'human')) {
+      return fail('invalid_field_value', '$.steps');
     }
   }
 
@@ -984,11 +1029,9 @@ export function parseTaskRef(value: unknown): { ok: true; ref: TaskRefV1 } | Fai
 const MANIFEST_KEYS = ['schema_version', 'kind', 'tasks'] as const;
 const MANIFEST_ENTRY_KEYS = ['task_id', 'revision', 'ref_path', 'ref_sha256', 'bindings'] as const;
 const BINDING_KEYS = ['card_ids', 'feed_ids', 'domains'] as const;
-const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
-
-function isAsciiToken(value: unknown): boolean {
-  return typeof value === 'string' && ASCII_TOKEN_RE.test(value);
-}
+const CARD_ID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const FEED_ID_RE = /^[0-9a-f]{40}$/;
+const DOMAIN_RE = /^(?=.*\.)[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
 
 function isSha256(value: unknown): value is string {
   return typeof value === 'string' && SHA256_RE.test(value);
@@ -1006,7 +1049,7 @@ export function parseManifest(value: unknown): { ok: true; manifest: TaskManifes
   if (badKeys) return badKeys;
   if (value.schema_version !== TASK_SCHEMA_VERSION) return fail('invalid_manifest', '$.schema_version');
   if (value.kind !== 'task_manifest') return fail('invalid_manifest', '$.kind');
-  if (!Array.isArray(value.tasks)) return fail('invalid_manifest', '$.tasks');
+  if (!Array.isArray(value.tasks) || value.tasks.length < 1 || value.tasks.length > 256) return fail('invalid_manifest', '$.tasks');
 
   const taskIds = new Set<string>();
   const claimed = { card_ids: new Set<string>(), feed_ids: new Set<string>(), domains: new Set<string>() };
@@ -1030,13 +1073,12 @@ export function parseManifest(value: unknown): { ok: true; manifest: TaskManifes
     for (const field of BINDING_KEYS) {
       const list = bindings[field];
       const fieldPath = `${entryPath}.bindings.${field}`;
-      if (!Array.isArray(list)) return fail('invalid_field_value', fieldPath);
+      if (!Array.isArray(list) || list.length > 256) return fail('invalid_field_value', fieldPath);
+      const pattern = field === 'card_ids' ? CARD_ID_RE : field === 'feed_ids' ? FEED_ID_RE : DOMAIN_RE;
       for (let j = 0; j < list.length; j++) {
         const itemPath = `${fieldPath}[${j}]`;
         const item = list[j];
-        const wellFormed =
-          field === 'domains' ? typeof item === 'string' && DOMAIN_RE.test(item) && item.includes('.') : isAsciiToken(item);
-        if (!wellFormed) return fail('invalid_field_value', itemPath);
+        if (typeof item !== 'string' || !pattern.test(item)) return fail('invalid_field_value', itemPath);
         if (claimed[field].has(item)) return fail('invalid_manifest', itemPath);
         claimed[field].add(item);
       }

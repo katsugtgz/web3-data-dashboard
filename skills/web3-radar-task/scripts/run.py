@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import hashlib
 import http.client
 import json
 import re
@@ -125,9 +124,9 @@ def _binder(ref, ref_sha256):
     }
 
     def report(status, outcomes=None, evidence=None, **fields):
-        activation = {"activation": ref["activation"]["state"]}
-        activation.update(evidence or {})
-        return _report(status, steps=_step_records(ref, outcomes or {}), evidence=activation, **identity, **fields)
+        merged_evidence = {"activation": ref["activation"]["state"]}
+        merged_evidence.update(evidence or {})
+        return _report(status, steps=_step_records(ref, outcomes or {}), evidence=merged_evidence, **identity, **fields)
 
     return report
 
@@ -207,7 +206,7 @@ def _load_pinned_ref(tasks_dir, task, revision, expect_sha256, known):
     if revision > entry["revision"]:
         raise contract.Invalid("unknown_revision")
     raw = _read_bytes(tasks_dir / entry["ref_path"], "ref_sha256_mismatch", contract.MAX_REF_BYTES)
-    if hashlib.sha256(raw).hexdigest() != entry["ref_sha256"]:
+    if contract.sha256_hex(raw) != entry["ref_sha256"]:
         raise contract.Invalid("ref_sha256_mismatch")
     if expect_sha256 != entry["ref_sha256"]:
         raise contract.Invalid("expect_sha256_mismatch")
@@ -319,25 +318,6 @@ def _fetch(opener, url):
     return contract.strict_json(body, contract.MAX_HTTP_BODY_BYTES)
 
 
-# A needs_user report always names its checkpoint. A live read that stops on a
-# mismatch uses the first. One whose pins all match uses the first human step of
-# the reference, or the second when the reference defines no human step.
-_LIVE_MISMATCH_CHECKPOINT = {
-    "id": "pinned_endpoint_mismatch",
-    "type": "await_activation",
-    "human_action_required_now": True,
-    "action": "Stop. A pinned public endpoint did not match the reviewed reference. Do not claim. Check the official sources yourself.",
-    "resume_when": "A reviewer publishes a corrected reference with a new revision and SHA-256, or you decide not to claim.",
-}
-_LIVE_UNVERIFIED_CHECKPOINT = {
-    "id": "live_claim_unverified",
-    "type": "wallet_signature",
-    "human_action_required_now": True,
-    "action": "Stop. The runner cannot verify a live claim, so nothing here is proven. If you choose to proceed, do it yourself in the official app.",
-    "resume_when": "You decided not to proceed, or you completed the step yourself and the official app shows the result.",
-}
-
-
 def _run_http_read_only(ref, args, opener, stdin, report):
     sources = {source["id"]: source for source in ref["official_sources"]}
     unreadable = (_TransportBlocked, OSError, http.client.HTTPException, contract.Invalid)
@@ -358,10 +338,16 @@ def _run_http_read_only(ref, args, opener, stdin, report):
             )
         if type(document) is not dict or any(document.get(key) != value for key, value in check["pins"].items()):
             outcomes[step["id"]] = "fail"
-            return report("needs_user", outcomes, evidence={"network": "mismatched"}, checkpoint=dict(_LIVE_MISMATCH_CHECKPOINT))
+            checkpoint = (
+                (_checkpoint(ref, step["checkpoint_id"], True) if step["checkpoint_id"] else None)
+                or _checkpoint_of_type(ref, "await_activation", True)
+                or _checkpoint_of_first_human_step(ref)
+                or _checkpoint(ref, ref["checkpoints"][0]["id"], True)
+            )
+            return report("needs_user", outcomes, evidence={"network": "mismatched"}, checkpoint=checkpoint)
         outcomes[step["id"]] = "pass"
     # Phase 1 has no live receipt or eligibility verifier, so matching pins never verify a claim.
-    checkpoint = _checkpoint_of_first_human_step(ref) or dict(_LIVE_UNVERIFIED_CHECKPOINT)
+    checkpoint = _checkpoint_of_first_human_step(ref) or _checkpoint(ref, ref["checkpoints"][0]["id"], True)
     return report("needs_user", outcomes, evidence={"network": "matched"}, checkpoint=checkpoint)
 
 
@@ -373,39 +359,6 @@ _ADAPTERS = {
 
 
 # ----------------------------------------------------------------- reporting
-
-_RECEIPT_REASONS = {
-    "missing": "is missing",
-    "mismatched": "is for a different claim",
-    "failed": "failed",
-    "not_finalized": "is not finalized",
-}
-
-
-def _summary(report):
-    """One line for a human. Uses fixed phrases and report codes only."""
-    prefix = "[fixture only] " if report["mode"] == "synthetic_fixture" else "[live read-only] "
-    status, evidence, checkpoint = report["status"], report["evidence"], report["checkpoint"]
-    if status == "invalid_input":
-        detail = "Invalid input: %s. Nothing was evaluated." % report["error"]
-    elif status == "blocked_not_active":
-        detail = "Task is not active per its reviewed reference. No network call and no user action."
-    elif status == "blocked_missing_capability":
-        detail = "Blocked. Missing capabilities: %s." % ", ".join(report["missing_capabilities"])
-    elif status == "ineligible":
-        detail = "Not eligible in this scenario."
-    elif status == "needs_user":
-        detail = "Human checkpoint pending: %s." % (checkpoint["id"] if checkpoint else "none")
-        if evidence["receipt"] in _RECEIPT_REASONS:
-            detail += " Synthetic receipt %s." % _RECEIPT_REASONS[evidence["receipt"]]
-        if evidence["network"] == "mismatched":
-            detail += " A pinned public endpoint did not match."
-        detail += " No completion recorded."
-    elif evidence["receipt"] == "matched":
-        detail = "Synthetic receipt matched. No live claim was verified."
-    else:
-        detail = "Synthetic evidence matched. No live claim was verified."
-    return prefix + detail
 
 
 def run_task(argv, opener=None, stdin=None):
@@ -441,7 +394,7 @@ def run_task(argv, opener=None, stdin=None):
 def main(argv=None):
     report, exit_code = run_task(sys.argv[1:] if argv is None else argv)
     sys.stdout.buffer.write((json.dumps(report, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("utf-8"))
-    sys.stderr.buffer.write((_summary(report) + "\n").encode("utf-8"))
+    sys.stderr.buffer.write((contract.human_summary(report) + "\n").encode("utf-8"))
     return exit_code
 
 

@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { PREFLIGHT_LINES } from '../src/lib/agentBrief';
-import { parseManifest, parseRunReport, parseStrictJson, parseTaskRef, scanSecrets } from '../shared/taskContract';
+import { MAX_TASK_FILE_BYTES, parseManifest, parseRunReport, parseStrictJson, parseTaskRef, scanSecrets } from '../shared/taskContract';
 
 export interface TaskRefsResult {
   ok: boolean;
@@ -20,8 +20,6 @@ const GOLDEN_TASK = 'flop-testnet-voucher';
 const GOLDEN_REPORT = `skills/web3-radar-task/tests/golden/${GOLDEN_TASK}.v1.blocked_not_active.json`;
 const SKILL_MD = 'skills/web3-radar-task/SKILL.md';
 const TASK_REGISTRY = 'src/lib/taskRegistry.ts';
-// The largest limit contract.py applies to a task file.
-const MAX_TASK_FILE_BYTES = 262144;
 // Values that may hold a hash, a reviewed date, a URL, or prose that cites a block height.
 const EXEMPT_PATHS = new Set([
   '$.tasks[*].ref_sha256',
@@ -37,6 +35,155 @@ type Failure = { ok: false; error: string; path?: string };
 type Loaded = { bytes: Buffer; text: string } | null;
 
 const describeFailure = (failure: Failure): string => `${failure.error}${failure.path ? ` at ${failure.path}` : ''}`;
+
+function skipTrivia(source: string, i: number): number {
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+      i++;
+    } else if (source.startsWith('//', i)) {
+      const nl = source.indexOf('\n', i + 2);
+      i = nl === -1 ? source.length : nl + 1;
+    } else if (source.startsWith('/*', i)) {
+      const end = source.indexOf('*/', i + 2);
+      i = end === -1 ? source.length : end + 2;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
+
+function readQuotedString(source: string, start: number): { value: string | null; end: number } {
+  const quote = source[start];
+  let out = '';
+  let interpolated = false;
+  let i = start + 1;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === quote) return { value: interpolated ? null : out, end: i + 1 };
+    if (ch === '\\' && i + 1 < source.length) {
+      out += source[i + 1];
+      i += 2;
+      continue;
+    }
+    if (quote === '`' && source.startsWith('${', i)) {
+      interpolated = true;
+      i += 2;
+      let braceDepth = 1;
+      while (i < source.length && braceDepth > 0) {
+        if (source[i] === "'" || source[i] === '"' || source[i] === '`') {
+          i = readQuotedString(source, i).end;
+          continue;
+        }
+        if (source.startsWith('//', i) || source.startsWith('/*', i)) {
+          i = skipTrivia(source, i);
+          continue;
+        }
+        if (source[i] === '{') braceDepth++;
+        else if (source[i] === '}') braceDepth--;
+        i++;
+      }
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return { value: null, end: i };
+}
+
+/** Finds the index right after `{` in `RAW_REFS [: Type] = {`, or -1 if absent. */
+function findRawRefsObjectStart(source: string): number {
+  let i = 0;
+  while (i < source.length) {
+    i = skipTrivia(source, i);
+    if (i >= source.length) return -1;
+    const ch = source[i];
+    if (ch === "'" || ch === '"' || ch === '`') {
+      i = readQuotedString(source, i).end;
+      continue;
+    }
+    if (!/[A-Za-z_$]/.test(ch)) {
+      i++;
+      continue;
+    }
+    let end = i + 1;
+    while (end < source.length && /[A-Za-z0-9_$]/.test(source[end])) end++;
+    if (source.slice(i, end) === 'RAW_REFS') {
+      let j = skipTrivia(source, end);
+      if (source[j] === ':') {
+        j++;
+        let typeDepth = 0;
+        while (j < source.length) {
+          j = skipTrivia(source, j);
+          const tc = source[j];
+          if (tc === "'" || tc === '"' || tc === '`') {
+            j = readQuotedString(source, j).end;
+            continue;
+          }
+          if ((tc === '=' && source[j + 1] !== '>' || tc === ';') && typeDepth === 0) break;
+          if (tc === '{' || tc === '(' || tc === '[' || tc === '<') typeDepth++;
+          else if ((tc === '}' || tc === ')' || tc === ']' || tc === '>') && source[j - 1] !== '=') {
+            typeDepth = Math.max(0, typeDepth - 1);
+          }
+          j++;
+        }
+      }
+      if (source[j] === '=') {
+        j = skipTrivia(source, j + 1);
+        if (source[j] === '{') return j + 1;
+      }
+    }
+    i = end;
+  }
+  return -1;
+}
+
+/** Extracts top-level quoted property keys from the `RAW_REFS` object literal. */
+function extractRawRefsKeys(source: string): Set<string> {
+  const keys = new Set<string>();
+  const objectStart = findRawRefsObjectStart(source);
+  if (objectStart === -1) return keys;
+
+  let depth = 1;
+  let expectKey = true;
+  let i = objectStart;
+  while (i < source.length && depth > 0) {
+    i = skipTrivia(source, i);
+    if (i >= source.length) break;
+    const ch = source[i];
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const { value, end } = readQuotedString(source, i);
+      i = end;
+      if (depth === 1) {
+        if (expectKey && value !== null && source[skipTrivia(source, i)] === ':') keys.add(value);
+        expectKey = false;
+      }
+      continue;
+    }
+    if (depth === 1) {
+      if (ch === '}') break;
+      if (ch === ',') {
+        expectKey = true;
+        i++;
+        continue;
+      }
+      if (ch === ':') {
+        expectKey = false;
+        i++;
+        continue;
+      }
+    }
+    if (ch === '{' || ch === '(' || ch === '[') {
+      depth++;
+      if (depth === 2) expectKey = false;
+    } else if (ch === '}' || ch === ')' || ch === ']') {
+      depth--;
+    }
+    i++;
+  }
+  return keys;
+}
 
 /** Reads one task file and reports anything that makes its bytes differ between checkouts. */
 async function loadTaskFile(rootDir: string, relPath: string, problems: string[]): Promise<Loaded> {
@@ -124,13 +271,16 @@ export async function checkTaskRefs(options: { rootDir?: string; fix?: boolean }
     if (!skillLines.includes(line)) problems.push(`${SKILL_MD}: PREFLIGHT_LINES[${index}] is missing or changed`);
   });
 
-  // The task registry bundles every reference by file name. It arrives in a later wave.
+  // The task registry bundles every reference by file name.
   const registryPath = join(rootDir, TASK_REGISTRY);
   if (existsSync(registryPath)) {
-    const source = await readFile(registryPath, 'utf8');
+    const bundledKeys = extractRawRefsKeys(await readFile(registryPath, 'utf8'));
+    const manifestPaths = new Set(manifest.tasks.map((entry) => entry.ref_path));
     for (const entry of manifest.tasks) {
-      const quoted = ["'", '"', '`'].some((mark) => source.includes(`${mark}${entry.ref_path}${mark}`));
-      if (!quoted) problems.push(`${TASK_REGISTRY}: does not bundle ${entry.ref_path}`);
+      if (!bundledKeys.has(entry.ref_path)) problems.push(`${TASK_REGISTRY}: does not bundle ${entry.ref_path}`);
+    }
+    for (const key of bundledKeys) {
+      if (!manifestPaths.has(key)) problems.push(`${TASK_REGISTRY}: bundles ${key}, which is not in ${MANIFEST}`);
     }
   }
 

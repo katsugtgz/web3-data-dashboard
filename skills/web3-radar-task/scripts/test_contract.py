@@ -130,6 +130,14 @@ def deleted(path):
     return apply
 
 
+def apply_mutations(doc, mutations):
+    doc = copy.deepcopy(doc)
+    for mutation in mutations:
+        parent, key = _reach(doc, mutation["path"])
+        parent[key] = copy.deepcopy(mutation["value"])
+    return doc
+
+
 class ContractVectorTests(unittest.TestCase):
     def assertVector(self, vector):
         context = vector["context"]
@@ -147,6 +155,17 @@ class ContractVectorTests(unittest.TestCase):
             with self.assertRaises(contract.Invalid) as caught:
                 contract.strict_json(expand(vector["input"]), limit)
             actual = caught.exception.code
+        elif context in ("ref", "manifest"):
+            base_doc = load_json(TASKS / "manifest.json") if context == "manifest" else load_ref(vector["base"])[1]
+            doc = apply_mutations(base_doc, vector["mutations"])
+            validate = contract.validate_manifest if context == "manifest" else contract.validate_ref
+            if vector["expect_valid"]:
+                validate(doc)
+                return
+            with self.assertRaises(contract.Invalid) as caught:
+                validate(doc)
+            self.assertEqual(caught.exception.code, vector["py_error"])
+            return
         else:
             raise AssertionError("unknown context %r" % context)
         self.assertEqual(actual, vector["expect"])
@@ -175,7 +194,10 @@ class ContractVectorTests(unittest.TestCase):
         vectors = VECTORS["vectors"]
         self.assertEqual(VECTORS["schema_version"], contract.TASK_SCHEMA_VERSION)
         self.assertGreaterEqual(len(vectors), 42)
-        self.assertEqual({vector["context"] for vector in vectors}, {"scrub", "strict_json", "contribution_url"})
+        self.assertEqual(
+            {vector["context"] for vector in vectors},
+            {"scrub", "strict_json", "contribution_url", "ref", "manifest"},
+        )
         for vector in vectors:
             with self.subTest(vector=vector["name"]):
                 self.assertVector(vector)
@@ -189,8 +211,10 @@ class ContractVectorTests(unittest.TestCase):
 
     def test_vector_file_holds_no_raw_secret_or_pii_shape(self):
         for vector in VECTORS["vectors"]:
+            if vector["context"] != "scrub":
+                continue
             raw = vector["input"]
-            if vector["context"] == "scrub" and vector["expect"] is not None and type(expand(raw)) is str:
+            if vector["expect"] is not None and type(expand(raw)) is str:
                 with self.subTest(vector=vector["name"]):
                     # A whole fake token would trip the scanner, so the parts must stay split.
                     self.assertIsNone(contract.scan_secrets(raw))

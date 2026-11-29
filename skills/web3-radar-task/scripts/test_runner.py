@@ -15,12 +15,13 @@ from email.message import Message
 from pathlib import Path
 from unittest import mock
 
+import contract
 import run as runner
 import test_contract
 
-SKILL = Path(__file__).resolve().parents[1]
+SKILL = test_contract.SKILL
 RUN = SKILL / "scripts" / "run.py"
-TASKS = SKILL.parents[1] / "data" / "tasks"
+TASKS = test_contract.TASKS
 GOLDEN = SKILL / "tests" / "golden" / "flop-testnet-voucher.v1.blocked_not_active.json"
 CHAIN_URL = "https://faucet.flop.network/chain"
 CHAIN_BODY = {
@@ -31,12 +32,8 @@ CHAIN_BODY = {
 }
 
 
-def load(path):
-    return json.loads(path.read_bytes().decode("utf-8"))
-
-
 def ref_file(task_id):
-    return load(TASKS / ("%s.v1.json" % task_id))
+    return test_contract.load_json(TASKS / ("%s.v1.json" % task_id))
 
 
 MATCHED = ref_file("voucher-demo")["fixture"]["cases"]["matched"]
@@ -123,7 +120,7 @@ class RunnerTests(unittest.TestCase):
     def argv(self, *extra, task="voucher-demo", tasks_dir=TASKS, revision="1", expect_sha256=None):
         """A valid command line for ``task``. The pin comes from that dir's manifest unless given."""
         if expect_sha256 is None:
-            entry = next(item for item in load(tasks_dir / "manifest.json")["tasks"] if item["task_id"] == task)
+            entry = next(item for item in test_contract.load_json(tasks_dir / "manifest.json")["tasks"] if item["task_id"] == task)
             expect_sha256 = entry["ref_sha256"]
         return ["--task", task, "--revision", revision, "--expect-sha256", expect_sha256, "--tasks-dir", str(tasks_dir), *extra]
 
@@ -131,7 +128,7 @@ class RunnerTests(unittest.TestCase):
         """Copy data/tasks to a temp dir, optionally mutating refs and manifest rows."""
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
-        manifest = load(TASKS / "manifest.json")
+        manifest = test_contract.load_json(TASKS / "manifest.json")
         for index in range(len(manifest["tasks"])) if tasks is None else tasks:
             entry = manifest["tasks"][index]
             ref = ref_file(entry["task_id"])
@@ -278,20 +275,19 @@ class RunnerTests(unittest.TestCase):
 
     def test_cli_argument_errors(self):
         valid = self.argv("--case", "matched")
-        for label, argv in (
-            ("revision", [*valid, "--revision", "x"]),
-            ("zero revision", [*valid, "--revision", "0"]),
-            ("negative revision", [*valid, "--revision=-1"]),
-            ("case and observation", [*valid, "--observation"]),
-            ("neither case nor observation", self.argv()),
-            ("unknown flag", [*valid, "--dry-run"]),
-            ("missing task", valid[2:]),
-            ("bad capability", self.argv("--case", "matched", "--capabilities", "teleport")),
-            ("human capability", self.argv("--case", "matched", "--capabilities", "wallet_human")),
+        for label, argv, expected in (
+            ("revision", [*valid, "--revision", "x"], "invalid_cli_arguments"),
+            ("zero revision", [*valid, "--revision", "0"], "invalid_cli_arguments"),
+            ("negative revision", [*valid, "--revision=-1"], "invalid_cli_arguments"),
+            ("case and observation", [*valid, "--observation"], "invalid_cli_arguments"),
+            ("neither case nor observation", self.argv(), "invalid_cli_arguments"),
+            ("unknown flag", [*valid, "--dry-run"], "invalid_cli_arguments"),
+            ("missing task", valid[2:], "invalid_cli_arguments"),
+            ("bad capability", self.argv("--case", "matched", "--capabilities", "teleport"), "invalid_field_value"),
+            ("human capability", self.argv("--case", "matched", "--capabilities", "wallet_human"), "invalid_field_value"),
         ):
             with self.subTest(label=label):
                 report, code = self.run_task(*argv)
-                expected = "invalid_field_value" if "capability" in label else "invalid_cli_arguments"
                 self.assertEqual((code, report["status"], report["error"]), (2, "invalid_input", expected))
 
     def test_invalid_manifest_and_reference_are_rejected(self):
@@ -458,6 +454,7 @@ class RunnerTests(unittest.TestCase):
     @no_network
     def test_http_pin_mismatch_and_transport_failures(self):
         argv = self.argv("--offline", task="flop-testnet-voucher", tasks_dir=self.active_dir())
+        expected_cp = {**ref_file("flop-testnet-voucher")["checkpoints"][0], "human_action_required_now": True}
         blocked = ("blocked_missing_capability", "not_checked", "blocked")
         for label, outcome, expected in (
             ("mismatch", json.dumps(dict(CHAIN_BODY, caip2="polkadot:other")).encode("utf-8"), ("needs_user", "mismatched", "fail")),
@@ -473,13 +470,14 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual((code, report["status"]), (0, expected[0]))
                 self.assertEqual((report["evidence"]["network"], report["attempted_steps"][1]["outcome"]), expected[1:])
                 self.assertEqual(report["missing_capabilities"], [] if expected[0] == "needs_user" else ["network_read"])
-                self.assertEqual((report["checkpoint"] or {}).get("id"), "pinned_endpoint_mismatch" if label == "mismatch" else None)
+                self.assertEqual(report["checkpoint"], expected_cp if label == "mismatch" else None)
                 self.assertNotIn("Service Unavailable", json.dumps(report))
 
     @no_network
     def test_http_matching_pins_still_need_a_human(self):
         opener = FakeOpener(json.dumps(CHAIN_BODY).encode("utf-8"))
         argv = self.argv("--offline", task="flop-testnet-voucher", tasks_dir=self.active_dir())
+        expected_cp = {**ref_file("flop-testnet-voucher")["checkpoints"][0], "human_action_required_now": True}
         report, code = self.run_task(*argv, opener=opener)
         self.assertEqual((code, report["status"]), (0, "needs_user"))
         self.assertEqual(report["evidence"], {
@@ -489,16 +487,65 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual([(step["id"], step["outcome"]) for step in report["attempted_steps"]], [
             ("verify_voucher_window", "skipped"), ("verify_network", "pass"),
         ])
-        # The reference defines no human step, so the runner names the action itself.
-        self.assertEqual(
-            (report["checkpoint"]["id"], report["checkpoint"]["human_action_required_now"]),
-            ("live_claim_unverified", True),
-        )
+        self.assertEqual(report["checkpoint"], expected_cp)
         request, timeout = opener.requests[0]
         self.assertEqual((request.get_method(), request.full_url), ("GET", CHAIN_URL))
         self.assertEqual(timeout, 10)
         headers = {name.lower() for name, _ in request.header_items()}
         self.assertFalse(headers & {"cookie", "authorization", "proxy-authorization"})
+
+    @no_network
+    def test_http_read_only_uses_verbatim_ref_checkpoints(self):
+        sign_cp = {
+            "id": "sign_claim",
+            "type": "wallet_signature",
+            "action": "Sign in the official app.",
+            "resume_when": "Signed.",
+        }
+
+        def with_human_step(ref):
+            self.activate_flop(ref)
+            if ref["task_id"] == "flop-testnet-voucher":
+                ref["checkpoints"] = [sign_cp]
+                ref["steps"].append({
+                    "id": "human_claim",
+                    "title": "Complete claim in official app",
+                    "actor": "human",
+                    "depends_on": ["verify_network"],
+                    "source_ids": [],
+                    "check": None,
+                    "checkpoint_id": "sign_claim",
+                })
+
+        human_dir = self.tasks_dir(mutate=with_human_step, tasks=[2])
+        mismatch_body = json.dumps(dict(CHAIN_BODY, caip2="polkadot:other")).encode("utf-8")
+        mismatch_report, code = self.run_task(
+            *self.argv("--offline", task="flop-testnet-voucher", tasks_dir=human_dir),
+            opener=FakeOpener(mismatch_body),
+        )
+        self.assertEqual((code, mismatch_report["status"]), (0, "needs_user"))
+        self.assertEqual(mismatch_report["checkpoint"], {**sign_cp, "human_action_required_now": True})
+
+        matched_report, code = self.run_task(
+            *self.argv("--offline", task="flop-testnet-voucher", tasks_dir=human_dir),
+            opener=FakeOpener(json.dumps(CHAIN_BODY).encode("utf-8")),
+        )
+        self.assertEqual((code, matched_report["status"]), (0, "needs_user"))
+        self.assertEqual(matched_report["checkpoint"], {**sign_cp, "human_action_required_now": True})
+
+    def test_runner_adapters_match_contract(self):
+        self.assertEqual(set(runner._ADAPTERS), set(contract.ADAPTERS))
+
+    def test_contract_sha256_hex_and_human_summary(self):
+        self.assertEqual(
+            contract.sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        )
+        report, _ = self.run_task(*self.argv("--case", "matched"))
+        self.assertEqual(
+            contract.human_summary(report),
+            "[fixture only] Synthetic receipt matched. No live claim was verified.",
+        )
 
     @no_network
     def test_offline_run_opens_no_connection(self):

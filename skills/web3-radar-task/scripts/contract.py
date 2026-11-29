@@ -5,6 +5,7 @@ caller can echo the code without leaking the rejected input.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -166,13 +167,14 @@ _INVISIBLE_RE = re.compile(
 )
 _URL_RE = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
 _TOKEN_SPLIT_RE = re.compile(r"[^a-z0-9]+")
-_SEPARATOR_RE = re.compile(r"[-\s]+")
+_ASCII_WS_RE = re.compile(r"[ \t\r\n\f\v]+")
+_SEPARATOR_RE = re.compile(r"[- \t\r\n\f\v]+")
 _SECRET_KEY_RE = re.compile(r"(?:api_?key|private_?key|auth_?token|set_?cookie|session_?id)")
 _PII_KEY_RE = re.compile(r"(?:phone_?number|e_?mail)")
-_JWT_RE = re.compile(r"\beyj[a-z0-9_-]{4,}\.eyj[a-z0-9_-]{4,}\.[a-z0-9_-]{4,}\b")
-_BEARER_RE = re.compile(r"(?:^|[^a-z0-9_])bearer\s+[a-z0-9._~+/=-]{8,}")
+_JWT_RE = re.compile(r"(?:^|[^a-z0-9_])eyj[a-z0-9_-]{4,}\.eyj[a-z0-9_-]{4,}\.[a-z0-9_-]{4,}(?:$|[^a-z0-9_])")
+_BEARER_RE = re.compile(r"(?:^|[^a-z0-9_])bearer[ \t\r\n\f\v]+[a-z0-9._~+/=-]{8,}")
 _COOKIE_RE = re.compile(
-    r"(?:^|[^a-z0-9_])(?:set-cookie\s*:|__(?:secure|host)-[a-z0-9_.-]+=|sessionid=|connect\.sid=|phpsessid=)"
+    r"(?:^|[^a-z0-9_])(?:set-cookie[ \t\r\n\f\v]*:|__(?:secure|host)-[a-z0-9_.-]+=|sessionid=|connect\.sid=|phpsessid=)"
 )
 _HEX64_RE = re.compile(r"(?:^|[^0-9a-f])(?:0x)?[0-9a-f]{64}(?:$|[^0-9a-f])")
 _OTP_RE = re.compile(r"(?:^|[^0-9a-z_-])[0-9]{4,8}(?:$|[^0-9a-z_-])")
@@ -353,7 +355,7 @@ def _key_violation(key: str) -> Optional[str]:
 def _has_seed_phrase(norm_text: str) -> bool:
     """True when 12 or more consecutive words look like BIP-39 words."""
     run = 0
-    for word in norm_text.split():
+    for word in _ASCII_WS_RE.split(norm_text):
         if _SEED_WORD_RE.fullmatch(word) and word not in _SEED_STOPWORDS:
             run += 1
             if run >= 12:
@@ -375,26 +377,33 @@ def _string_violation(text: str) -> Optional[str]:
 
 
 def _scan(value: Any, path: str, exempt_paths: Optional[Iterable[str]]) -> Optional[str]:
+    found_pii = False
     if type(value) is dict:
         for key, child in value.items():
             violation = _key_violation(key)
-            if violation:
-                return violation
-            violation = _scan(child, _child_path(path, key), exempt_paths)
-            if violation:
-                return violation
+            if violation == "secret_detected":
+                return "secret_detected"
+            if violation == "pii_detected":
+                found_pii = True
+            child_violation = _scan(child, _child_path(path, key), exempt_paths)
+            if child_violation == "secret_detected":
+                return "secret_detected"
+            if child_violation == "pii_detected":
+                found_pii = True
     elif type(value) is list:
         for child in value:
-            violation = _scan(child, path + "[*]", exempt_paths)
-            if violation:
-                return violation
+            child_violation = _scan(child, path + "[*]", exempt_paths)
+            if child_violation == "secret_detected":
+                return "secret_detected"
+            if child_violation == "pii_detected":
+                found_pii = True
     elif type(value) is str:
         if not _is_exempt(path, exempt_paths):
             return _string_violation(value)
     elif type(value) is int:
         if not _is_exempt(path, exempt_paths) and path not in _INT_CHECK_EXEMPT_PATHS and 1000 <= value <= 99999999:
             return "secret_detected"
-    return None
+    return "pii_detected" if found_pii else None
 
 
 def scan_secrets(value: Any, exempt_paths: Optional[Iterable[str]] = None) -> Optional[str]:
@@ -647,6 +656,8 @@ def validate_ref(ref: Any, entry: Optional[dict] = None) -> None:
 
     if activation["state"] != "active":
         _require(any(checkpoint["type"] == "await_activation" for checkpoint in checkpoints), code)
+    elif ref["mode"] == "live_read_only":
+        _require(len(checkpoints) >= 1, code)
 
     proof = ref["proof"]
     _require(type(proof) is dict and _is_enum(proof.get("kind"), PROOF_KINDS), code)
@@ -686,3 +697,42 @@ def validate_ref(ref: Any, entry: Optional[dict] = None) -> None:
         _require(entry["task_id"] == ref["task_id"] and entry["revision"] == ref["revision"], code)
         if ref["mode"] == "synthetic_fixture":
             _require(not any(entry["bindings"][field] for field in BINDING_FIELDS), "invalid_manifest")
+
+
+_RECEIPT_REASONS = {
+    "missing": "is missing",
+    "mismatched": "is for a different claim",
+    "failed": "failed",
+    "not_finalized": "is not finalized",
+}
+
+
+def sha256_hex(data: bytes) -> str:
+    """Return the lowercase SHA-256 hex digest of ``data``."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def human_summary(report: dict[str, Any]) -> str:
+    """One line for a human. Uses fixed phrases and report codes only."""
+    prefix = "[fixture only] " if report["mode"] == "synthetic_fixture" else "[live read-only] "
+    status, evidence, checkpoint = report["status"], report["evidence"], report["checkpoint"]
+    if status == "invalid_input":
+        detail = "Invalid input: %s. Nothing was evaluated." % report["error"]
+    elif status == "blocked_not_active":
+        detail = "Task is not active per its reviewed reference. No network call and no user action."
+    elif status == "blocked_missing_capability":
+        detail = "Blocked. Missing capabilities: %s." % ", ".join(report["missing_capabilities"])
+    elif status == "ineligible":
+        detail = "Not eligible in this scenario."
+    elif status == "needs_user":
+        detail = "Human checkpoint pending: %s." % (checkpoint["id"] if checkpoint else "none")
+        if evidence["receipt"] in _RECEIPT_REASONS:
+            detail += " Synthetic receipt %s." % _RECEIPT_REASONS[evidence["receipt"]]
+        if evidence["network"] == "mismatched":
+            detail += " A pinned public endpoint did not match."
+        detail += " No completion recorded."
+    elif evidence["receipt"] == "matched":
+        detail = "Synthetic receipt matched. No live claim was verified."
+    else:
+        detail = "Synthetic evidence matched. No live claim was verified."
+    return prefix + detail
