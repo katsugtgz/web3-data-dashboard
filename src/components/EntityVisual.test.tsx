@@ -118,6 +118,24 @@ describe('EntityAvatar', () => {
     expect(html).not.toContain('<img');
   });
 
+  test('prefers a reviewed local file to an existing upstream logo', () => {
+    const html = renderToStaticMarkup(
+      <EntityAvatar name="GIWA" url="https://docs.giwa.io/" img="https://examples.invalid/old-mark.svg" size={26} />,
+    );
+    expect(html).toContain('src="/project-marks/giwa.svg"');
+    expect(html).toContain('data-logo-origin="first-party"');
+    expect(html).not.toContain('https://examples.invalid/old-mark.svg');
+  });
+
+  test('does not reintroduce a restricted Gensyn asset via the avatar props', () => {
+    const html = renderToStaticMarkup(
+      <EntityAvatar name="Gensyn" imageUrls={['https://brand.gensyn.ai/logos/symbol.svg']} />,
+    );
+    expect(html).toContain('<svg');
+    expect(html).toContain('GE');
+    expect(html).not.toContain('<img');
+  });
+
   test('advances fallback image index sequentially and exhausts cleanly', () => {
     const urls = ['https://a.example/1.png', 'https://b.example/2.png'];
     expect(advanceAvatarImageIndex(0, urls.length)).toBe(1);

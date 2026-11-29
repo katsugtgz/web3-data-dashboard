@@ -373,6 +373,12 @@ footer.app-footer {
   gap: var(--spacing-3);
 }
 
+.footer-inner .footer-disclaimer {
+  border-top: 1px solid var(--color-border);
+  margin-top: var(--spacing-4);
+  padding-top: var(--spacing-3);
+}
+
 footer a {
   text-decoration: underline;
   text-underline-offset: 2px;

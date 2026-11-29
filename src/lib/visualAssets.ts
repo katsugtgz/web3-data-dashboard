@@ -1,3 +1,5 @@
+import { resolveReviewedProjectMark, usesProjectFallbackOnly } from './projectBrandMarks';
+
 export type SvgPrimitive =
   | {
       tag: 'path';
@@ -183,10 +185,13 @@ export interface ResolveEntityVisualInput {
   chain?: string | null;
   sectionId?: string | null;
   logoIndex?: ProjectLogoIndex | null;
+  allowReviewedMark?: boolean;
 }
 
 export interface ResolvedEntityVisual {
   imageUrls: string[];
+  reviewedMark?: string | null;
+  fallbackOnly?: boolean;
   cryptoVisual: CryptoVisual | null;
   chainVisual: ChainVisual | null;
   isChainEntity: boolean;
@@ -3106,6 +3111,8 @@ function pushUniqueSafeUrl(target: string[], candidate: string | null | undefine
 
 export function resolveEntityVisual(input: ResolveEntityVisualInput): ResolvedEntityVisual {
   const resolvedTicker = extractTickerFallback(input.name, input.ticker ?? input.symbol);
+  const fallbackOnly = usesProjectFallbackOnly(input);
+  const reviewedMark = resolveReviewedProjectMark(input);
   const imageUrls: string[] = [];
 
   // 1. Authoritative upstream URLs first
@@ -3159,10 +3166,12 @@ export function resolveEntityVisual(input: ResolveEntityVisualInput): ResolvedEn
   const hash = fnv1aHash(hashSeed);
 
   return {
-    imageUrls,
-    cryptoVisual,
+    imageUrls: fallbackOnly ? [] : imageUrls,
+    reviewedMark,
+    fallbackOnly,
+    cryptoVisual: fallbackOnly ? null : cryptoVisual,
     chainVisual,
-    isChainEntity,
+    isChainEntity: !fallbackOnly && isChainEntity,
     monogram: extractMonogram(input.name, resolvedTicker),
     palette: BRAND_PALETTES[hash % BRAND_PALETTES.length],
     geometricKind: GEOMETRIC_KINDS[(hash >>> 4) % GEOMETRIC_KINDS.length],

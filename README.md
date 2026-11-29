@@ -13,6 +13,8 @@ Realtime, keyless, 100% English Web3 airdrop aggregator and live market tracker 
 - **Live Market Widgets** — Keyless tabs for Crypto Market (`CoinGecko` / `Binance Vision`), DeFi TVL (`DefiLlama`), Yields (`DefiLlama Yields`), Trending Tokens (`DexScreener`), and GitHub Radar (`GitHub Search`).
 - **Weekly Source Auto-Discovery** — Collects `forwarded_from` handles and `t.me/<handle>` links into `source_candidates` (`GET /sources/candidates.json`) and updates a weekly GitHub issue via `.github/workflows/discover-sources.yml` without auto-enabling untrusted channels.
 
+Reviewed first-party project marks, when available, are documented in [project mark provenance](docs/project-marks.md). Web3 Radar is an independent aggregator; project marks are identifiers, not endorsements.
+
 ## Architecture
 
 - **Frontend (`src/`)**: Vite 8 + React 19 + TypeScript 7 deployed to GitHub Pages. Polls Worker edge-cached JSON endpoints (`/feed.json`, `/airdrops.json`, `/markets.json`, `/sources.json`) with `ETag` (`If-None-Match` → `304`), falling back to committed snapshots in `data/snapshot/` when `VITE_API_BASE` is unset or unreachable.

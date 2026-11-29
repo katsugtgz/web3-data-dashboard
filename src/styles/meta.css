@@ -34,6 +34,12 @@
   gap: var(--spacing-1);
 }
 
+.meta-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
 .meta-card h3,
 .meta-card p {
   margin: 0;

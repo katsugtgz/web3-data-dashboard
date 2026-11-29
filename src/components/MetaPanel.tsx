@@ -1,5 +1,6 @@
 import { useState, type RefObject } from 'react';
 import { filterMetaPrograms } from '../../shared/metaPrograms';
+import { EntityAvatar } from './EntityVisual';
 import { ExternalLinkIcon, SearchIcon } from './Icons';
 
 interface Props {
@@ -44,7 +45,10 @@ export function MetaPanel({ searchRef }: Props) {
                 <span className="countchip">{program.category}</span>
                 {program.kind === 'watchlist' && <span className="countchip">Watchlist</span>}
               </div>
-              <h3>{program.name}</h3>
+              <div className="meta-identity">
+                <EntityAvatar name={program.name} url={program.source.url} size={36} />
+                <h3>{program.name}</h3>
+              </div>
               <p>{program.summary}</p>
               <p className="note">{program.caveat}</p>
               <a className="link-btn meta-source" href={program.source.url} target="_blank" rel="noopener noreferrer">

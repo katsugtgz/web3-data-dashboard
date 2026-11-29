@@ -16,7 +16,7 @@ function isPublicMarketRow(row: MarketRow): boolean {
   return Boolean(row) && Array.isArray(row.cells) &&
     !isGamblingTaskUrl(row.href) &&
     !isGamblingTaskUrl(row.icon) &&
-    !row.cells.some(cell => typeof cell === 'string' && /[a-z]/i.test(cell) &&
+    !row.cells.some(cell => typeof cell === 'string' &&
       (isGamblingText(cell) || isGamblingProjectName(cell) || (/^https?:\/\//i.test(cell) && isGamblingTaskUrl(cell))));
 }
 

@@ -240,6 +240,7 @@ export function FeedCard({
     source: sources[0]?.platform,
     sectionId: 'drops',
     logoIndex,
+    allowReviewedMark: item.risk.level !== 'risk',
   });
   const resolvedTicker = visual.resolvedTicker;
 

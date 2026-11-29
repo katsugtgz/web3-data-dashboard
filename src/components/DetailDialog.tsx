@@ -433,6 +433,7 @@ function DetailDialogBody({
             <EntityAvatar
               key={icon || card.n}
               name={card.n}
+              allowReviewedMark={!card.b.includes('risk')}
               img={card.img}
               ticker={resolvedTicker}
               url={card.url}

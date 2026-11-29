@@ -25,6 +25,14 @@ describe('public market content policy', () => {
     expect(old.sections[1].rows.length).toBe(4);
   });
 
+  test('filters non-ASCII gambling labels without discarding non-gambling CJK or numeric values', () => {
+    const casino = String.fromCharCode(0x8d4c, 0x573a);
+    const chain = String.fromCharCode(0x4ee5, 0x592a, 0x574a);
+    const safeRow = { cells: [chain, '82.5%', '$12.8M', '0'] };
+    const payload = { generatedAt: 17, sections: [{ ...crypto, rows: [safeRow, { cells: [casino] }] }] };
+    expect(filterPublicMarkets(payload).sections[0].rows).toEqual([safeRow]);
+  });
+
   test('preserves safe payload identity and hides retired storage keys from health', () => {
     const safe = { generatedAt: 17, sections: [crypto] };
     expect(filterPublicMarkets(safe)).toBe(safe);
