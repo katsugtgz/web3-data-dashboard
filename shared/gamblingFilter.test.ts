@@ -369,3 +369,38 @@ test('Jupiter paid random packs are filtered without blocking Jupiter Lend or te
   const feed = {cards:[{...base,tasks:[lending,paidPack]}],tge:[],counts:{active:1,preToken:1},fetchedAt:1};
   expect(filterGamblingAirdropFeed(feed).cards[0].tasks).toEqual([lending]);
 });
+
+test('replaces a selected paid Jupiter task without rewriting a retained best action', () => {
+  const referral = 'https://jup.ag/?refId=campaign';
+  const lending = { title: 'Jupiter Lend', type: 'liquidity', url: 'https://jup.ag/lend/earn', status: 'OPEN', cost: 1, timeMinutes: 5 };
+  const paidPack = { ...lending, title: 'Gacha', type: 'mint', url: referral, cost: 25 };
+  const mixed = makeCard({
+    n: 'Jupiter', url: referral, tasks: [paidPack, lending], costNum: 25,
+    best: { n: ' GACHA ', ty: ' Mint ', c: '$25', m: '3 min' },
+  });
+  const feed = { cards: [mixed], tge: [], counts: { active: 1, preToken: 1 }, fetchedAt: 1 };
+  const replaced = filterGamblingAirdropFeed(feed).cards[0];
+  expect(replaced).toMatchObject({
+    url: lending.url, costNum: 1, tasks: [lending], best: { n: 'Jupiter Lend', ty: 'liquidity', c: '$1', m: '5 min' },
+  });
+  const safeBest = { n: ' jupiter LEND ', ty: 'Liquidity', c: '$1', m: '5 min' };
+  const retained = filterGamblingAirdropFeed({ ...feed, cards: [{ ...mixed, best: safeBest, costNum: 1, url: lending.url }] }).cards[0];
+  expect(retained.best).toBe(safeBest);
+  expect(retained.costNum).toBe(1);
+  expect(retained.url).toBe(lending.url);
+
+  const freePack = { ...paidPack, cost: 0, url: 'https://jup.ag/gacha/packs/troll-community' };
+  const freeBest = { n: 'Gacha', ty: 'mint', c: 'Free', m: '3 min' };
+  const retainedFree = filterGamblingAirdropFeed({
+    ...feed,
+    cards: [{ ...mixed, best: freeBest, costNum: 0, url: freePack.url, tasks: [paidPack, freePack, lending] }],
+  }).cards[0];
+  expect(retainedFree.best).toBe(freeBest);
+  expect(retainedFree.url).toBe(freePack.url);
+  const replacedPaid = filterGamblingAirdropFeed({
+    ...feed, cards: [{ ...mixed, tasks: [paidPack, freePack, lending] }],
+  }).cards[0];
+  expect(replacedPaid.best.c).toBe('Free');
+  expect(replacedPaid.costNum).toBe(0);
+  expect(replacedPaid.url).toBe(freePack.url);
+});

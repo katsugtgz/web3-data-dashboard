@@ -530,6 +530,10 @@ export function isGamblingCard(card: Card): boolean {
   return false;
 }
 
+function normalizeTaskSelection(value?: string | null): string {
+  return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 function isClosedTaskStatus(status?: string): boolean {
   return /^(?:closed|ended)$/i.test((status ?? '').trim());
 }
@@ -559,7 +563,18 @@ export function sanitizeAirdropCard(card: Card): Card | null {
     if (keptTasks.length === 0) return null;
 
     const tasksChanged = keptTasks.length !== origTasks.length;
-    const urlNeedsReplace = isGamblingTaskUrl(card.url);
+    const bestTitle = normalizeTaskSelection(card.best.n);
+    const bestType = normalizeTaskSelection(card.best.ty);
+    const matchesBest = (task: CardTask) =>
+      normalizeTaskSelection(task.title) === bestTitle && normalizeTaskSelection(task.type) === bestType;
+    // Some imported cards select a paid offer by title/type but link to the
+    // provider's generic referral URL. A safe offer can have the same title
+    // (e.g. a free pack), so use its cost to disambiguate a retained selection.
+    const selectedTaskRemoved = tasksChanged &&
+      origTasks.some(task => matchesBest(task) && isGamblingTask(task)) &&
+      !keptTasks.some(task => matchesBest(task) &&
+        (card.costNum == null ? formatTaskCost(task.cost) === card.best.c : task.cost === card.costNum));
+    const urlNeedsReplace = isGamblingTaskUrl(card.url) || selectedTaskRemoved;
     const bestNeedsReplace =
       card.best.ty.trim().toLowerCase() === 'predictions' ||
       isGamblingText(card.best.n) ||
