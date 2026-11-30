@@ -1,7 +1,10 @@
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import workerApp, { type Env } from '../worker/src/index';
-import { isPublicSnapshot } from '../shared/publicMarkets';
+import { filterPublicMarkets, isPublicSnapshot } from '../shared/publicMarkets';
+import { filterGamblingAirdropFeed, filterGamblingFeedItems, isGamblingSourceHandle } from '../shared/gamblingFilter';
+import { isPublicDropNoise } from '../shared/dropNoise';
+import type { AirdropFeed, FeedResponse, MarketsResponse, SourceHealth } from '../shared/types';
 import { listSnapshotMeta, toHealthMap } from '../worker/src/lib/db';
 import { openDb, type RadarDb } from './db';
 import { createRadarScheduler, WARMUP_JOBS, type Scheduler } from './scheduler';
@@ -78,10 +81,17 @@ export interface AppDeps {
 const notFound = () =>
   new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 
+function snapshotData(body: unknown, method: string, headers: Record<string, string>): Response {
+  return method === 'HEAD'
+    ? new Response(null, { headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' } })
+    : Response.json(body, { headers });
+}
+
 /** Request handler: /health here, API paths to the Worker, everything else from the Vite build. */
 export function createApp(deps: AppDeps): (request: Request) => Promise<Response> {
   const distRoot = resolve(deps.distDir);
   const indexPath = join(distRoot, 'index.html');
+  const dataPath = join(distRoot, 'data');
   const startedAt = deps.startedAt ?? deps.now?.() ?? Date.now();
   const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
   const api = deps.api ?? ((request: Request) => workerApp.fetch(request, deps.env, ctx));
@@ -108,7 +118,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
   }
 
   /** Serves a file under dist; extension-less paths fall back to the SPA shell. */
-  async function serveStatic(pathname: string): Promise<Response> {
+  async function serveStatic(pathname: string, method: string): Promise<Response> {
     let relative = pathname;
     try {
       relative = decodeURIComponent(pathname);
@@ -129,9 +139,27 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       : shell || missing
         ? 'no-cache'
         : SHORT_CACHE;
-    return new Response(missing ? Bun.file(indexPath) : file, {
-      headers: { 'Cache-Control': cacheControl, 'X-Content-Type-Options': 'nosniff' },
-    });
+    // The Docker image uses vetted Pages output, but the Bun server can be
+    // started with older bundles or mounted data. Never serve retired content
+    // or raw gambling links from those same-origin fallback routes.
+    const headers = { 'Cache-Control': cacheControl, 'X-Content-Type-Options': 'nosniff' };
+    if (target === join(dataPath, 'airdrops.json')) {
+      const feed = await file.json() as AirdropFeed;
+      return snapshotData(filterGamblingAirdropFeed(feed), method, headers);
+    }
+    if (target === join(dataPath, 'feed.json')) {
+      const feed = await file.json() as FeedResponse;
+      return snapshotData({ ...feed, items: filterGamblingFeedItems(feed.items).filter(i => !isPublicDropNoise(i)) }, method, headers);
+    }
+    if (target === join(dataPath, 'markets.json')) {
+      const feed = await file.json() as MarketsResponse;
+      return snapshotData(filterPublicMarkets(feed), method, headers);
+    }
+    if (target === join(dataPath, 'sources.json')) {
+      const sources = await file.json() as SourceHealth[];
+      return snapshotData(sources.filter(s => !isGamblingSourceHandle(s.handle)), method, headers);
+    }
+    return new Response(missing ? Bun.file(indexPath) : file, { headers });
   }
 
   return async function handle(request: Request): Promise<Response> {
@@ -139,7 +167,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     try {
       if (pathname === '/health') return await health(request);
       if (API_ROUTES.has(pathname) || request.method === 'OPTIONS') return await api(request);
-      return await serveStatic(pathname);
+      return await serveStatic(pathname, request.method);
     } catch (err) {
       console.error(`request-error:${request.method} ${pathname}`, err);
       return json({ error: 'Internal error' }, request, 500);

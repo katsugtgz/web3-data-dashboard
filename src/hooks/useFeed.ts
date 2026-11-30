@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isPublicDropNoise } from '../../shared/dropNoise';
 import { filterGamblingFeedItems } from '../../shared/gamblingFilter';
 import type { FeedItem, FeedResponse } from '../../shared/types';
 import { API_BASE } from '../lib/api';
@@ -24,7 +25,7 @@ function getInitialFeed(): FeedResponse | null {
   if (API_BASE || typeof window === 'undefined') return null;
   const cached = window.__RADAR_PREFETCH_RESOLVED__?.feed as FeedResponse | undefined;
   if (!cached) return null;
-  const items = filterGamblingFeedItems(cached.items);
+  const items = filterGamblingFeedItems(cached.items).filter(i=>!isPublicDropNoise(i));
   return items === cached.items ? cached : { ...cached, items };
 }
 
@@ -83,7 +84,7 @@ export function useFeed(onItemsChange?: (nextItems: readonly FeedItem[]) => void
           hasLiveRef.current = res.source === 'api';
           setIsLiveApi(hasLiveRef.current);
           const known = knownIdsRef.current ?? new Set<string>();
-          const cleanItems = filterGamblingFeedItems(res.body.items);
+          const cleanItems = filterGamblingFeedItems(res.body.items).filter(i=>!isPublicDropNoise(i));
           const cleanBody = cleanItems === res.body.items ? res.body : { ...res.body, items: cleanItems };
           const update = reconcileFeedUpdate(itemsRef.current, known, cleanBody, mode);
           if (!update.preserved) {

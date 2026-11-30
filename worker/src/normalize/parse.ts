@@ -1,3 +1,5 @@
+import { DIGEST_RE } from '../../../shared/dropNoise';
+import { observedCampaigns } from '../../../shared/opportunities';
 import type { TaskType } from '../../../shared/types';
 import { isGamblingPost } from '../../../shared/gamblingFilter';
 import { DOUBLING_SCAM_RE, DRAINER_RE } from '../safety';
@@ -139,6 +141,7 @@ export interface SurfMatch {
 }
 
 export interface ParseContext {
+  postUrl?: string;
   knownDomains?: Map<string, string>;
   surfByDomain?: Map<string, SurfMatch>;
   surfByTicker?: Map<string, SurfMatch>;
@@ -424,14 +427,17 @@ export function buildRuleSummary(
 }
 
 export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseContext = {}): ParsedDrop {
-  const urls = extractUrls(text, htmlUrls);
+  const rawUrls = extractUrls(text, htmlUrls);
+  const reviewed = observedCampaigns({text,urls:htmlUrls,postUrl:ctx.postUrl});
+  const campaign = reviewed.length===1 && !DIGEST_RE.test(text) ? reviewed[0] : undefined;
+  const urls = campaign ? [campaign.terms.officialUrl] : rawUrls;
   const rawIpUrls = extractSuspiciousRawIpUrls(text, htmlUrls);
   let projectDomain: string | undefined;
   let wrapperHint: string | undefined;
 
   for (const u of urls) {
     const dom = getRegistrableDomain(u);
-    if (!dom || URL_SHORTENERS[dom]) continue;
+    if (!dom || dom === 'knto.cc' || URL_SHORTENERS[dom]) continue;
     if (!wrapperHint) {
       wrapperHint = extractWrapperSubdomainHint(u);
     }
@@ -456,6 +462,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
   const structuredName = !projectDomain ? extractStructuredProjectName(text) : undefined;
 
   const rawProject =
+    campaign?.title ||
     surfMatch?.name ||
     (projectDomain && ctx.knownDomains?.get(projectDomain)) ||
     domainTextMatch ||
@@ -470,10 +477,10 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
 
   const { summary, isNonLatin } = buildRuleSummary(text, project, taskTypes, chains, ctx.sourceLang);
 
-  const isGambling = isGamblingPost({ project, domain: projectDomain, text, urls });
+  const isGambling = isGamblingPost({ project, domain: projectDomain, text, urls:rawUrls });
   const relevance = isGambling
     ? { isDrop: false, reason: 'gambling-or-betting' }
-    : classifyDropRelevance({
+    : campaign ? {isDrop:true, reason:'reviewed-opportunity'} : classifyDropRelevance({
         text,
         urls,
         projectDomain,

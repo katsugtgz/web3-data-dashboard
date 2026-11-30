@@ -1,3 +1,4 @@
+import { recordCampaignPost } from './opportunities';
 import type { AirdropFeed } from '../../../shared/types';
 import { FETCH_TIMEOUT_MS, USER_AGENT } from '../lib/format';
 import {
@@ -484,7 +485,8 @@ async function ingestTelegramSourcePosts(
 
     const orderedPosts = [...newPosts].sort((a, b) => a.msgNum - b.msgNum);
     for (const post of orderedPosts) {
-      const parsed = parseDropPost(post.text, post.urls, sourceParseCtx);
+      await recordCampaignPost(db, src.id, post);
+      const parsed = parseDropPost(post.text, post.urls, {...sourceParseCtx,postUrl:post.postUrl});
       if (parsed.isRelevantDrop) {
         const res = await ingestPostIntoCluster(
           db,

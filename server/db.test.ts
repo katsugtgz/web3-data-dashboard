@@ -15,6 +15,7 @@ const MIGRATION_NAMES = [
   '0007_hardening_and_indexes.sql',
   '0008_reconcile_cluster_last_seen.sql',
   '0009_rich_metadata.sql',
+  '0010_campaign_observations.sql',
 ];
 
 function readMigration(name: string): string {
@@ -103,10 +104,10 @@ describe('openDb migrations', () => {
     const sqlite = new Database(':memory:');
     expect(migrate(sqlite, dir)).toEqual(MIGRATION_NAMES);
 
-    copyFileSync(join(MIGRATIONS_DIR, '0001_init.sql'), join(dir, '0010_notes.txt'));
-    writeFileSync(join(dir, '0010_notes.sql'), 'CREATE TABLE notes (id INTEGER PRIMARY KEY);');
-    expect(migrate(sqlite, dir)).toEqual(['0010_notes.sql']);
-    expect(sqlite.query('SELECT count(*) AS n FROM _migrations').get()).toEqual({ n: 10 });
+    copyFileSync(join(MIGRATIONS_DIR, '0001_init.sql'), join(dir, '0011_notes.txt'));
+    writeFileSync(join(dir, '0011_notes.sql'), 'CREATE TABLE notes (id INTEGER PRIMARY KEY);');
+    expect(migrate(sqlite, dir)).toEqual(['0011_notes.sql']);
+    expect(sqlite.query('SELECT count(*) AS n FROM _migrations').get()).toEqual({ n: MIGRATION_NAMES.length+1 });
     expect(migrate(sqlite, dir)).toEqual([]);
     sqlite.close();
     rmSync(dir, { recursive: true, force: true });

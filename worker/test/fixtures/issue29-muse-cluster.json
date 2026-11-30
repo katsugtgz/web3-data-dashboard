@@ -1,0 +1,42 @@
+{
+  "id": "55e1ad03de2fc82a2d6ac8791a28cec1042d0dd2",
+  "project": "Muse",
+  "chains": [],
+  "taskTypes": [
+    "social"
+  ],
+  "summary": "Claim 3B Muse AI Credits via sondevstore by sending your codeClaim 3B Muse AI Credits via KeyCraft by sending your code",
+  "summarySource": "rule",
+  "links": [
+    {
+      "url": "https://chromewebstore.google.com/detail/muse-from-meta/jnakhhjmpmoohbjgfccbccfoifnmbdjd",
+      "known": false
+    },
+    {
+      "url": "https://t.me/KeyCraftShopBot?start=REF-71C2BC50",
+      "known": false
+    }
+  ],
+  "sources": [
+    {
+      "platform": "telegram",
+      "handle": "uangdrop",
+      "postUrl": "https://t.me/uangdrop/46502",
+      "postedAt": 1795792449000
+    },
+    {
+      "platform": "telegram",
+      "handle": "airdropfind",
+      "postUrl": "https://t.me/airdropfind/129916",
+      "postedAt": 1795494111000
+    }
+  ],
+  "sourceCount": 2,
+  "score": 0.2275,
+  "risk": {
+    "level": "ok",
+    "reasons": []
+  },
+  "firstSeen": 1795259582000,
+  "lastSeen": 1795792449000
+}

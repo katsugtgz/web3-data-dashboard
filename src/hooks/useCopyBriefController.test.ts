@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { withOpportunities } from '../../shared/opportunities';
 import type { AgentProfile, Card, FeedItem } from '../../shared/types';
 import { buildBrief } from '../lib/agentBrief';
 import { briefCopiedMessage, buildPageBrief, formatCopyBlockedMessage, getRefBaseUrl, resolveLiveBriefTarget } from './useCopyBriefController';
@@ -154,4 +155,20 @@ describe('getRefBaseUrl', () => {
       scope.window = previous;
     }
   });
+});
+
+test('a stale retained list cannot supply a brief after its issuer cutoff', () => {
+  const cutoff = Date.parse('2026-12-10T12:00:00Z');
+  const normal = makeCard();
+  const feed = withOpportunities({
+    cards: [normal], tge: [], counts: { active: 1, preToken: 1 }, fetchedAt: cutoff - 1_000,
+  }, [{ campaign: 'zest-season-1', postUrl: 'https://t.me/knto_alpha/110', postedAt: cutoff - 2_000 }], cutoff - 1_000);
+  const zest = feed.cards.find(c => c.n === 'Zest Protocol')!;
+  const clock = spyOn(Date, 'now').mockReturnValue(cutoff - 1);
+  try {
+    expect(resolveLiveBriefTarget(zest, [], feed.cards)).toBe(zest);
+    clock.mockReturnValue(cutoff);
+    expect(resolveLiveBriefTarget(zest, [], feed.cards)).toBeNull();
+    expect(resolveLiveBriefTarget(normal, [], feed.cards)).toBe(normal);
+  } finally { clock.mockRestore(); }
 });

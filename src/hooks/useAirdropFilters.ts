@@ -26,7 +26,7 @@ function getCardChains(c: Card): string[] {
 }
 
 function matchesStatus(c: Card, status: StatusFilter, saved: Set<string>): boolean {
-  if (status === 'pre') return !c.b.includes('token');
+  if (status === 'pre') return !c.opportunity && !c.b.includes('token');
   if (status === 'launched') return c.b.includes('token');
   if (status === 'saved') return isCardSaved(saved, c);
   return true;
@@ -139,7 +139,7 @@ export function useAirdropFilters(cards: Card[], saved: Set<string>, typeMap: Re
     let savedMatch = 0;
     for (const c of cards) {
       if (c.b.includes('token')) launched++;
-      else pre++;
+      else if (!c.opportunity) pre++;
       if (c.g === 'S') sTier++;
       if (isCardSaved(saved, c)) savedMatch++;
     }

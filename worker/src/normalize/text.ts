@@ -1,3 +1,4 @@
+import { nonOpportunityReason, DIGEST_RE } from '../../../shared/dropNoise';
 import type { TaskType } from '../../../shared/types';
 import { isGamblingPost } from '../../../shared/gamblingFilter';
 import { getRegistrableDomain, isNewsDomain, isPlatformDomain, isQuestDomain } from './domains';
@@ -443,9 +444,6 @@ const WHALE_TRANSFER_RE =
 const MARKET_PRICE_TICKER_RE =
   /\b(?:Top Price movements|Drops Below \$|experiencing a sudden drop|liquidated over the past|SHARES OPEN AT \$|IPO PRICE OF \$|OPENS AT \$[\d.]+,\s*IPO|close \d{4} under \$|ETFs?\s+lose|outflow streak|adds\s+[A-Z0-9,\s&]+perpetuals?\s+with\s+up\s+to\s+\d+x|short-term holders?\s+(?:are\s+)?(?:capitulating|send)|assets under management|generated more revenue for its holders)\b/i;
 
-const NEWSLETTER_ROLLUP_RE =
-  /\bToday['\u2019]s Newsletter\b|\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?\s+Rollup\b|\bWeekly\s+(?:Recap|Digest|Roundup|Rollup)\b/i;
-
 const PROMO_SPAM_RE =
   /\b\d+%\s*DEPOSIT BONUS\b|\bGet\s+2X\s+your\s+deposit\b|\bBlack Friday is coming\b|\bMin\s+WD\s+\d+\s*Point/i;
 
@@ -545,7 +543,7 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
   if (MARKET_PRICE_TICKER_RE.test(text)) {
     return { isDrop: false, reason: 'price-or-market-news' };
   }
-  if (NEWSLETTER_ROLLUP_RE.test(text)) {
+  if (DIGEST_RE.test(text)) {
     return { isDrop: false, reason: 'newsletter-digest' };
   }
   if (PROMO_SPAM_RE.test(text)) {
@@ -592,6 +590,9 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
   if (urls.length === 0 && !hasProjectDomain && isLinklessStub(text, input.taskTypes)) {
     return { isDrop: false, reason: 'linkless-stub' };
   }
+
+  const excluded = nonOpportunityReason(text,urls);
+  if (excluded) return { isDrop:false, reason:excluded };
 
   // Positive acceptance: requires at least one genuine drop/participation signal.
   if (hasStrongKeyword) {
