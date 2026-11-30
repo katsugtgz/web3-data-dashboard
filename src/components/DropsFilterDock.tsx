@@ -73,13 +73,14 @@ export function DropsFilterDock({ filters, searchRef }: Props) {
         <div className="search-box search-wide">
           <SearchIcon size={15} className="search-icon" />
           <label htmlFor="drops-q" className="sr">
-            Search live drops
+            Search loaded drops
           </label>
           <input
             ref={searchRef}
             id="drops-q"
             type="search"
-            placeholder="Search project, ticker, domain, chain…"
+            placeholder="Search loaded drops…"
+            aria-describedby="drops-search-scope"
             value={filters.query}
             onChange={e => filters.setQuery(e.target.value)}
             onKeyDown={e => {

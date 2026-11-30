@@ -3,7 +3,9 @@ import type { FeedItem, TaskType } from '../../shared/types';
 import { TASK_TYPES } from '../../shared/constants';
 import { isDropsQueryHash, safeReplaceHash } from './useDashboardTabs';
 
-export type DropsSort = 'score' | 'new';
+import type { FeedSort } from '../lib/feedFetch';
+
+export type DropsSort = FeedSort;
 export const DROPS_PAGE_STEP = 24;
 const HASH_SYNC_DEBOUNCE_MS = 250;
 
@@ -101,9 +103,8 @@ export function tryCommitPendingDropsHash(
   return true;
 }
 
-export function useDropsFilters(items: FeedItem[], isActive = true) {
+export function useDropsFilterControls(isActive: boolean) {
   const [filters, setFilters] = useState(readDropsHashParams);
-  const { taskType, chain, hideRisk, minSources, sort, query } = filters;
   const [limit, setLimit] = useState(DROPS_PAGE_STEP);
   const syncPendingRef = useRef(false);
   const filtersRef = useRef(filters);
@@ -187,6 +188,11 @@ export function useDropsFilters(items: FeedItem[], isActive = true) {
   );
   const resetFilters = useCallback(() => updateFilters(() => DEFAULT_FILTERS), [updateFilters]);
 
+  return { ...filters, limit, setLimit, setTaskType, setChain, toggleHideRisk, setMinSources, setSort, setQuery, resetFilters, flushHashSync };
+}
+
+export function useDropsFilters(items: FeedItem[], controls: ReturnType<typeof useDropsFilterControls>) {
+  const { taskType, chain, hideRisk, minSources, sort, query, limit, setLimit } = controls;
   const chainOptions = useMemo(() => buildChainOptions(items, chain), [items, chain]);
   const curatedChains = useMemo(() => new Set(items.flatMap(it => (it.curated ? it.chains : []))), [items]);
 
@@ -218,26 +224,13 @@ export function useDropsFilters(items: FeedItem[], isActive = true) {
     taskType !== 'All' || chain !== 'All' || !hideRisk || minSources > 1 || sort !== 'score' || query.trim() !== '';
 
   return {
-    taskType,
-    chain,
-    hideRisk,
-    minSources,
-    sort,
-    query,
     chainOptions,
     curatedChains,
     visible,
     rendered,
     remaining,
     hasAnyFilter,
-    setTaskType,
-    setChain,
-    toggleHideRisk,
-    setMinSources,
-    setSort,
-    setQuery,
-    resetFilters,
-    flushHashSync,
+    ...controls,
     showMore: () => setLimit(l => l + DROPS_PAGE_STEP),
     showAll: () => setLimit(visible.length),
   };

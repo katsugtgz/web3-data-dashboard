@@ -95,6 +95,11 @@ export const QUEST_AGGREGATOR_DOMAINS = new Set<string>([
   'heymint.xyz',
   'tokenops.xyz',
   'moongate.com',
+  // Whitelist/giveaway forms: filling the form is the claim action
+  // (audited 2026-11-30 — HOKI-style "Submit MEXC UID" posts were rejected).
+  'forms.gle',
+  'typeform.com',
+  'tally.so',
 ]);
 
 /** News outlets, wire services, newsletters, and regulatory portals. */

@@ -1,3 +1,5 @@
+import { withOpportunities, discoverObservations, type Observation } from '../shared/opportunities';
+import { isPublicDropNoise } from '../shared/dropNoise';
 import { filterPublicMarkets, isPublicMarketSectionId } from '../shared/publicMarkets';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import type {
@@ -18,6 +20,7 @@ import {
   filterGamblingFeedItems,
   findGamblingAirdropViolations,
   findGamblingFeedViolations,
+  isGamblingSourceHandle,
 } from '../shared/gamblingFilter';
 import { FETCH_TIMEOUT_MS, USER_AGENT } from '../worker/src/lib/format';
 import {
@@ -138,30 +141,31 @@ export function fixtureFallbackNeeded(
   return channelPosts.size === 0;
 }
 
-/**
- * Selects the feed snapshot to publish: preserves live drops whenever at least
- * one live channel succeeded AND produced items. Falls back to the prior
- * committed feed only when all live channels failed or live drops are empty.
- */
-export function selectFeedOutput(
+function dropNoiseFilter(items: FeedItem[]): FeedItem[] {
+  return items.some(isPublicDropNoise) ? items.filter(i => !isPublicDropNoise(i)) : items;
+}
+
+/** Keep safe live items first. Only read the committed fallback if none survive the public policy. */
+export async function selectFeedOutput(
   liveFeed: FeedResponse,
   liveChannelsSucceeded: number,
-  existingFeed: FeedResponse | null,
-): FeedResponse {
+  readPrior = readExistingFeed,
+): Promise<FeedResponse> {
   if (liveChannelsSucceeded > 0 && Array.isArray(liveFeed.items) && liveFeed.items.length > 0) {
-    const cleanLiveItems = filterGamblingFeedItems(liveFeed.items);
+    const cleanLiveItems = dropNoiseFilter(filterGamblingFeedItems(liveFeed.items));
     if (cleanLiveItems.length > 0) {
       return cleanLiveItems === liveFeed.items ? liveFeed : { ...liveFeed, items: cleanLiveItems };
     }
   }
+  const existingFeed = await readPrior();
   if (existingFeed && Array.isArray(existingFeed.items) && existingFeed.items.length > 0) {
-    const cleanPriorItems = filterGamblingFeedItems(existingFeed.items);
+    const cleanPriorItems = dropNoiseFilter(filterGamblingFeedItems(existingFeed.items));
     if (cleanPriorItems.length > 0) {
       return cleanPriorItems === existingFeed.items ? existingFeed : { ...existingFeed, items: cleanPriorItems };
     }
   }
   throw new Error(
-    'All Telegram fetches failed or yielded zero live items and no committed data/snapshot/feed.json exists — refusing to publish empty/fixture feed',
+    'No public Drops survived live feeds or the committed data/snapshot/feed.json fallback — refusing to publish empty/fixture feed',
   );
 }
 
@@ -232,13 +236,13 @@ export async function collectLiveTelegramPosts(
       const id = `telegram:${src.handle}`;
       try {
         const html = await fetchHtml(src.handle);
-        const posts = await parseTelegramHtml(html, src.handle);
+        const posts = await parseTelegramHtml(html, src.handle, runNowMs);
         if (posts.length === 0) {
           throw new Error(`0 messages parsed for ${src.handle}`);
         }
         channelPosts.set(src.handle, {
           handle: src.handle,
-          posts: posts.map(p => ({
+          posts: posts.filter(p => !p.recap).map(p => ({
             handle: src.handle,
             msgId: p.msgId,
             postUrl: p.postUrl,
@@ -616,6 +620,7 @@ async function buildDropsAndSources(
   markets: MarketsResponse,
   curatedOutcomes: CuratedSourceOutcome[] = [],
   airdropAlertRawPromise?: Promise<unknown>,
+  observations:Observation[] = [],
 ): Promise<{ feed: FeedResponse; sources: SourceHealth[]; liveChannelsSucceeded: number }> {
   if (workerBase) {
     const [fRes, sRes] = await Promise.allSettled([
@@ -762,8 +767,9 @@ async function buildDropsAndSources(
       tags: ['airdrop'],
       enabled: true,
     };
+    if (platform==='telegram') observations.push(...discoverObservations(post));
     const parsed = parseDropPost(post.text, post.urls, {
-      sourceLang: src.lang,
+      postUrl:post.postUrl,sourceLang: src.lang,
       knownDomains: projectDomains,
       surfByDomain: surfIndex.byDomain,
       surfByTicker: surfIndex.byTicker,
@@ -873,7 +879,8 @@ export function validateSnapshotBundle(bundle: SnapshotBundle): SerializedSnapsh
   if (!Array.isArray(bundle.feed?.items) || bundle.feed.items.length === 0) {
     throw new Error('Snapshot validation failed: feed.items is empty');
   }
-  if (!Array.isArray(bundle.sources) || bundle.sources.length === 0) {
+  const sources = Array.isArray(bundle.sources) ? bundle.sources.filter(s => !isGamblingSourceHandle(s.handle)) : [];
+  if (sources.length === 0) {
     throw new Error('Snapshot validation failed: sources is empty');
   }
 
@@ -881,7 +888,7 @@ export function validateSnapshotBundle(bundle: SnapshotBundle): SerializedSnapsh
     airdropsJson: JSON.stringify(bundle.airdrops),
     marketsJson: JSON.stringify(bundle.markets),
     feedJson: JSON.stringify(bundle.feed),
-    sourcesJson: JSON.stringify(bundle.sources),
+    sourcesJson: JSON.stringify(sources),
   };
 
   for (const [name, json] of [
@@ -950,17 +957,31 @@ async function runSnapshot(): Promise<void> {
   if (!markets) {
     throw new Error('All market fetches failed and no committed section could be reused — refusing to overwrite data/snapshot/markets.json');
   }
+  const observations:Observation[]=[];
   const { feed, sources, liveChannelsSucceeded } = await buildDropsAndSources(
     airdrops,
     markets,
     curatedOutcomes,
     sharedAirdropAlertPromise,
+    observations,
   );
-  const existingFeed = liveChannelsSucceeded > 0 && feed.items.length > 0 ? null : await readExistingFeed();
-  const feedOut = selectFeedOutput(feed, liveChannelsSucceeded, existingFeed);
+  if (!workerBase) {
+    const prior = await readPriorAirdrops();
+    for (const card of prior?.cards ?? []) {
+      const postUrl = card.opportunity?.sourcePost;
+      const source = postUrl?.split('/')[3];
+      if (postUrl && card.id?.startsWith('opportunity:') && source &&
+          SEED_SOURCES.some(s=>s.enabled && s.platform==='telegram' && s.handle===source)) {
+        // Old provenance may fill a rotating channel's gap, never replace new evidence.
+        if (!observations.some(o=>o.campaign===card.id!.slice('opportunity:'.length)))
+          observations.push({campaign:card.id.slice('opportunity:'.length), postUrl, postedAt:1});
+      }
+    }
+  }
+  const feedOut = await selectFeedOutput(feed, liveChannelsSucceeded);
 
   const { airdropsJson, marketsJson, feedJson, sourcesJson } = validateSnapshotBundle({
-    airdrops,
+    airdrops:withOpportunities(airdrops,observations,nowMs),
     markets,
     feed: feedOut,
     sources,

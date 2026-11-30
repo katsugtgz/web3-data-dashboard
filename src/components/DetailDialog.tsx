@@ -1,3 +1,6 @@
+import { ParticipationFacts } from './ParticipationFacts';
+import { cardStatusLabel } from '../lib/labels';
+import { OpportunityTerms } from './OpportunityTerms';
 import { useState, type ReactNode } from 'react';
 import type { AgentProfile, Card, CardTask, FitKey } from '../../shared/types';
 import { orderDetailTasks, type OrderedDetailTask } from '../lib/detailTasks';
@@ -83,6 +86,8 @@ function buildDetailRows(
 
   const tickerValue: ReactNode = resolvedTicker ? (
     <CryptoTickerPill ticker={resolvedTicker} size={13} />
+  ) : card.opportunity ? (
+    'Not applicable to this listing'
   ) : card.b.includes('token') ? (
     'Token live'
   ) : (
@@ -209,7 +214,7 @@ interface TaskRowProps {
 }
 
 function formatTaskCost(cost: number): string {
-  if (!Number.isFinite(cost) || cost < 0) return '—';
+  if (!Number.isFinite(cost) || cost < 0) return 'Tidak diketahui';
   return cost > 0 ? `$${cost}` : 'Free';
 }
 
@@ -453,7 +458,7 @@ function DetailDialogBody({
                   <CryptoTickerPill ticker={resolvedTicker} size={13} />
                 ) : (
                   <span className="dlg-token-status mono">
-                    {card.b.includes('token') ? 'Token live' : 'Pre-token'}
+                    {cardStatusLabel(card)}
                   </span>
                 )}
                 <span className="dlg-meta-sep" aria-hidden="true">
@@ -497,6 +502,7 @@ function DetailDialogBody({
       <div className="dlg-scroll-body">
         <CopyStatusBanner status={copyStatus} />
 
+        <ParticipationFacts card={card} />
         <BriefActions<Card>
           target={card}
           profile={profile}
@@ -511,7 +517,7 @@ function DetailDialogBody({
 
         <DetailIntro card={card} description={cleanMetaText(card.description, 280)} />
 
-        <DetailScores card={card} />
+        {card.opportunity ? <OpportunityTerms value={card.opportunity} /> : <DetailScores card={card} />}
 
         <DetailTaskSection
           taskList={taskList}

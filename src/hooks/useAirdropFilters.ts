@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import { isCardSaved } from './useWatchlist';
 import type { Card, FitKey, Grade } from '../../shared/types';
-import { parseCost, parseFunding, parseUpdatedDays } from '../lib/format';
+import { feeSortValue, isZeroEntry } from '../../shared/participation';
+import { parseFunding, parseUpdatedDays } from '../lib/format';
 
 export type StatusFilter = 'all' | 'pre' | 'launched' | 'saved';
 export type SortKey = 'rank' | 'funding' | 'heat' | 'updated' | 'cost';
@@ -26,7 +27,7 @@ function getCardChains(c: Card): string[] {
 }
 
 function matchesStatus(c: Card, status: StatusFilter, saved: Set<string>): boolean {
-  if (status === 'pre') return !c.b.includes('token');
+  if (status === 'pre') return !c.opportunity && !c.b.includes('token');
   if (status === 'launched') return c.b.includes('token');
   if (status === 'saved') return isCardSaved(saved, c);
   return true;
@@ -57,7 +58,7 @@ function matchesCardFilter(c: Card, f: FilterCriteria): boolean {
   if (f.activeChain !== 'All' && !getCardChains(c).includes(f.activeChain)) return false;
   if (f.grade !== 'All' && c.g !== f.grade) return false;
   if (f.fitFilter !== 'All' && !c.fit.includes(f.fitFilter)) return false;
-  if (f.freeOnly && parseCost(c.best.c, c.costNum) > 0 && !c.b.includes('zero')) return false;
+  if (f.freeOnly && !isZeroEntry(c)) return false;
   return matchesQuery(c, f.query);
 }
 
@@ -65,7 +66,7 @@ function compareCards(a: Card, b: Card, sortBy: SortKey): number {
   if (sortBy === 'funding') return parseFunding(b.f, b.raiseNum) - parseFunding(a.f, a.raiseNum) || a.r - b.r;
   if (sortBy === 'heat') return b.h - a.h || a.r - b.r;
   if (sortBy === 'updated') return parseUpdatedDays(a.u, a.updatedTs) - parseUpdatedDays(b.u, b.updatedTs) || a.r - b.r;
-  if (sortBy === 'cost') return parseCost(a.best.c, a.costNum) - parseCost(b.best.c, b.costNum) || a.r - b.r;
+  if (sortBy === 'cost') return feeSortValue(a) - feeSortValue(b) || a.r - b.r;
   return a.r - b.r;
 }
 
@@ -139,7 +140,7 @@ export function useAirdropFilters(cards: Card[], saved: Set<string>, typeMap: Re
     let savedMatch = 0;
     for (const c of cards) {
       if (c.b.includes('token')) launched++;
-      else pre++;
+      else if (!c.opportunity) pre++;
       if (c.g === 'S') sTier++;
       if (isCardSaved(saved, c)) savedMatch++;
     }

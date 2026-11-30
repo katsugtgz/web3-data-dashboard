@@ -5,6 +5,7 @@ import {
   getChainVisual,
   getCryptoVisual,
   getSourceVisual,
+  isHostIconPlaceholder,
   resolveEntityVisual,
   sanitizeImageUrl,
   type BrandPalette,
@@ -441,7 +442,8 @@ export function EntityAvatar({
   };
 
   const handleImageLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
-    if (event.currentTarget.naturalWidth === 0) {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    if (naturalWidth === 0 || isHostIconPlaceholder(activeUrl, naturalWidth, naturalHeight)) {
       handleImageError();
       return;
     }

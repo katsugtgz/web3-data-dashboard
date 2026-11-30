@@ -1,3 +1,4 @@
+import { affirmativeAssetText, sheetParticipation } from '../../../shared/participation';
 import type { AirdropFeed, Badge, Card, CardTask, FitKey, Grade, Tge } from '../../../shared/types';
 import { filterGamblingAirdropFeed } from '../../../shared/gamblingFilter';
 import { FETCH_TIMEOUT_MS, USER_AGENT, fmtUsd } from '../lib/format';
@@ -704,7 +705,7 @@ export function parseAsso7878Sheet(csv: string, nowMs = Date.now()): AirdropFeed
           title: stepTitle,
           type: inferArndxtTaskType(stepTitle),
           status: status.label || 'Ongoing',
-          cost: cost.costNum,
+          cost: cost.isZero ? 0 : -1,
           timeMinutes: null,
           url,
         });
@@ -720,7 +721,7 @@ export function parseAsso7878Sheet(csv: string, nowMs = Date.now()): AirdropFeed
         title: investors ? `${summaryTitle} (${investors})` : summaryTitle,
         type: catInfo?.layout === 'waitlist' ? 'form' : interaction.cardType,
         status: status.label || 'Ongoing',
-        cost: cost.costNum,
+        cost: cost.isZero ? 0 : -1,
         timeMinutes: null,
         url,
       });
@@ -769,7 +770,12 @@ export function parseAsso7878Sheet(csv: string, nowMs = Date.now()): AirdropFeed
         c: cost.isZero ? 'Free' : cost.label,
         m: '—',
       },
-      costNum: cost.costNum,
+      participation: {
+        fee: cost.isZero ? {kind:'reported',usd:0} : {kind:'unknown'},
+        ...(cost.label === 'Gas only' && {gas:true}),
+        ...(cost.label === 'Deposit required' && {asset:true}),
+      },
+      costNum: cost.isZero ? 0 : undefined,
       taskTypes,
       tasks,
       riskLabel: hasRiskBadge ? (interaction.isRisk ? 'Sybil / negative EV' : 'Status risk') : undefined,
@@ -801,7 +807,7 @@ const ARNDXT_DEPIN_RE = /\b(?:depin|node|validator|extension|idle)\b/i;
 const ARNDXT_MINT_RE = /\b(?:mint|nft|badge|sbt)\b/i;
 const ARNDXT_SOCIAL_RE = /\b(?:social|discord|twitter|follow|yap|post)\b/i;
 const ARNDXT_BOUNTY_RE = /\b(?:quest|galxe|zealy|layer3|campaign)\b/i;
-const ARNDXT_ZERO_RE = /\b(?:free|testnet|faucet|waitlist|zero[\s-]?cost|no[\s-]?cost)\b/i;
+const ARNDXT_ZERO_RE = /^(?:free|free to (?:join|enter|participate))$|\b(?:free (?:testnet|entry|participation)|(?:zero|no)[\s-]?cost)\b/i;
 const ARNDXT_ZERO_NEGATED_RE =
   /\b(?:not|no|isn['\u2019]?t|aren['\u2019]?t|non|never)(?:[\s-]+(?:a|really|truly|actually|completely|entirely))?[\s-]+(?:free|zero[\s-]?cost|no[\s-]?cost)\b/i;
 const ARNDXT_PAID_ACTION_RE =
@@ -811,13 +817,13 @@ export function inferArndxtZeroCost(tasksRaw: string, reasoningRaw: string): boo
   if (ARNDXT_ZERO_NEGATED_RE.test(tasksRaw) || ARNDXT_ZERO_NEGATED_RE.test(reasoningRaw)) {
     return false;
   }
-  if (ARNDXT_ZERO_RE.test(tasksRaw)) {
-    return true;
-  }
-  if (ARNDXT_PAID_ACTION_RE.test(tasksRaw)) {
+  const requirements = affirmativeAssetText(tasksRaw);
+  // Only a test-asset faucet, not a bare waitlist, a free reward, or a paid action.
+  if (/\btestnet\b/i.test(tasksRaw) && /\bfaucet\b/i.test(tasksRaw) && !/\b(?:buy|pay|deposit|mainnet|paid)\b/i.test(requirements)) return true;
+  if (ARNDXT_PAID_ACTION_RE.test(requirements)) {
     return false;
   }
-  return ARNDXT_ZERO_RE.test(reasoningRaw);
+  return ARNDXT_ZERO_RE.test(tasksRaw) || ARNDXT_ZERO_RE.test(reasoningRaw);
 }
 
 const ARNDXT_PAST_TGE_EXACT_RE = /^(?:launched|live|tge\s*live|done|completed)$/i;
@@ -972,7 +978,9 @@ export function parseArndxtSheet(csv: string, nowMs = Date.now()): AirdropFeed {
 
     const combinedText = `${tasksRaw} ${reasoningRaw}`;
     const cardType = inferArndxtTaskType(combinedText);
-    const isZeroCost = inferArndxtZeroCost(tasksRaw, reasoningRaw);
+    const participation = sheetParticipation(tasksRaw, inferArndxtZeroCost(tasksRaw, reasoningRaw));
+    const costNum = participation.fee.kind === 'reported' ? participation.fee.usd : undefined;
+    const isZeroCost = costNum === 0 && !participation.gas && !participation.asset && !participation.device;
 
     // Note: arndxt's "Farming risk" column rates competition/dilution, NOT scam
     // or drainer risk, so it must NOT emit the 'risk' badge (which disables Agent Brief).
@@ -982,12 +990,11 @@ export function parseArndxtSheet(csv: string, nowMs = Date.now()): AirdropFeed {
 
     const fit: FitKey[] = [];
     if (isZeroCost) fit.push('zero');
-    else fit.push('small');
+    else if (costNum !== undefined && costNum > 0 && costNum <= 10) fit.push('small');
     if (cardType === 'testnet' || cardType === 'depin') fit.push('technical');
     if (cardType === 'trading' || cardType === 'staking') fit.push('climber');
 
     const taskTitle = (tasksRaw || reasoningRaw || 'Complete protocol tasks').slice(0, 140);
-    const costNum = isZeroCost ? 0 : cardType === 'staking' ? 100 : 10;
     const inferredChain = inferChainFromLabel(`${name} ${combinedText}`);
 
     cards.push({
@@ -1010,9 +1017,10 @@ export function parseArndxtSheet(csv: string, nowMs = Date.now()): AirdropFeed {
       best: {
         n: taskTitle,
         ty: cardType,
-        c: isZeroCost ? 'Free' : `$${costNum}`,
+        c: costNum === undefined ? 'Unknown' : costNum === 0 ? 'Free' : `$${costNum}`,
         m: '—',
       },
+      participation,
       costNum,
       taskTypes: [cardType],
       tasks: [
@@ -1020,7 +1028,7 @@ export function parseArndxtSheet(csv: string, nowMs = Date.now()): AirdropFeed {
           title: taskTitle,
           type: cardType,
           status: 'OPEN',
-          cost: costNum,
+          cost: costNum ?? -1,
           timeMinutes: null,
           url,
         },

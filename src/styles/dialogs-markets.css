@@ -1777,3 +1777,29 @@ dialog#contribution-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
 }
+
+/* Keep decision facts with the action rather than hiding conditions behind Details. */
+.participation-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem .65rem;
+  min-width: 0;
+  color: var(--color-text-supporting);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.participation-facts b { color: var(--color-text-primary); }
+.compact-projects .participation-facts { min-width: 10rem; max-width: 15rem; margin-bottom: .3rem; }
+.dlg-scroll-body > .participation-facts { margin-bottom: .6rem; }
+@media (max-width: 640px) {
+  /* A dense table is useful on desktop; on a phone keep the project and actions in view. */
+  table.compact-projects { width: 100%; min-width: 0; table-layout: fixed; }
+  .compact-projects th, .compact-projects td { white-space: normal; overflow-wrap: anywhere; }
+  .compact-projects tr > :not(:first-child):not(:last-child) { display: none; }
+  .compact-projects th:first-child { width: 43%; }
+  .compact-projects .participation-facts { min-width: 0; }
+  .compact-projects .compact-entity { align-items: start; flex-wrap: wrap; }
+}

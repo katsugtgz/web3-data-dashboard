@@ -1,5 +1,7 @@
+import { DIGEST_RE } from '../../../shared/dropNoise';
+import { observedCampaigns } from '../../../shared/opportunities';
 import type { TaskType } from '../../../shared/types';
-import { isGamblingPost } from '../../../shared/gamblingFilter';
+import { isGamblingPostDigestAware } from '../../../shared/gamblingFilter';
 import { DOUBLING_SCAM_RE, DRAINER_RE } from '../safety';
 import { URL_SHORTENERS } from '../safety/shorteners';
 import {
@@ -12,6 +14,7 @@ import {
   PLATFORM_DOMAINS,
 } from './domains';
 import { FORBIDDEN_CJK_RE, HAN_RE, stripOrTranslateCjk } from './i18n';
+import { reviewedLaunchpool } from './reviewedLaunchpools';
 import {
   classifyDropRelevance,
   cleanSummaryText,
@@ -77,7 +80,10 @@ const TASK_PATTERNS: [TaskType, RegExp][] = [
     'waitlist',
     /\b(?:waitlist|whitelist|allowlist|early\s*access|invite\s*code|beta\s*access|wl\b|fill\s+(?:out\s+)?(?:the\s+)?form|google\s+form|waitlist\s+form|application\s+form|submit\s+(?:the\s+)?form)\b|forms\.gle|typeform\.com|tally\.so/i,
   ],
-  ['bridge', /\bbridge\b|\bcross-?chain\b/i],
+  [
+    'bridge',
+    /\bbridge\s+(?:to|on|between|is|live|now|from|testnet)\b|\bcross-?chain\b|\btestnet\s+bridge\b|\bbridges?\s+(?:eth|btc|sol|usdc|usdt|tokens?)\b/i,
+  ],
   [
     'stake',
     /\b(?:stak(?:e|ing)|restak(?:e|ing)|delegate|liquidity|lp\s+(?:pool|farm|reward)|deposit\s+(?:eth|sol|usdc|usdt|weth|tokens?|into\s+vault|to\s+earn))\b/i,
@@ -139,6 +145,7 @@ export interface SurfMatch {
 }
 
 export interface ParseContext {
+  postUrl?: string;
   knownDomains?: Map<string, string>;
   surfByDomain?: Map<string, SurfMatch>;
   surfByTicker?: Map<string, SurfMatch>;
@@ -365,6 +372,8 @@ function extractStructuredProjectName(text: string): string | undefined {
     .join(' ');
 
   const patterns: RegExp[] = [
+    // Localized Telegram posts often put the ASCII issuer inside full-width brackets.
+    /^[^A-Za-z0-9]{0,12}\u3010([A-Za-z0-9][A-Za-z0-9 ._-]{0,30})\u3011/u,
     // "New Waitlist: ZUNKI", "New Airdrops: TopNod Spin & Win", "New Whitelist : De1 Platform"
     /\b(?:New\s+)?(?:Airdrops?|Waitlist|Whitelist|Testnet|Quest|Campaign|Mint|Checker)\s*(?:NFT\s*)?[:|]\s*([A-Z0-9][A-Za-z0-9._-]*(?:\s+[A-Z0-9][A-Za-z0-9._-]*)?)/,
     // "Update Voice New Polls", "Update Psy Tesnet", "Update DAC New Badge"
@@ -424,14 +433,18 @@ export function buildRuleSummary(
 }
 
 export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseContext = {}): ParsedDrop {
-  const urls = extractUrls(text, htmlUrls);
+  const rawUrls = extractUrls(text, htmlUrls);
+  const reviewed = observedCampaigns({text,urls:htmlUrls,postUrl:ctx.postUrl});
+  const campaign = reviewed.length===1 && !DIGEST_RE.test(text) ? reviewed[0] : undefined;
+  const launchpool = reviewedLaunchpool(ctx.postUrl, text);
+  const urls = campaign ? [campaign.terms.officialUrl] : launchpool ? [launchpool.url] : rawUrls;
   const rawIpUrls = extractSuspiciousRawIpUrls(text, htmlUrls);
-  let projectDomain: string | undefined;
+  let projectDomain = launchpool?.projectDomain;
   let wrapperHint: string | undefined;
 
-  for (const u of urls) {
+  for (const u of launchpool ? [] : urls) {
     const dom = getRegistrableDomain(u);
-    if (!dom || URL_SHORTENERS[dom]) continue;
+    if (!dom || dom === 'knto.cc' || URL_SHORTENERS[dom]) continue;
     if (!wrapperHint) {
       wrapperHint = extractWrapperSubdomainHint(u);
     }
@@ -440,9 +453,10 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     break;
   }
 
-  const ticker = extractTicker(text);
-  const chains = extractChainsFromText(text);
-  const taskTypes = extractTaskTypes(text, urls);
+  const ticker = launchpool?.ticker ?? extractTicker(text);
+  // This reviewed custodial Launchpool has no on-chain task. Do not borrow chains from source boilerplate.
+  const chains = launchpool ? [] : extractChainsFromText(text);
+  const taskTypes: TaskType[] = launchpool ? ['stake'] : extractTaskTypes(text, urls);
 
   // A domain-identified post keeps its identity: a $TICKER pointing at a
   // different surf card must not rename it.
@@ -456,6 +470,8 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
   const structuredName = !projectDomain ? extractStructuredProjectName(text) : undefined;
 
   const rawProject =
+    campaign?.title ||
+    launchpool?.project ||
     surfMatch?.name ||
     (projectDomain && ctx.knownDomains?.get(projectDomain)) ||
     domainTextMatch ||
@@ -468,18 +484,37 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
 
   const project = stripOrTranslateCjk(rawProject) || 'Web3 Project';
 
-  const { summary, isNonLatin } = buildRuleSummary(text, project, taskTypes, chains, ctx.sourceLang);
+  const { summary, isNonLatin } = launchpool
+    ? { summary: launchpool.summary, isNonLatin: false }
+    : buildRuleSummary(text, project, taskTypes, chains, ctx.sourceLang);
 
-  const isGambling = isGamblingPost({ project, domain: projectDomain, text, urls });
+  // Digest-aware whole-post verdict: a long roundup only counts as gambling
+  // via its own identity or 2+ gambling lines (see isGamblingPostDigestAware).
+  const isGambling = isGamblingPostDigestAware({ project, domain: projectDomain, text, urls: rawUrls });
+  // Label-only fallback cards ("X: other") with no link and no domain carry
+  // nothing actionable — reject them instead of shipping a stub card.
+  const fallbackLabelOnly =
+    !projectDomain &&
+    rawUrls.length === 0 &&
+    /^(?:[^:\n]{1,40}):\s*other(?:\s+on\s+[A-Za-z ,.-]+)?$/i.test(summary);
   const relevance = isGambling
     ? { isDrop: false, reason: 'gambling-or-betting' }
-    : classifyDropRelevance({
-        text,
-        urls,
-        projectDomain,
-        taskTypes,
-        hasSurfMatch: Boolean(surfMatch),
-      });
+    : campaign ? {isDrop:true, reason:'reviewed-opportunity'} : (() => {
+        const classified = classifyDropRelevance({
+          text,
+          urls,
+          projectDomain,
+          taskTypes,
+          hasSurfMatch: Boolean(surfMatch),
+        });
+        // Label-only fallback cards ("X: other") with no link and no domain
+        // carry nothing actionable. Only rejected when the classifier itself
+        // found no real signal, so STRONG drop chatter still ships.
+        if (!classified.isDrop && fallbackLabelOnly) {
+          return { isDrop: false, reason: 'label-only-stub' } as const;
+        }
+        return classified;
+      })();
 
   return {
     urls,
@@ -493,7 +528,11 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     isNonLatinSource: isNonLatin,
     isRelevantDrop: relevance.isDrop,
     // Only relevant drops carry structured metadata; noise is never persisted.
-    ...(relevance.isDrop ? extractRichMetadata(text) : {}),
+    ...(relevance.isDrop
+      ? launchpool
+        ? { cost: launchpool.cost, deadline: launchpool.deadline, rewardPool: launchpool.rewardPool }
+        : extractRichMetadata(text)
+      : {}),
   };
 }
 

@@ -97,6 +97,12 @@ function normalizeTaskType(raw?: string): string {
   return TASK_TYPE[cleaned] ?? (cleaned || 'other');
 }
 
+function readTaskCost(value: unknown): number {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value.trim()))) return -1;
+  const n=Number(value);
+  return Number.isFinite(n) && n>=0 ? n : -1;
+}
+
 function safeNum(v: unknown, fallback = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
@@ -155,7 +161,7 @@ function mapTasks(tasks?: UpstreamTask[]): CardTask[] | undefined {
     const title = stripOrTranslateCjk(t.title || 'Task') || 'Task';
     const type = normalizeTaskType(t.type);
     const status = stripOrTranslateCjk(t.status || 'OPEN') || 'OPEN';
-    const cost = safeNum(t.cost, 0);
+    const cost = readTaskCost(t.cost);
     const timeMinutes = typeof t.time_minutes === 'number' && t.time_minutes > 0 ? t.time_minutes : null;
     const url = normalizeExternalUrl(t.external_link);
     const isExclusive = Boolean(t.is_exclusive);
@@ -191,7 +197,7 @@ function mapProject(p: UpstreamProject, rank: number, nowMs: number): Card {
   if (p.is_launched && !seenBadges.has('token')) badges.push('token');
 
   const raise = safeNum(p.total_raise, 0);
-  const costNum = safeNum(bt.cost, 0);
+  const costNum = readTaskCost(bt.cost);
   const updatedTs = safeNum(p.last_status_update, 0);
   const bestType = normalizeTaskType(bt.type);
   const allTypes = new Set<string>();
@@ -234,10 +240,11 @@ function mapProject(p: UpstreamProject, rank: number, nowMs: number): Card {
     best: {
       n: bestTitle,
       ty: bestType,
-      c: costNum > 0 ? `$${costNum}` : 'Free',
+      c: costNum < 0 ? 'Unknown' : costNum === 0 ? 'Free' : `$${costNum}`,
       m: typeof bt.time_minutes === 'number' && bt.time_minutes > 0 ? `${bt.time_minutes} min` : '—',
     },
-    costNum,
+    participation: { fee: costNum < 0 ? {kind:'unknown'} : {kind:'reported',usd:costNum} },
+    costNum: costNum < 0 ? undefined : costNum,
     taskTypes: allTypes.size > 0 ? [...allTypes] : undefined,
     tasks: mapTasks(p.tasks),
     isStockToken: Boolean(p.is_us_stock_token),

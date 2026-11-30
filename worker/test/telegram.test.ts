@@ -171,11 +171,15 @@ describe('Telegram HTMLRewriter parser across >=15 real channel fixtures', () =>
     expect(maxInFlight).toBeLessThanOrEqual(6);
     expect(surfLoads).toBe(0);
 
-    // ch8 failed once -> next_poll_at = now + 4m; polling at now + 1m skips ch8.
+    // ch8 failed once -> next_poll_at = now + 4m +/- 20% jitter; polling at
+    // now + 1m skips ch8 either way.
     const ch8Row = await db
       .prepare(`SELECT fail_count, next_poll_at FROM sources WHERE id = 'telegram:ch8'`)
       .first<{ fail_count: number; next_poll_at: number | null }>();
-    expect(ch8Row).toEqual({ fail_count: 1, next_poll_at: now + 4 * 60_000 });
+    expect(ch8Row).not.toBeNull();
+    expect(ch8Row!.fail_count).toBe(1);
+    expect(ch8Row!.next_poll_at!).toBeGreaterThanOrEqual(now + Math.round(4 * 60_000 * 0.8));
+    expect(ch8Row!.next_poll_at!).toBeLessThanOrEqual(now + Math.round(4 * 60_000 * 1.2));
 
     const skippedHandles: string[] = [];
     await pollTelegramBatch(db, 8, now + 60_000, null, async handle => {
@@ -189,7 +193,8 @@ describe('Telegram HTMLRewriter parser across >=15 real channel fixtures', () =>
     const rec = await pollTelegramBatch(
       db,
       8,
-      now + 4 * 60_000,
+      // 5m clears the jittered 4m (+/-20%) backoff window deterministically.
+      now + 5 * 60_000,
       async () => {
         surfLoads++;
         return null;
@@ -242,12 +247,15 @@ describe('Telegram HTMLRewriter parser across >=15 real channel fixtures', () =>
         { id: 13, iso: '2026-11-24T11:58:00Z', text: 'SecondProto faucet live https://secondproto.xyz' },
       ]),
     );
-    expect(partial.errors).toBe(1);
-    expect(partial.insertedPosts).toBe(1);
+    // Poison isolation: post 13's write fails but no longer stalls the page.
+    // Posts 12 and 14 ingest, the watermark commits through 14, and the failed
+    // post is logged (and dropped) instead of blocking the channel.
+    expect(partial.errors).toBe(0);
+    expect(partial.insertedPosts).toBe(2);
     const ch1AfterPartial = await db
       .prepare(`SELECT last_seen_id, fail_count FROM sources WHERE id = 'telegram:ch1'`)
       .first<{ last_seen_id: string; fail_count: number }>();
-    expect(ch1AfterPartial).toEqual({ last_seen_id: '12', fail_count: 1 });
+    expect(ch1AfterPartial).toEqual({ last_seen_id: '14', fail_count: 0 });
   });
 
   test('pruneOldPosts deletes orphaned fallback_windows rows alongside orphaned clusters', async () => {

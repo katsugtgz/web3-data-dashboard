@@ -5,6 +5,7 @@ import {
   getChainVisual,
   getCryptoVisual,
   getSourceVisual,
+  isHostIconPlaceholder,
   resolveEntityVisual,
   resolveOgPreview,
   sanitizeImageUrl,
@@ -362,6 +363,62 @@ describe('buildProjectLogoIndex & resolveEntityVisual', () => {
       logoIndex: index,
     });
     expect(yieldResolved.imageUrls[0]).toBe('https://icons.example.com/aave.png');
+  });
+
+  test('adds a cached project-site favicon only when no upstream, index, or CDN image exists', () => {
+    expect(resolveEntityVisual({ name: 'Tempo', url: 'https://tempo.xyz/airdrop' }).imageUrls).toEqual([
+      'https://www.google.com/s2/favicons?domain=tempo.xyz&sz=64',
+    ]);
+    expect(
+      resolveEntityVisual({ name: 'Tempo', url: 'https://www.tempo.xyz/airdrop', domain: 'tempo.xyz' }).imageUrls,
+    ).toEqual(['https://www.google.com/s2/favicons?domain=tempo.xyz&sz=64']);
+    expect(
+      resolveEntityVisual({ name: 'Tempo', img: 'https://cdn.tempo.xyz/logo.png', url: 'https://tempo.xyz/airdrop' })
+        .imageUrls,
+    ).toEqual(['https://cdn.tempo.xyz/logo.png']);
+  });
+
+  test('never derives a project icon from a platform, shortener, exchange, form, or shared-hosting host', () => {
+    for (const url of [
+      'https://x.com/tempo',
+      'https://t.me/tempo',
+      'https://app.galxe.com/quest/x',
+      'https://t.co/abc',
+      'https://tinyurl.com/abc',
+      'https://kraken.com/en-us/prices/x',
+      'https://play.google.com/store/apps?id=x',
+      'https://donut.typeform.com/x',
+      'https://tempo.vercel.app/',
+      'https://tempo.github.io/',
+      // Live drops-feed leaks (airdrops.io, opensea.io) and probed hosts whose icon passes the size gate.
+      'https://airdrops.io/buzzchain',
+      'https://opensea.io/collection/x',
+      'https://coinmarketcap.com/currencies/x',
+      'https://etherscan.io/token/x',
+      'https://pump.fun/x',
+      'https://app.arkada.gg/quest-campaign/x',
+      'https://absinthe.network/join/x',
+      'https://foo.eth.limo/',
+      'https://ipfs.io/ipfs/x',
+    ]) {
+      expect(resolveEntityVisual({ name: 'Tempo', url }).imageUrls, url).toEqual([]);
+    }
+    expect(resolveEntityVisual({ name: 'Tempo' }).imageUrls).toEqual([]);
+    expect(resolveEntityVisual({ name: 'Tempo', url: '' }).imageUrls).toEqual([]);
+  });
+
+  test('keeps Gensyn fallback-only ahead of the favicon candidate', () => {
+    expect(resolveEntityVisual({ name: 'Gensyn', url: 'https://www.gensyn.ai/community' }).imageUrls).toEqual([]);
+  });
+
+  test('isHostIconPlaceholder rejects only undersized icons from the favicon cache', () => {
+    const cached = 'https://www.google.com/s2/favicons?domain=sixpence.xyz&sz=64';
+    expect(isHostIconPlaceholder(cached, 16, 16)).toBe(true);
+    expect(isHostIconPlaceholder(cached, 20, 32)).toBe(true);
+    expect(isHostIconPlaceholder(cached, 32, 32)).toBe(false);
+    expect(isHostIconPlaceholder(cached, 64, 64)).toBe(false);
+    expect(isHostIconPlaceholder('https://images.asksurf.ai/x.png', 16, 16)).toBe(false);
+    expect(isHostIconPlaceholder(null, 16, 16)).toBe(false);
   });
 });
 

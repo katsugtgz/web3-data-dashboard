@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://katsugtgz.github.io/web3-data-dashboard/sitemap.xml

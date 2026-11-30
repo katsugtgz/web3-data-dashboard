@@ -1,7 +1,8 @@
+import { nonOpportunityReason, DIGEST_RE } from '../../../shared/dropNoise';
 import type { TaskType } from '../../../shared/types';
-import { isGamblingPost } from '../../../shared/gamblingFilter';
+import { isGamblingPostDigestAware } from '../../../shared/gamblingFilter';
 import { getRegistrableDomain, isNewsDomain, isPlatformDomain, isQuestDomain } from './domains';
-import { hasCjkDropSignal } from './i18n';
+import { hasCjkDropSignal, CJK_DROP_CORE_RE } from './i18n';
 
 /**
  * Words that must never become a fallback project name or `proj:` cluster key.
@@ -443,11 +444,16 @@ const WHALE_TRANSFER_RE =
 const MARKET_PRICE_TICKER_RE =
   /\b(?:Top Price movements|Drops Below \$|experiencing a sudden drop|liquidated over the past|SHARES OPEN AT \$|IPO PRICE OF \$|OPENS AT \$[\d.]+,\s*IPO|close \d{4} under \$|ETFs?\s+lose|outflow streak|adds\s+[A-Z0-9,\s&]+perpetuals?\s+with\s+up\s+to\s+\d+x|short-term holders?\s+(?:are\s+)?(?:capitulating|send)|assets under management|generated more revenue for its holders)\b/i;
 
-const NEWSLETTER_ROLLUP_RE =
-  /\bToday['\u2019]s Newsletter\b|\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?\s+Rollup\b|\bWeekly\s+(?:Recap|Digest|Roundup|Rollup)\b/i;
-
 const PROMO_SPAM_RE =
-  /\b\d+%\s*DEPOSIT BONUS\b|\bGet\s+2X\s+your\s+deposit\b|\bBlack Friday is coming\b|\bMin\s+WD\s+\d+\s*Point/i;
+  /\b\d+%\s*DEPOSIT BONUS\b|\bGet\s+2X\s+your\s+deposit\b|\bBlack Friday is coming\b|\bMin\s+WD\s+\d+\s*Point\b|\bmerch\s*(?:&|and)\s*(?:trading\s+)?vouchers?\b|\bwin(?:ning)?\s+(?:free\s+)?merch\b|\b\d+\s+random\s+winners?\b|\bminigame\b/i;
+
+// Winner/results announcements: a prize already drawn is not an actionable
+// drop. Requires the announcement word AND a claim-through-contact hint so
+// "claim portal is live for winners" still passes.
+const WINNER_ANNOUNCE_RE =
+  /\b(?:pemenang|winners?|winnerlist|winner\s+list)\b/i;
+const WINNER_CONTACT_RE =
+  /\b(?:menghubungi|hubungi|contact|dm\s*@|private\s+message|klaim\s+(?:reward|hadiah)|claim\s+reward\s+(?:bisa|by|via))\b/i;
 
 const HACK_NEWS_RE =
   /\b(?:hack(?:er|ers|ed)?|vault\s+hack|crypto\s+hack|exploit|stolen\s+funds|malware|cyberattack|third-party\s+vendors|freeze\s+risk)\b/i;
@@ -456,7 +462,15 @@ const STRONG_DROP_SIGNAL_RE =
   /(?<![A-Za-z0-9])\$[A-Z0-9]{2,10}\s+claim\b|\b(?:airdrop|airdrops|retrodrop|testnet|tesnet|devnet|faucet|waitlist|whitelist|allowlist|wl|free\s*mint|mint\s*(?:live|now|date|price|starts|open|free)|sbt|soulbound|checker|checkers|eligibility|eligible|claim\s+(?:goes\s+live|is\s+live|live|open|opens|starts|available|now|here|your|portal|airdrop|reward|rewards|role|badge|sbt|username|free|sol|soulbound|tokens?)|tokenomics|genesis\s+(?:supply|airdrop|allocation|drop|event)|check\s+(?:your\s+)?(?:allocation|eligibility|if\s+you\s+qualify)|token\s+distribution|retroactive\s+rewards?|leaderboard\s+rewards?|(?:earn|farm|check|plume)\s+miles|(?:(?:new|easy|simple|quick|daily|social)\s+)*tasks?(?!\s+force)|garapan|klaim(?:\s*(?:poin|airdrop|reward|token|nft|badge|role))?|tugas|daftar\s*waitlist|cek\s+(?:elig\w*|alokasi|jp)|galxe|zealy|layer3|intract|questn|taskon|soquest|guild\.xyz|quests?|points?\s*(?:program|campaign|farm|farming|season|update|system)|earn\s*(?:points?|xp)|farm(?:ing)?\s*(?:points?|airdrop)|season\s*\d+(?:\s+\S+){0,3}\s+(?:drop|drops|points?|rewards?|airdrop|airdrops|farm(?:ing)?|claim|campaign|quests?|xp|badges?)|(?:drop|drops|points?|rewards?|airdrop|airdrops|farm(?:ing)?|claim|campaign|quests?|xp|badges?)\s+season\s*\d+|epoch\s*\d+|early\s*access|beta\s*access|invite\s*code|coding\s+bount(?:y|ies)|bount(?:y|ies)\s+for|creator\s+campaign|incentivized|run\s+(?:a\s+)?validator|validator\s+(?:testnet|node|rewards?|incentiv\w*)|run\s*a\s*node|depin\s+(?:airdrop|testnet|nodes?|farm(?:ing)?|points?|rewards?|earn|mining|campaign)|tge\s+(?:live|soon|claim|airdrop|checker|date|confirmed|announced|rewards?|is\s+live|this\s+week|this\s+month)|(?:pre[-\s]|before\s+|ahead\s+of\s+|until\s+)tge|snapshot(?:\s+\S+){0,3}\s+(?:drop|airdrop|eligib\w*|claim|rewards?|taken|date|live|coming|soon|completed|announced|confirmed)|(?:drop|airdrop|eligib\w*|claim|rewards?|pre-?)\s*snapshot|check-?ins?|daily\s*(?:spin|quest|check-?in|task|crate)|complete\s*(?:all\s*)?tasks?|submit\s*(?:your\s+)?(?:evm|sol|solana|wallet)\s*address|connect\s*(?:your\s+)?(?:x|twitter|discord|evm|solana|new)\s*(?:account|wallet)?|account\s+bindings?|winnerlist|hold\s+to\s+earn|spin\s*&\s*win|reward\s*pool|bridge\s+is\s+(?:also\s+)?live)\b/i;
 
 const DROP_URL_PATH_RE =
-  /\/(?:airdrop|claim|faucet|waitlist|whitelist|allowlist|quest|quests|mint|checker|apply|campaign|campaigns|rewards|points|testnet|early-access|socialcamp|sunset|walletchecker)(?:[/?#]|$)|#(?:early-access|walletchecker|quest)\b/i;
+  /\/(?:airdrop|claim|claims|faucet|waitlist|whitelist|allowlist|quest|quests|mint|checker|apply|campaign|campaigns|rewards|points|testnet|early-access|socialcamp|sunset|walletchecker)(?:[/?#]|$)|#(?:early-access|walletchecker|quest)\b/i;
+
+// Medium-strength offer/freebie vocabulary (the aggregator explicitly counts
+// freebies, free trials, offers and free credits as drops). These tokens alone
+// are weaker than STRONG signals — acceptance additionally requires an
+// actionable/quest URL, a project domain, or a specific task type, so bare
+// banter mentioning them stays out.
+const MEDIUM_DROP_SIGNAL_RE =
+  /\bgiving\s+away\b|\bgiveaways?\b|\bfreebies?\b|\bfree\s*(?:pack|packs|credits?|trial|offer|gifts?)\b|\bclaim\s+(?:this|your)\s+(?:reward|prize|allocation|credits?|freebies?)\b|\bclaims?\s+(?:are\s+)?now\s+open\b|\bclaim\s+via\s+(?:the\s+)?bot\b|\bbount(?:y|ies)\s+(?:program|pool|campaign|rewards?|worth)\b|\bbeta\s+(?:program|signups?|testers?)\b|\bearly\s+(?:signups?|supporters?)\b|\bnode\s+(?:registration|sales?|presale)\b|\b(?:network|mining)\s+registration\b|\bhadiah(?:nya)?\b|\bgratis\b|\bbagi[-\s]?bagi\b|\bklik\s+klaim\b/i;
 
 // Bare status update (`Update Buzzchain.`) or label-only post (`Voice: social`).
 const STUB_STATUS_RE = /^(?:update|updated|ping|bump|status|info|news)\s*[:–—-]?\s*[@#$]?\w{1,24}[.!]?$/i;
@@ -466,7 +480,7 @@ const STUB_LABEL_RE =
 const BANTER_OPENER_RE =
   /^(?:anyone|any|who|what|when|where|why|how|is|are|am|did|does|do|can|could|will|would|has|have|had|apakah|ada|kapan|siapa|berapa|gimana|kenapa|udah|sudah|belum|tolong|btw)\b/i;
 const BANTER_MARKER_RE =
-  /\b(?:kapan|siapa|berapa|gimana|kenapa|apakah|ada\s+yg|ada\s+yang|udah\s+blm|kah|dong|deh|sih|wkwk|lol|lmao|haha)\b/i;
+  /\b(?:kapan|siapa|berapa|gimana|kenapa|apakah|ada\s+yg|ada\s+yang|udah\s+blm|kah|dong|deh|sih|wkwk|lol|lmao|haha|cba|coba|gituan|gitu|dptin|kerjain|jangan|garap(?:an)?\s+(?:lg|lagi|nih|apa))\b/i;
 // Phrasing that turns a short line into an announcement rather than a question.
 const LIVE_CUE_RE =
   /\b(?:is|are|now|goes|went)\s+live\b|\bclaim\s+(?:now|your|here|at|free)\b|\bout\s+now\b|\bdown\s+now\b|\bsekarang\b|\blangsung\b/i;
@@ -545,13 +559,16 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
   if (MARKET_PRICE_TICKER_RE.test(text)) {
     return { isDrop: false, reason: 'price-or-market-news' };
   }
-  if (NEWSLETTER_ROLLUP_RE.test(text)) {
+  if (DIGEST_RE.test(text)) {
     return { isDrop: false, reason: 'newsletter-digest' };
   }
   if (PROMO_SPAM_RE.test(text)) {
     return { isDrop: false, reason: 'promo-or-survey-ad' };
   }
-  if (isGamblingPost({ domain: input.projectDomain, text, urls })) {
+  if (WINNER_ANNOUNCE_RE.test(text) && WINNER_CONTACT_RE.test(text)) {
+    return { isDrop: false, reason: 'winner-announcement' };
+  }
+  if (isGamblingPostDigestAware({ domain: input.projectDomain, text, urls })) {
     return { isDrop: false, reason: 'gambling-or-betting' };
   }
 
@@ -559,7 +576,7 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
     const dom = getRegistrableDomain(u);
     return Boolean(dom && isNewsDomain(dom));
   });
-  const hasStrongKeyword = STRONG_DROP_SIGNAL_RE.test(text) || hasCjkDropSignal(text);
+  const hasStrongKeywordBase = STRONG_DROP_SIGNAL_RE.test(text);
   const hasActionableUrlPath = urls.some(u => {
     const dom = getRegistrableDomain(u);
     if (dom && isNewsDomain(dom)) return false;
@@ -570,6 +587,16 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
     return Boolean(dom && isQuestDomain(dom));
   });
   const hasProjectDomain = Boolean(input.projectDomain && !isPlatformDomain(input.projectDomain));
+  // Unambiguous CJK drop nouns (the equivalents of "airdrop" / "testnet")
+  // qualify on their own; the remaining generic CJK activity words only
+  // qualify with a URL or project domain, since the summary pipeline erases
+  // non-Latin text and a linkless generic hit would ship an unreadable label
+  // card. The noun list lives in CJK_DROP_CORE_RE (i18n.ts).
+  const hasStrongKeyword =
+    hasStrongKeywordBase ||
+    CJK_DROP_CORE_RE.test(text) ||
+    (hasCjkDropSignal(text) && (urls.length > 0 || hasProjectDomain));
+  const hasMediumKeyword = MEDIUM_DROP_SIGNAL_RE.test(text);
 
   // Hack/exploit stories ("offers attacker 10% bounty") and wire-formatted news
   // must never pass even if they mention words like "bounty" or "claim".
@@ -589,13 +616,26 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
 
   // Linkless stubs carry no action a reader can take (bare status updates,
   // label-only posts, thin social reposts, single-sentence banter).
-  if (urls.length === 0 && !hasProjectDomain && isLinklessStub(text, input.taskTypes)) {
+  // The URL guard exists because "the link carries the action" (comment on the
+  // original linkless case). A referral root or platform link carries no
+  // action, so banter with such links is judged on its text just like a
+  // linkless post: only actionable/quest URLs or a real project domain skip
+  // the stub check.
+  if (!hasProjectDomain && !hasActionableUrlPath && !hasQuestUrl && isLinklessStub(text, input.taskTypes)) {
     return { isDrop: false, reason: 'linkless-stub' };
   }
+
+  const excluded = nonOpportunityReason(text,urls);
+  if (excluded) return { isDrop:false, reason:excluded };
 
   // Positive acceptance: requires at least one genuine drop/participation signal.
   if (hasStrongKeyword) {
     return { isDrop: true, reason: 'drop-keyword' };
+  }
+  // Freebie/offer vocabulary is a real drop signal, but only with an action to
+  // back it: an actionable/quest URL, a project domain, or a non-generic task.
+  if (hasMediumKeyword && (hasActionableUrlPath || hasQuestUrl || hasProjectDomain)) {
+    return { isDrop: true, reason: 'drop-keyword-offer' };
   }
   if (hasActionableUrlPath || hasQuestUrl) {
     return { isDrop: true, reason: 'actionable-drop-url' };
@@ -605,7 +645,9 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
   }
 
   // Specific actionable taskTypes (excluding 'other') + a non-platform project domain.
-  const hasSpecificTask = input.taskTypes.some(t => t !== 'other');
+  // 'social' alone is not a task: join-our-telegram lines appear inside pure
+  // banter. Real social campaigns still pass via drop keywords or quest URLs.
+  const hasSpecificTask = input.taskTypes.some(t => t !== 'other' && t !== 'social');
   if (hasSpecificTask && hasProjectDomain) {
     return { isDrop: true, reason: 'project-domain-with-task' };
   }

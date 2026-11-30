@@ -20,7 +20,7 @@ export interface PollLifecycleApi extends PollLifecycle {
   /** Marks the outstanding request finished; stamps completion time only when succeeded. */
   settle: (succeeded?: boolean) => void;
   /** Mount/unmount wiring: initial fetch + interval + visibility + online + teardown. */
-  useInterval: (fetchNowRef: { current: (mode: PollMode) => void }, pollMs: number) => void;
+  useInterval: (fetchNowRef: { current: (mode: PollMode) => void }, pollMs: number, enabled?: boolean) => void;
 }
 
 /** One instance per polling hook; carries zero knowledge of response shapes. */
@@ -52,8 +52,9 @@ export function createPollLifecycle(): PollLifecycleApi {
     inFlightRef.current = false;
   };
 
-  const useInterval = (fetchNowRef: { current: (mode: PollMode) => void }, pollMs: number): void => {
+  const useInterval = (fetchNowRef: { current: (mode: PollMode) => void }, pollMs: number, enabled = true): void => {
     useEffect(() => {
+      if (!enabled) return;
       fetchNowRef.current('initial');
       const id = setInterval(() => {
         if (document.visibilityState === 'visible') fetchNowRef.current('background');
@@ -78,7 +79,7 @@ export function createPollLifecycle(): PollLifecycleApi {
       };
       // Poll wiring is set up once; fetchNow is always read through the ref.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [pollMs]);
+    }, [pollMs, enabled]);
   };
 
   return { ctrlRef, inFlightRef, lastFetchedRef, beginRequest, settle, useInterval };

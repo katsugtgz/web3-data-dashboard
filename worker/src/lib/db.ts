@@ -1,3 +1,6 @@
+import { freshness } from '../../../shared/freshness';
+import { MARKET_SECTIONS_ORDER } from '../../../shared/constants';
+import { SNAPSHOT_COLUMNS, ON_SUCCESS, ON_FAILURE } from './snapshotSql';
 import type { HealthSnapshotStatus } from '../../../shared/types';
 import { sha1Hex } from './hash';
 
@@ -17,17 +20,7 @@ export async function upsertSnapshot(db: D1Database, key: string, bodyObj: unkno
   const etag = `"${await sha1Hex(body)}"`;
   await db
     .prepare(
-      `INSERT INTO snapshots (key, body, etag, fetched_at, ok, error)
-       VALUES (?1, ?2, ?3, ?4, 1, NULL)
-       ON CONFLICT(key) DO UPDATE SET
-         body = excluded.body,
-         etag = excluded.etag,
-         fetched_at = excluded.fetched_at,
-         ok = 1,
-         error = NULL
-       -- Completion order ≠ scheduled order: a delayed overlapping cron must
-       -- never overwrite a newer snapshot, so only advance fetched_at forward.
-       WHERE excluded.fetched_at >= snapshots.fetched_at`,
+      `INSERT INTO snapshots ${SNAPSHOT_COLUMNS} VALUES (?1, ?2, ?3, ?4, 1, NULL, ?4) ${ON_SUCCESS}`,
     )
     .bind(key, body, etag, nowMs)
     .run();
@@ -38,21 +31,11 @@ export async function markSnapshotError(db: D1Database, key: string, error: unkn
   const msg = (error instanceof Error ? error.message : String(error)).slice(0, 400);
   const body = '{}';
   const etag = `"${await sha1Hex(body)}"`;
-  // Single atomic upsert: the old read-then-branch could hit a UNIQUE
-  // violation against a concurrent upsertSnapshot and abort the cron.
-  // Errors use the same fetched_at timestamp guard as upserts: a delayed
-  // failed cron must never flip a NEWER successful snapshot back to ok=0
-  // ("error marks only advance forward"). Body/etag of the last good
-  // payload are left untouched, so health stays accurate while the last
-  // good payload keeps serving; fetchedAt = last successful fetch.
+  // The attempt clock orders failures even if no newer success was written.
+  // Keep the last good payload, validator and fetched_at untouched on error.
   await db
     .prepare(
-      `INSERT INTO snapshots (key, body, etag, fetched_at, ok, error)
-       VALUES (?1, ?2, ?3, ?4, 0, ?5)
-       ON CONFLICT(key) DO UPDATE SET
-         ok = 0,
-         error = excluded.error
-       WHERE excluded.fetched_at >= snapshots.fetched_at`,
+      `INSERT INTO snapshots ${SNAPSHOT_COLUMNS} VALUES (?1, ?2, ?3, 0, 0, ?5, ?4) ${ON_FAILURE}`,
     )
     .bind(key, body, etag, nowMs, msg)
     .run();
@@ -86,6 +69,7 @@ export async function listSnapshotsByPrefix(db: D1Database, prefix: string): Pro
 }
 
 export interface SnapshotMetaRow {
+  last_attempt_at?: number | null;
   key: string;
   fetched_at: number;
   ok: number;
@@ -108,22 +92,33 @@ export async function readSnapshotMeta(db: D1Database, key: string): Promise<Sna
 /** /health only: skips the (large) body column so the no-store endpoint does
  *  not read both full payloads on every request. */
 export async function listSnapshotMeta(db: D1Database): Promise<SnapshotMetaRow[]> {
+  // Legacy first failures used the hash of '{}' and put the attempt in fetched_at.
+  // Interpret that sentinel here without reading/replacing any snapshot payload.
   const res = await db
-    .prepare('SELECT key, fetched_at, ok, error FROM snapshots ORDER BY key ASC')
+    .prepare(`SELECT key, CASE WHEN ok = 0 AND etag = '"bf21a9e8fbc5a3846fb05b4fa0859e0917b2202f"'
+       THEN 0 ELSE fetched_at END AS fetched_at, ok, error, last_attempt_at
+       FROM snapshots ORDER BY key ASC`)
     .all<SnapshotMetaRow>();
   return res.results ?? [];
 }
 
 export function toHealthMap(
-  rows: (Pick<SnapshotRow, 'key' | 'fetched_at' | 'ok' | 'error'>)[],
+  rows: SnapshotMetaRow[], now = Date.now(),
 ): Record<string, HealthSnapshotStatus> {
   const out: Record<string, HealthSnapshotStatus> = {};
   for (const r of rows) {
     out[r.key] = {
       fetchedAt: r.fetched_at,
+      lastAttemptAt: r.last_attempt_at ?? null,
+      status: freshness(r.key, r.fetched_at, !r.ok, now),
       ok: r.ok === 1,
       error: r.error,
     };
   }
   return out;
+}
+
+/** Only browser-facing snapshot feeds are required. Auxiliary ingestion snapshots are diagnostic. */
+export function snapshotsReady(snapshots: Record<string, HealthSnapshotStatus>): boolean {
+  return ['airdrops', ...MARKET_SECTIONS_ORDER.map(id => 'markets:' + id)].every(key => snapshots[key]?.status === 'fresh');
 }

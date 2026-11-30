@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { GIWA_FEED_ID } from '../../shared/officialTestnets';
 import type { FeedItem, FeedResponse } from '../../shared/types';
-import { initialFeedFromCache } from './useFeed';
+import { reconcileFeedUpdate } from '../lib/feedFetch';
 
 function drop(id: string): FeedItem {
   return {
@@ -20,17 +20,18 @@ function drop(id: string): FeedItem {
   };
 }
 
-describe('initialFeedFromCache', () => {
-  test('adds the reviewed entry to the prefetched server list', () => {
-    // The prefetch cache never reaches reconcileFeedUpdate, and a 304 on the
-    // first poll would leave the list untouched.
-    const cached: FeedResponse = { generatedAt: 1, items: [drop('a')] };
-    const initial = initialFeedFromCache(cached);
+describe('useFeed first list', () => {
+  test('adds the reviewed entry to the first list the hook shows', () => {
+    // useFeed starts empty and every list it shows comes from reconcileFeedUpdate,
+    // so the reviewed entry joins the first list too.
+    const server: FeedResponse = { generatedAt: 1, items: [drop('a')] };
+    const first = reconcileFeedUpdate([], new Set(), server, 'initial');
 
-    expect(initial?.items.map(it => it.id)).toEqual(['a', GIWA_FEED_ID]);
-    expect(initial?.generatedAt).toBe(1);
-    expect(initialFeedFromCache(undefined)).toBeNull();
-    // A cache that already carries the entry is returned as is.
-    expect(initialFeedFromCache(initial ?? undefined)).toBe(initial);
+    expect(first.items.map(it => it.id)).toEqual(['a', GIWA_FEED_ID]);
+    expect(first.generatedAt).toBe(1);
+    expect(first.knownIds.has(GIWA_FEED_ID)).toBe(true);
+    // A list that already carries the entry is passed through as is.
+    const again = reconcileFeedUpdate([], first.knownIds, { ...server, items: first.items }, 'initial');
+    expect(again.items).toBe(first.items);
   });
 });

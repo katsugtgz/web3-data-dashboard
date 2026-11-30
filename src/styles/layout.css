@@ -376,7 +376,27 @@ footer.app-footer {
 .footer-inner .footer-disclaimer {
   border-top: 1px solid var(--color-border);
   margin-top: var(--spacing-4);
-  padding-top: var(--spacing-3);
+  padding-top: var(--spacing-4);
+}
+
+.footer-inner .footer-disclaimer-title {
+  margin: 0 0 var(--spacing-3);
+  color: var(--color-text-primary);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.footer-disclaimer-list {
+  display: grid;
+  gap: var(--spacing-2);
+  max-width: 82ch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.footer-disclaimer-list strong {
+  color: var(--color-text-primary);
 }
 
 footer a {

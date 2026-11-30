@@ -185,6 +185,7 @@ interface MainContentProps {
     totalCount: number;
     pendingCount: number;
     generatedAt: number | null;
+    snapshot?: boolean;
     xUnavailable: boolean;
     loading: boolean;
     failed: boolean;

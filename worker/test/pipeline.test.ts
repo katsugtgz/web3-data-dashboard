@@ -1075,8 +1075,8 @@ describe('parser, clustering, safety, and scoring pipeline', () => {
       { id: 'telegram:ch3', last_polled_at: now, last_ok_at: null, status: 'ok', fail_count: 1 },
     ]);
 
-    // Tick 2 (after ch3's 4m error backoff expires): ch1 has 1 new post, ch2/ch3 have no new posts -> loadKnownDomains runs once and ch1 ingests.
-    const t1 = now + 4 * 60_000;
+    // Tick 2 (after ch3's 4m +/-20% jittered error backoff expires): ch1 has 1 new post, ch2/ch3 have no new posts -> loadKnownDomains runs once and ch1 ingests.
+    const t1 = now + 5 * 60_000;
     const before1 = queries.length;
     const s1 = await pollTelegramBatch(db, 4, t1, null, async handle => {
       if (handle === 'ch1') {

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { freshness } from '../../shared/freshness';
 import type { MarketRow, MarketSection, MarketSectionId, MarketSector } from '../../shared/types';
 import { formatRelativeTime, hostnameLabel, isHttpUrl, sortVal } from '../lib/format';
 import { cmpRows, rowKey } from '../lib/marketSort';
@@ -39,7 +40,7 @@ interface Props {
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const STALE_THRESHOLD_MS = 86_400_000;
+
 
 const DEFAULT_SORT_TARGETS: Partial<Record<MarketSectionId, readonly string[]>> = {
   crypto: ['market cap', '24h volume'],
@@ -387,12 +388,12 @@ function MarketPanelHeader({
   section,
   rowCount,
   announcedCount,
-  isStale,
+  status,
 }: {
   section: MarketSection;
   rowCount: number;
   announcedCount: number | null;
-  isStale: boolean;
+  status: 'fresh' | 'stale' | 'unavailable';
 }) {
   const safeSourceUrl = isHttpUrl(section.sourceUrl) ? section.sourceUrl.trim() : null;
 
@@ -417,10 +418,10 @@ function MarketPanelHeader({
               <PlatformBadge source={section.source} label={section.source} size={13} className="market-source-platform" />
             </span>
           )}
-          {isStale ? (
+          {status !== 'fresh' ? (
             <span className="badge badge-warn market-stale-pill mono">
               <span className="status-dot status-dot-degraded" aria-hidden="true" />
-              <span>Stale · {formatRelativeTime(section.fetchedAt)}</span>
+              <span>{status === 'unavailable' ? 'Unavailable' : `${section.refreshFailed ? 'Refresh failed' : 'Stale'} · ${formatRelativeTime(section.fetchedAt)}`}</span>
             </span>
           ) : (
             <span className="countchip mono market-live-chip">
@@ -707,8 +708,7 @@ export function MarketPanel({ section, sectors, searchRef }: Props) {
       dir: s.col === col ? (-s.dir as 1 | -1) : numericCols[col] ? -1 : 1,
     }));
 
-  const isStale =
-    section.stale || (section.fetchedAt > 0 && Date.now() - section.fetchedAt > STALE_THRESHOLD_MS);
+  const status = freshness('markets:' + section.id, section.fetchedAt, section.stale || !!section.refreshFailed, Date.now());
   const hasFilters = query.trim().length > 0 || activeChain !== 'All';
   const clearFilters = () => {
     setQuery('');
@@ -718,7 +718,7 @@ export function MarketPanel({ section, sectors, searchRef }: Props) {
 
   return (
     <section role="tabpanel" id={`panel-${section.id}`} aria-labelledby={`tab-${section.id}`} className="demo-panel">
-      <MarketPanelHeader section={section} rowCount={rows.length} announcedCount={announcedCount} isStale={isStale} />
+      <MarketPanelHeader section={section} rowCount={rows.length} announcedCount={announcedCount} status={status} />
 
       {section.id === 'crypto' && sectors && sectors.length > 0 && <SectorStrip sectors={sectors} />}
 

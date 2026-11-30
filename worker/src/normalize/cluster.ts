@@ -1,3 +1,4 @@
+import { isPublicDropNoise } from '../../../shared/dropNoise';
 import type {
   AirdropFeed,
   FeedItem,
@@ -1280,7 +1281,9 @@ interface LegacyPostRow {
 
 interface ClusterPostAgg {
   sources: FeedSourceRef[];
-  seenSourceKeys: Set<string>;
+  /** Emitted postUrls per platform:handle — one newest + one previous, so
+   * provenance survives when one handle posts repeatedly into one cluster. */
+  sourceUrlCounts: Map<string, number>;
   distinctSourceIds: Set<string>;
   minPostedAt: number;
   maxPostedAt: number;
@@ -1499,6 +1502,10 @@ export async function queryFeed(
 
   let cursor: FeedCursor | null = parseFeedCursor(opts.cursor, sortByNew);
   let lastBatchFull = false;
+  // Keyset of the cluster whose item crossed the requested limit: the
+  // continuation must resume AFTER the last served item, not after the last
+  // fetched row, or filling a page mid-batch silently drops the tail rows.
+  let limitKeyset: FeedCursor | null = null;
   const items: FeedItem[] = [];
 
   for (let batch = 0; batch < FEED_MAX_BATCHES && items.length < limit; batch++) {
@@ -1608,7 +1615,7 @@ export async function queryFeed(
       if (!entry) {
         entry = {
           sources: [],
-          seenSourceKeys: new Set(),
+          sourceUrlCounts: new Map(),
           distinctSourceIds: new Set(),
           minPostedAt: row.posted_at,
           maxPostedAt: row.posted_at,
@@ -1629,8 +1636,12 @@ export async function queryFeed(
       const platform = row.platform ?? 'telegram';
       const handle = row.handle ?? 'unknown';
       const sourceKey = `${platform}:${handle.toLowerCase()}`;
-      if (!entry.seenSourceKeys.has(sourceKey)) {
-        entry.seenSourceKeys.add(sourceKey);
+      // Keep the newest postUrl per handle plus one previous one, so the feed
+      // card's provenance still points at a real post when a handle posts
+      // repeatedly into the same cluster (dedupe stays bounded per handle).
+      const seenCount = entry.sourceUrlCounts.get(sourceKey) ?? 0;
+      if (seenCount < 2) {
+        entry.sourceUrlCounts.set(sourceKey, seenCount + 1);
         if (entry.sources.length < 10) {
           entry.sources.push({
             platform,
@@ -1817,10 +1828,15 @@ export async function queryFeed(
         };
       }
 
-      if (isGamblingFeedItem(item)) continue;
+      if (isGamblingFeedItem(item) || isPublicDropNoise(item)) continue;
 
       items.push(item);
-      if (items.length >= limit) break;
+      if (items.length >= limit) {
+        limitKeyset = sortByNew
+          ? { a: c.last_seen ?? 0, b: c.score, id: c.id }
+          : { a: c.score, b: c.last_seen ?? 0, id: c.id };
+        break;
+      }
     }
 
     if (clusters.length < FEED_BATCH_SIZE) break;
@@ -1831,8 +1847,11 @@ export async function queryFeed(
     generatedAt: contentTs,
     items,
   };
-  if (items.length < limit && lastBatchFull && cursor) {
-    res.cursor = encodeFeedCursor(sortByNew, cursor);
+  // A full page still has more clusters behind it: emit the continuation so
+  // clients can page past the top `limit` (the frontend already follows it).
+  const continuation = limitKeyset ?? (items.length < limit && lastBatchFull ? cursor : null);
+  if (continuation) {
+    res.cursor = encodeFeedCursor(sortByNew, continuation);
   }
   return res;
 }

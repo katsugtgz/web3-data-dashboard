@@ -39,6 +39,7 @@ function officialGiwa(existing?: Card): Card {
     u: '—',
     fit: ['zero', 'technical'],
     best: { n: GIWA_TASKS[0].title, ty: 'testnet', c: 'Free', m: '—' },
+    participation: {fee:{kind:'official',usd:0}},
     costNum: 0,
     taskTypes: ['testnet'],
     tasks: GIWA_TASKS.map(task => ({ ...task })),
@@ -70,7 +71,7 @@ export function withOfficialTestnets(feed: AirdropFeed): AirdropFeed {
   return {
     ...feed,
     cards: cards.map((card, idx) => card.r === idx + 1 ? card : { ...card, r: idx + 1 }),
-    counts: { active: cards.length, preToken: cards.filter(card => !card.b?.includes('token')).length },
+    counts: { active: cards.length, preToken: cards.filter(card => !card.opportunity && !card.b?.includes('token')).length },
   };
 }
 

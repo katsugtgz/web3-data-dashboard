@@ -15,7 +15,14 @@ const CYRILLIC_RE = /\p{Script=Cyrillic}/u;
 // Chinese airdrop channels (CG_yangmaoqianxian, pk_oa) without leaking CJK
 // literals into other worker/src modules.
 const CJK_DROP_SIGNAL_RE =
-  /空投|测试网|測試網|领水|領水|交互|白名单|白名單|积分|積分|签到|簽到|质押|質押|铸造|鑄造|节点|節點|申领|申領|盲盒|任务|任務|资格查询|資格查詢|奖励池|獎勵池/;
+  /空投|测试网|測試網|领水|領水|交互|白名单|白名單|积分|積分|签到|簽到|质押|質押|铸造|鑄造|节点|節點|申领|申領|盲盒|任务|任務|资格查询|資格查詢|奖励池|獎勵池|领取|領取|免费|免費|抽奖|抽獎|悬赏|懸賞|福利/;
+
+// Unambiguous CJK drop nouns (the equivalent of latin 'airdrop'/'testnet'):
+// these qualify a post on their own. The remaining generic activity words in
+// CJK_DROP_SIGNAL_RE only qualify with a URL or project domain, because the
+// summary pipeline erases non-Latin text and a linkless generic hit would
+// ship an unreadable 'Web3 Project: other' label card.
+export const CJK_DROP_CORE_RE = /空投|測試網|测试网|白名单|白名單|申领|申領|奖励池|獎勵池|领水|領水/;
 
 export function hasCjkDropSignal(value: string): boolean {
   return CJK_DROP_SIGNAL_RE.test(value);
@@ -739,7 +746,7 @@ const ASSO_COST_MAP: Record<string, AssoCostInfo> = {
 export function translateAssoCost(raw?: string): AssoCostInfo {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) {
-    return { label: 'Free', costNum: 0, isZero: true };
+    return { label: 'Unknown', costNum: -1, isZero: false };
   }
   if (Object.hasOwn(ASSO_COST_MAP, trimmed)) {
     return ASSO_COST_MAP[trimmed];
