@@ -313,3 +313,20 @@ describe('ingest-heavy independent settlement & D1 error telemetry', () => {
     });
   });
 });
+
+test('measures UTF-8 per complete SQL statement before execution, never logs payload', async () => {
+  const logs: string[] = [];
+  const hidden = 'SECRET_MARKER_☕';
+  let beforeExecute: string[] = [];
+  const result = await runHeavyIngest({
+    nowMs: 1800000000000, dryRun: false,
+    fetchJson: async url => url.includes('protocols') ? [{ ...SAMPLE_PROTOCOLS[0], name: hidden }] : SAMPLE_YIELDS,
+    executeSqlFile: async () => { beforeExecute = logs.slice(); },
+    log: s => logs.push(s),
+  });
+  expect(result.statements.some(s => Buffer.byteLength(s) > s.length)).toBe(true);
+  expect(beforeExecute.filter(line => line.startsWith('D1 statement '))).toEqual(
+    result.statements.map((s,i) => 'D1 statement ' + (i+1) + ': ' + Buffer.byteLength(s) + ' UTF-8 bytes'),
+  );
+  expect(logs.join(' ')).not.toContain(hidden);
+});

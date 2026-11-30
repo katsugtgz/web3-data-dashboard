@@ -7,6 +7,8 @@ export type Badge = 'live' | 'token' | 'early' | 'zero' | 'rerun' | 'risk';
 export type FitKey = 'zero' | 'multi' | 'small' | 'climber' | 'community' | 'technical';
 
 export interface CardTask {
+  /** Best-task provenance retained when merging independently sourced projects. */
+  participation?: import('./participation').Participation;
   title: string;
   type: string;
   status: string;
@@ -18,6 +20,7 @@ export interface CardTask {
 }
 
 export interface Card {
+  participation?: import('./participation').Participation;
   opportunity?: import('./opportunities').Opportunity;
   r: number;
   n: string;
@@ -80,6 +83,8 @@ export interface Counts {
 }
 
 export interface AirdropFeed {
+  /** Present when the origin retained the previous successful refresh. */
+  refreshFailed?: boolean;
   cards: Card[];
   tge: Tge[];
   counts: Counts;
@@ -118,6 +123,8 @@ export interface MarketSection {
   sourceUrl: string;
   fetchedAt: number;
   stale: boolean;
+  /** Optional for older Worker and Pages snapshots. */
+  refreshFailed?: boolean;
 }
 
 export interface MarketSector {
@@ -133,12 +140,15 @@ export interface MarketsResponse {
 }
 
 export interface HealthSnapshotStatus {
+  status?: import('./freshness').Freshness;
+  lastAttemptAt?: number | null;
   fetchedAt: number;
   ok: boolean;
   error?: string | null;
 }
 
 export interface HealthResponse {
+  ready?: boolean;
   ok: boolean;
   snapshots: Record<string, HealthSnapshotStatus>;
 }

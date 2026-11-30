@@ -1,3 +1,4 @@
+import { normalizeLegacyParticipation } from './participation';
 import type { AirdropFeed, Card, CardTask, FeedItem, FeedResponse, Tge } from './types';
 
 /**
@@ -539,7 +540,7 @@ function isClosedTaskStatus(status?: string): boolean {
 }
 
 function formatTaskCost(cost: number): string {
-  return Number.isFinite(cost) && cost > 0 ? `$${cost}` : 'Free';
+  return !Number.isFinite(cost) || cost < 0 ? 'Unknown' : cost === 0 ? 'Free' : `$${cost}`;
 }
 
 function formatTaskMinutes(timeMinutes: number | null): string {
@@ -593,6 +594,7 @@ export function sanitizeAirdropCard(card: Card): Card | null {
 
     let nextBest = card.best;
     let nextCostNum = card.costNum;
+    let nextParticipation = card.participation;
     let nextUrl = card.url;
 
     if (bestNeedsReplace) {
@@ -604,6 +606,7 @@ export function sanitizeAirdropCard(card: Card): Card | null {
         m: formatTaskMinutes(candidate.timeMinutes),
       };
       nextCostNum = candidate.cost;
+      nextParticipation = candidate.participation;
       if (urlNeedsReplace || !nextUrl) {
         nextUrl = candidate.url ?? null;
       }
@@ -620,7 +623,8 @@ export function sanitizeAirdropCard(card: Card): Card | null {
       ...card,
       tk: `${openCount}/${keptTasks.length}`,
       best: nextBest,
-      costNum: nextCostNum,
+      costNum: nextCostNum != null && nextCostNum >= 0 ? nextCostNum : undefined,
+      ...(bestNeedsReplace && { participation: nextParticipation }),
       taskTypes: nextTaskTypes,
       tasks: keptTasks,
       url: nextUrl,
@@ -688,7 +692,8 @@ export function filterGamblingAirdropFeed(feed: AirdropFeed): AirdropFeed {
   let changed = false;
   const keptCards: Card[] = [];
   for (const card of origCards) {
-    const clean = sanitizeAirdropCard(card);
+    const safe = sanitizeAirdropCard(card);
+    const clean = safe && normalizeLegacyParticipation(safe);
     if (!clean) {
       changed = true;
       continue;

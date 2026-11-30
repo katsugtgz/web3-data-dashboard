@@ -21,6 +21,7 @@ interface Props {
   totalCount: number;
   pendingCount: number;
   generatedAt: number | null;
+  snapshot?: boolean;
   xUnavailable: boolean;
   loading: boolean;
   failed: boolean;
@@ -250,6 +251,7 @@ export function DropsPanel({
   totalCount,
   pendingCount,
   generatedAt,
+  snapshot,
   xUnavailable,
   loading,
   failed,
@@ -291,10 +293,10 @@ export function DropsPanel({
       <DropsFilterDock filters={filters} searchRef={searchRef} />
 
       <div className="results-bar">
-        <p className="note" role="status">
+        <p className="note" role="status" id="drops-search-scope">
           Showing <strong className="mono">{filters.rendered.length}</strong>
           {filters.rendered.length < filters.visible.length ? ` of ${filters.visible.length} matching` : ''} (
-          {totalCount} clusters tracked)
+          {totalCount} loaded {snapshot ? 'in this snapshot; not the full live feed' : 'in this feed batch'})
         </p>
         <div className="results-bar-actions">
           {filters.hasAnyFilter && (

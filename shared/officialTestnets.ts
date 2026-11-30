@@ -35,6 +35,7 @@ function officialGiwa(existing?: Card): Card {
     u: '—',
     fit: ['zero', 'technical'],
     best: { n: GIWA_TASKS[0].title, ty: 'testnet', c: 'Free', m: '—' },
+    participation: {fee:{kind:'official',usd:0}},
     costNum: 0,
     taskTypes: ['testnet'],
     tasks: GIWA_TASKS.map(task => ({ ...task })),

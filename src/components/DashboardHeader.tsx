@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
+import { describeStatus } from '../lib/feedStatus';
 import type { NavGroup } from '../hooks/useDashboardTabs';
-import { formatClock, formatRelativeTime } from '../lib/format';
+import { formatRelativeTime } from '../lib/format';
 import { BotIcon, MoonIcon, RefreshCwIcon, ShieldCheckIcon, SunIcon } from './Icons';
 
 interface Props {
@@ -20,90 +21,34 @@ interface Props {
   onToggleTheme: () => void;
 }
 
-function totalStatusPrefix(failed: boolean, isLiveApi: boolean, isStale: boolean): string {
-  if (failed) return 'Refresh failed ·';
-  return isLiveApi && !isStale ? 'Live ·' : 'Snapshot ·';
+type FeedPillProps = Pick<Props, 'cardCount' | 'fetchedAt' | 'failed' | 'isLiveApi' | 'loading'> & { isStale: boolean };
+
+function compactStatus({ fetchedAt, failed, isLiveApi, isStale }: FeedPillProps, label: string) {
+  if (!fetchedAt) return label;
+  const origin = isLiveApi ? 'Live' : 'Fallback';
+  return failed || isStale ? `${origin} stale` : origin;
 }
 
-function FeedStatusText({
-  cardCount,
-  fetchedAt,
-  failed,
-  isLiveApi,
-  isStale,
-  isMarketTab,
-}: {
-  cardCount: number;
-  fetchedAt: number | null;
-  failed: boolean;
-  isLiveApi: boolean;
-  isStale: boolean;
-  isMarketTab: boolean;
-}) {
-  if (fetchedAt !== null) {
-    const modeLabel = failed
-      ? 'Refresh failed · last data'
-      : isLiveApi && !isStale
-        ? 'Live'
-        : 'Snapshot';
-    const timeSuffix =
-      isMarketTab || isStale
-        ? ` updated ${formatRelativeTime(fetchedAt)}`
-        : failed
-          ? ` · ${formatClock(fetchedAt)}`
-          : ` synced ${formatClock(fetchedAt)}`;
-
-    const compactAge = formatRelativeTime(fetchedAt);
-
-    return (
-      <span>
-        <span className="feed-pill-verbose">{modeLabel} · </span>
-        {failed && <span className="feed-pill-mobile-status">Failed · </span>}
-        <span className="mono">{cardCount}</span>
-        <span className="feed-pill-mobile-age mono"> · {compactAge}</span>
-        <span className="feed-pill-verbose">{timeSuffix}</span>
-      </span>
-    );
-  }
-  if (failed) {
-    return (
-      <span>
-        <span className="feed-pill-verbose">Unable to load radar data</span>
-        <span className="feed-pill-mobile-status">Offline</span>
-      </span>
-    );
-  }
-  return <span>Syncing…</span>;
+function feedPillView(props: FeedPillProps) {
+  const { cardCount, fetchedAt, failed, isLiveApi, isStale, loading } = props;
+  const label = !fetchedAt && loading && !failed ? 'Syncing…' : describeStatus(fetchedAt, isLiveApi, isStale, failed);
+  const age = fetchedAt ? formatRelativeTime(fetchedAt) : null;
+  const title = age ? `${label} · ${cardCount} items · updated ${age}` : label;
+  const warn = failed || isStale || (!fetchedAt && !loading);
+  return { age, title, warn, live: isLiveApi && age && !warn, compact: compactStatus(props, label) };
 }
 
-type FeedPillProps = Pick<Props, 'cardCount' | 'fetchedAt' | 'failed' | 'isLiveApi'> & {
-  isStale: boolean;
-  isMarketTab: boolean;
-};
-
-function FeedStatusPill({ cardCount, fetchedAt, failed, isLiveApi, isStale, isMarketTab }: FeedPillProps) {
-  const isWarn = failed || isStale;
-  const isLive = fetchedAt !== null && isLiveApi && !isWarn;
-  const title = fetchedAt !== null
-    ? `${totalStatusPrefix(failed, isLiveApi, isStale)} ${cardCount} items · updated ${formatRelativeTime(fetchedAt)}`
-    : failed ? 'Unable to load radar data' : 'Syncing radar data';
-
+function FeedStatusPill(props: FeedPillProps) {
+  const { age, title, warn, live, compact } = feedPillView(props);
   return (
-    <div
-      className={`feed-pill${isLive ? ' is-live' : ''}${isWarn ? ' is-warn' : ''}`}
-      role="status"
-      aria-live="polite"
-      title={title}
-    >
+    <div className={`feed-pill${live ? ' is-live' : ''}${warn ? ' is-warn' : ''}`}
+      role="status" aria-live="polite" aria-label={title} title={title}>
       <span className="status-dot" aria-hidden="true" />
-      <FeedStatusText
-        cardCount={cardCount}
-        fetchedAt={fetchedAt}
-        failed={failed}
-        isLiveApi={isLiveApi}
-        isStale={isStale}
-        isMarketTab={isMarketTab}
-      />
+      <span aria-hidden="true">
+        <span className="feed-pill-verbose">{title}</span>
+        <span className="feed-pill-mobile-status">{compact}</span>
+        {age && <span className="feed-pill-mobile-age mono"> · {age}</span>}
+      </span>
     </div>
   );
 }
@@ -129,7 +74,6 @@ export function DashboardHeader({
   failed,
   isLiveApi,
   isStale = false,
-  isMarketTab = false,
   resolvedTheme,
   onRefresh,
   onOpenContribution,
@@ -187,7 +131,7 @@ export function DashboardHeader({
               failed={failed}
               isLiveApi={isLiveApi}
               isStale={isStale}
-              isMarketTab={isMarketTab}
+              loading={loading}
             />
           )}
 

@@ -1,3 +1,4 @@
+import { freshness } from '../../shared/freshness';
 import { filterGamblingAirdropFeed, isGamblingSourceHandle } from '../../shared/gamblingFilter';
 import { readPublicCampaignObservations } from './sources/opportunities';
 import { earliestOpportunityCutoff, withOpportunities } from '../../shared/opportunities';
@@ -8,7 +9,6 @@ import type {
   AirdropFeed,
   HealthResponse,
   MarketSection,
-  MarketSectionId,
   MarketSector,
 } from '../../shared/types';
 import { runIfDue } from './lib/cronGate';
@@ -20,6 +20,7 @@ import {
   readSnapshotMeta,
   sha1Hex,
   toHealthMap,
+  snapshotsReady,
   upsertSnapshot,
   type SnapshotMetaWithLenRow,
   type SnapshotRow,
@@ -101,8 +102,6 @@ const utf8Encoder = new TextEncoder();
 const THIRTY_MIN_MS = 30 * 60_000;
 const SIXTY_MIN_MS = 60 * 60_000;
 const SIX_H_MS = 6 * 3_600_000;
-const FIVE_MIN_STALE_MS = 15 * 60_000;
-const THIRTY_MIN_STALE_MS = 90 * 60_000;
 
 const syncedDbs = new WeakSet<D1Database>();
 
@@ -722,12 +721,6 @@ export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
   await runIfDue(env.DB, 'decay', SIXTY_MIN_MS, nowMs, () => decayClusterScores(env.DB, nowMs));
 }
 
-function isSectionStale(id: MarketSectionId, ok: number, fetchedAt: number, nowMs: number): boolean {
-  if (ok !== 1) return true;
-  const maxAge = id === 'defi' || id === 'yields' || id === 'github' ? THIRTY_MIN_STALE_MS : FIVE_MIN_STALE_MS;
-  return nowMs - fetchedAt > maxAge;
-}
-
 export async function buildMarketsPayload(db: D1Database, nowMs: number): Promise<{ body: string; etag?: string } | null> {
   const rows = await listSnapshotsByPrefix(db, 'markets:');
   const byKey = new Map(rows.map(r => [r.key, r]));
@@ -739,12 +732,13 @@ export async function buildMarketsPayload(db: D1Database, nowMs: number): Promis
     if (!row || !row.body || row.body === '{}') continue;
     try {
       const parsed = JSON.parse(row.body) as MarketSection | CryptoSnapshotBody;
-      const stale = isSectionStale(id, row.ok, row.fetched_at, nowMs);
+      const refreshFailed = row.ok !== 1;
+      const status = { fetchedAt: row.fetched_at, stale: freshness(row.key, row.fetched_at, refreshFailed, nowMs) !== 'fresh', refreshFailed };
       if (id === 'crypto' && 'section' in parsed) {
-        sections.push({ ...parsed.section, stale });
+        sections.push({ ...parsed.section, ...status });
         sectors = parsed.sectors ?? [];
       } else {
-        sections.push({ ...(parsed as MarketSection), stale });
+        sections.push({ ...(parsed as MarketSection), ...status });
       }
     } catch {
       // Ignore malformed stored row
@@ -916,9 +910,11 @@ export default {
     if (url.pathname === '/health') {
       // Metadata-only: /health is no-store and must not read full snapshot bodies.
       const rows = (await listSnapshotMeta(env.DB)).filter(row => isPublicSnapshot(row.key));
+      const snapshots = toHealthMap(rows);
       const body: HealthResponse = {
         ok: rows.length > 0 && rows.every(r => r.ok === 1),
-        snapshots: toHealthMap(rows),
+        snapshots,
+        ready: snapshotsReady(snapshots),
       };
       return stripBodyIfHead(jsonResponse(JSON.stringify(body), 200, { 'Cache-Control': 'no-store' }));
     }
@@ -933,7 +929,7 @@ export default {
           if (!Array.isArray(parsed?.cards) || !Array.isArray(parsed.tge)) return null;
           const observations=await readPublicCampaignObservations(env.DB);
           const filtered=withOpportunities(withOfficialTestnets(parsed),observations,Date.now(),undefined,false);
-          const body=JSON.stringify(filtered);
+          const body=JSON.stringify({ ...filtered, fetchedAt: row.fetched_at, ...(row.ok === 1 ? {} : { refreshFailed: true }) });
           return { body, freshUntil: earliestOpportunityCutoff(filtered.cards) };
         }),
       );

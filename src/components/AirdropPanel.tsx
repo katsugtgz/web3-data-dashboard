@@ -3,7 +3,7 @@ import { CATEGORIES, FIT, TYPES } from '../../shared/constants';
 import type { Card, Tge } from '../../shared/types';
 import { PAGE_STEP, type AirdropFiltersState } from '../hooks/useAirdropFilters';
 import { cardStorageKey, isCardSaved } from '../hooks/useWatchlist';
-import { formatRelativeTime, isStaleTimestamp } from '../lib/format';
+import { formatRelativeTime } from '../lib/format';
 import type { ProjectLogoIndex } from '../lib/visualAssets';
 import { summarizeCardMix } from '../lib/viz';
 import { CompactProjectsTable } from './CompactProjectRow';
@@ -13,7 +13,7 @@ import { ProjectCard } from './ProjectCard';
 import { TgeCarousel } from './TgeCarousel';
 import { useViewMode, ViewToggle } from './ViewToggle';
 
-const STALE_AIRDROPS_MS = 6 * 3_600_000;
+import { freshness } from '../../shared/freshness';
 const AIRDROPS_VIEW_KEY = 'radar.airdrops.view';
 const EMPTY_CARDS: readonly Card[] = [];
 
@@ -51,7 +51,7 @@ export function AirdropPanel({
   onSelectDetail,
   onCopyBrief,
 }: Props) {
-  const isStale = isStaleTimestamp(fetchedAt, STALE_AIRDROPS_MS);
+  const isStale = freshness('airdrops', fetchedAt, failed, Date.now()) === 'stale';
   const [view, selectView] = useViewMode(AIRDROPS_VIEW_KEY);
   const mix = useMemo(() => summarizeCardMix(cards), [cards]);
   const emptyMsg =

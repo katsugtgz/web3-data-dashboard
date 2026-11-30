@@ -14,7 +14,7 @@ export interface MarketsState {
   refresh: () => void;
 }
 
-export function useMarkets(): MarketsState {
+export function useMarkets(enabled = true): MarketsState {
   const [markets, setMarkets] = useState<MarketsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -46,8 +46,9 @@ export function useMarkets(): MarketsState {
           setMarkets(filterPublicMarkets(res.body));
           setIsLiveApi(res.source === 'api');
         }
-        poll.settle(true);
-        setFailed(false);
+        const failedLive = res.status === 200 && res.liveFailed === true;
+        poll.settle(!failedLive);
+        setFailed(failedLive);
         if (mode !== 'background') setLoading(false);
       })
       .catch(() => {
@@ -63,9 +64,9 @@ export function useMarkets(): MarketsState {
     fetchNowRef.current = fetchNow;
   }, [fetchNow]);
 
-  poll.useInterval(fetchNowRef, POLL_MS);
+  poll.useInterval(fetchNowRef, POLL_MS, enabled);
 
   const refresh = useCallback(() => fetchNow('manual'), [fetchNow]);
 
-  return { markets, loading, failed, isLiveApi: isLiveApi && !failed, refresh };
+  return { markets, loading, failed, isLiveApi, refresh };
 }

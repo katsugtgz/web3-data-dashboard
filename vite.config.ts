@@ -1,5 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
+import { originManifest } from './src/lib/originManifest';
 import react from '@vitejs/plugin-react';
+import { TABS } from './shared/constants';
 import { META_DIRECTORY } from './shared/metaPrograms.js';
 import { createDevLocalhostCspPlugin } from './src/lib/devCsp';
 
@@ -17,7 +19,10 @@ function buildPrefetchScript(base: string): string {
     '  function load(url) {',
     '    return fetch(url).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });',
     '  }',
-    '  return { feed: load(u.feed), airdrops: load(u.airdrops), markets: load(u.markets), sources: load(u.sources) };',
+    "  var tab = location.hash.slice(1).split('?')[0];",
+    `  var markets = ${JSON.stringify(TABS.filter(t => !['drops','airdrops','meta'].includes(t.id)).map(t => t.id))};`,
+    "  var key = tab === 'meta' ? null : tab === 'airdrops' ? 'airdrops' : markets.includes(tab) ? 'markets' : 'feed';",
+    '  return key ? { [key]: load(u[key]) } : {};',
     `})(${JSON.stringify(urls)});`,
     '',
   ].join('\n');
@@ -90,7 +95,7 @@ export function devLocalhostCsp(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), prefetchStaticSnapshots(), exportMetaDirectory(), devLocalhostCsp()],
+  plugins: [react(), originManifest(), prefetchStaticSnapshots(), exportMetaDirectory(), devLocalhostCsp()],
   base: BASE,
   build: { target: 'esnext', outDir: 'dist' },
 });

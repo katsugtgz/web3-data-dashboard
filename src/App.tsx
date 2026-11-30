@@ -9,16 +9,13 @@ import { DashboardHeader } from './components/DashboardHeader';
 import { AppSidebarNav, MainPanels } from './components/DashboardPanels';
 import { Toast } from './components/Toast';
 import { useAgentProfile } from './hooks/useAgentProfile';
-import { useAirdropFeed } from './hooks/useAirdropFeed';
+import { useActiveDashboardFeeds } from './hooks/useActiveDashboardFeeds';
 import { useAirdropFilters } from './hooks/useAirdropFilters';
 import { useCopyBriefController } from './hooks/useCopyBriefController';
 import { useDashboardDerived } from './hooks/useDashboardDerived';
 import { getTabGroupMeta, useDashboardTabs } from './hooks/useDashboardTabs';
 import { useDetailSelection, useDropsDetailSelection } from './hooks/useDetailSelection';
-import { useDropsFilters } from './hooks/useDropsFilters';
-import { useFeed } from './hooks/useFeed';
-import { useMarkets } from './hooks/useMarkets';
-import { useSourcesHealth } from './hooks/useSourcesHealth';
+import { useDropsFilterControls, useDropsFilters } from './hooks/useDropsFilters';
 import { useTheme } from './hooks/useTheme';
 import { isCardSaved, useWatchlist } from './hooks/useWatchlist';
 import { indexRadarCards } from './lib/feedDisplay';
@@ -32,6 +29,20 @@ const EMPTY_CARDS: Card[] = [];
 const EMPTY_TGE: Tge[] = [];
 
 export default function App() {
+  const dropsSearchRef = useRef<HTMLInputElement>(null);
+  const airdropSearchRef = useRef<HTMLInputElement>(null);
+  const marketSearchRef = useRef<HTMLInputElement>(null);
+  const metaSearchRef = useRef<HTMLInputElement>(null);
+
+  const [contributionOpen, setContributionOpen] = useState(false);
+  const handleOpenContribution = useCallback(() => setContributionOpen(true), []);
+  const handleCloseContribution = useCallback(() => setContributionOpen(false), []);
+
+  const { tab, visitedTabs, tabRefs, tabbarRef, selectTab, onTabKey } = useDashboardTabs({
+    searchRefs: { drops: dropsSearchRef, airdrops: airdropSearchRef, meta: metaSearchRef, markets: marketSearchRef },
+    isModalOpen: () => Boolean(detail) || dropsDetail !== null || copyFlow.profileOpen || contributionOpen,
+  });
+
   const reconcileCardsRef = useRef<((nextCards: readonly Card[]) => void) | null>(null);
   const handleAirdropCardsChange = useCallback((nextCards: readonly Card[]) => {
     reconcileCardsRef.current?.(nextCards);
@@ -42,18 +53,14 @@ export default function App() {
     reconcileDropsRef.current?.(nextItems);
   }, []);
 
-  const drops = useFeed(handleFeedItemsChange);
-  const airdrops = useAirdropFeed(handleAirdropCardsChange);
+  const controls = useDropsFilterControls(tab === 'drops');
+  const { drops, airdrops, market, sourceHealth, activeLoading, refresh } = useActiveDashboardFeeds({
+    tab, sort: controls.sort, onItemsChange: handleFeedItemsChange, onCardsChange: handleAirdropCardsChange,
+  });
   const cards = airdrops.feed?.cards ?? EMPTY_CARDS;
   const radarIndex = useMemo(() => indexRadarCards(cards), [cards]);
-  const {
-    markets,
-    loading: marketsLoading,
-    failed: marketsFailed,
-    isLiveApi: marketsIsLiveApi,
-    refresh: refreshMarkets,
-  } = useMarkets();
-  const { sources, loading: sourcesLoading, isLiveApi: sourcesIsLiveApi, failed: sourcesFailed, refresh: refreshSources } = useSourcesHealth();
+  const { markets, loading: marketsLoading, failed: marketsFailed, isLiveApi: marketsIsLiveApi } = market;
+  const { sources, loading: sourcesLoading, failed: sourcesFailed, isLiveApi: sourcesIsLiveApi } = sourceHealth;
   const {
     saved,
     doneTasks,
@@ -110,22 +117,8 @@ export default function App() {
     };
   }, [reconcileDetailCards, reconcileWatchlistCards]);
 
-  const dropsSearchRef = useRef<HTMLInputElement>(null);
-  const airdropSearchRef = useRef<HTMLInputElement>(null);
-  const marketSearchRef = useRef<HTMLInputElement>(null);
-  const metaSearchRef = useRef<HTMLInputElement>(null);
-
-  const [contributionOpen, setContributionOpen] = useState(false);
-  const handleOpenContribution = useCallback(() => setContributionOpen(true), []);
-  const handleCloseContribution = useCallback(() => setContributionOpen(false), []);
-
-  const { tab, visitedTabs, tabRefs, tabbarRef, selectTab, onTabKey } = useDashboardTabs({
-    searchRefs: { drops: dropsSearchRef, airdrops: airdropSearchRef, meta: metaSearchRef, markets: marketSearchRef },
-    isModalOpen: () => Boolean(detail) || dropsDetail !== null || copyFlow.profileOpen || contributionOpen,
-  });
-
   const airdropFilters = useAirdropFilters(cards, saved, TYPE_MAP);
-  const dropsFilters = useDropsFilters(drops.items, tab === 'drops');
+  const dropsFilters = useDropsFilters(drops.items, controls);
   const { flushHashSync } = dropsFilters;
 
   const handleSelectTab = useCallback(
@@ -139,13 +132,6 @@ export default function App() {
   );
 
   const mainRef = useRef<HTMLElement>(null);
-
-  const handleRefresh = useCallback(() => {
-    drops.refresh();
-    airdrops.refresh();
-    refreshMarkets();
-    refreshSources();
-  }, [drops, airdrops, refreshMarkets, refreshSources]);
 
   /** Radar cross-link: leave the drawer, switch to the Airdrops tab, and open the matched curated card. */
   const handleOpenRadar = useCallback(
@@ -207,13 +193,13 @@ export default function App() {
             activeSectionGroup={activeTabMeta.group}
             cardCount={totalCount}
             fetchedAt={headerFetchedAt}
-            loading={drops.loading || airdrops.loading || marketsLoading}
+            loading={activeLoading}
             failed={headerFailed}
             isLiveApi={headerIsLiveApi}
             isStale={headerStale}
             isMarketTab={isMarketTab}
             resolvedTheme={theme.resolved}
-            onRefresh={handleRefresh}
+            onRefresh={refresh}
             onOpenContribution={handleOpenContribution}
             onOpenProfile={copyFlow.openProfile}
             onToggleTheme={theme.toggle}
@@ -228,6 +214,7 @@ export default function App() {
               totalCount: drops.items.length,
               pendingCount: drops.pendingCount,
               generatedAt: drops.generatedAt,
+              snapshot: !drops.isLiveApi && drops.generatedAt !== null,
               xUnavailable,
               loading: drops.loading,
               failed: drops.failed,

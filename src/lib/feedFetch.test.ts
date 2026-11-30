@@ -29,7 +29,7 @@ describe('fetchFeedPages', () => {
     const calls: { path: string; etag: string | null | undefined }[] = [];
     const fetcher: FeedFetcher = async (path, etag) => {
       calls.push({ path, etag });
-      if (path === '/feed.json') {
+      if (path === '/feed.json?sort=score&limit=100') {
         const body: FeedResponse = {
           generatedAt: 100,
           items: [],
@@ -37,7 +37,7 @@ describe('fetchFeedPages', () => {
         };
         return { status: 200, body, etag: '"e1"', source: 'api' };
       }
-      if (path === '/feed.json?cursor=score%7C0.9%7C100%7Cnoise_1&limit=100') {
+      if (path === '/feed.json?sort=score&limit=100&cursor=score%7C0.9%7C100%7Cnoise_1') {
         const body: FeedResponse = {
           generatedAt: 200,
           items: [makeFeedItem('drop_1', 200)],
@@ -54,9 +54,9 @@ describe('fetchFeedPages', () => {
 
     const res = await fetchFeedPages('"prev"', undefined, fetcher);
     expect(calls).toEqual([
-      { path: '/feed.json', etag: '"prev"' },
-      { path: '/feed.json?cursor=score%7C0.9%7C100%7Cnoise_1&limit=100', etag: null },
-      { path: '/feed.json?cursor=score%7C0.5%7C200%7Cdrop_1&limit=99', etag: null },
+      { path: '/feed.json?sort=score&limit=100', etag: '"prev"' },
+      { path: '/feed.json?sort=score&limit=100&cursor=score%7C0.9%7C100%7Cnoise_1', etag: null },
+      { path: '/feed.json?sort=score&limit=99&cursor=score%7C0.5%7C200%7Cdrop_1', etag: null },
     ]);
     expect(res.status).toBe(200);
     if (res.status === 200) {
@@ -90,7 +90,7 @@ describe('fetchFeedPages', () => {
 
   test('stops cleanly and clears etag when a continuation page falls back to snapshot', async () => {
     const fetcher: FeedFetcher = async path => {
-      if (path === '/feed.json') {
+      if (path === '/feed.json?sort=score&limit=100') {
         return {
           status: 200,
           body: { generatedAt: 100, items: [makeFeedItem('drop_1', 100)], cursor: 'score|0.8|100|n1' },
@@ -117,7 +117,7 @@ describe('fetchFeedPages', () => {
 
   test('preserves cursor when continuation page cap is hit, resumes to 5501st row, and guards repeated cursors', async () => {
     const paginatedFetcher: FeedFetcher = async path => {
-      if (path === '/feed.json') {
+      if (path === '/feed.json?sort=score&limit=100') {
         return { status: 200, body: { generatedAt: 100, items: [], cursor: 'c1' }, etag: '"e0"', source: 'api' };
       }
       const m = path.match(/cursor=c(\d+)/);
@@ -180,7 +180,7 @@ describe('fetchFeedPages', () => {
 describe('createFeedSession', () => {
   test('resumes across more than 10 continuation pages and carries leftover cursors across polls when maxChunksPerPoll is exceeded', async () => {
     const fetcher: FeedFetcher = async path => {
-      if (path === '/feed.json') {
+      if (path === '/feed.json?sort=score&limit=100') {
         return { status: 200, body: { generatedAt: 100, items: [], cursor: 'c1' }, etag: '"e0"', source: 'api' };
       }
       const idx = Number(path.match(/cursor=c(\d+)/)?.[1] ?? '0');
@@ -230,7 +230,7 @@ describe('createFeedSession', () => {
       expect(poll2.body.items.map(i => i.id)).toEqual(['drop_5501']);
       expect(poll2.body.cursor).toBeUndefined();
     }
-    expect(steppedCalls[11]).toBe('/feed.json?cursor=c11&limit=100');
+    expect(steppedCalls[11]).toBe('/feed.json?sort=score&limit=100&cursor=c11');
   });
 
   test('validates ETags across all continuation pages instead of short-circuiting on page 1 304', async () => {
@@ -238,7 +238,7 @@ describe('createFeedSession', () => {
     const calls: { path: string; etag: string | null | undefined }[] = [];
     const fetcher: FeedFetcher = async (path, etag) => {
       calls.push({ path, etag });
-      if (path === '/feed.json') {
+      if (path === '/feed.json?sort=score&limit=100') {
         if (etag === '"p1-v1"') return { status: 304 };
         return {
           status: 200,
@@ -286,14 +286,14 @@ describe('createFeedSession', () => {
     const r4 = await session.fetch();
     expect(r4).toEqual({ status: 304 });
     expect(calls.slice(-2)).toEqual([
-      { path: '/feed.json', etag: '"p1-v1"' },
-      { path: '/feed.json?cursor=c1&limit=100', etag: '"p2-v2"' },
+      { path: '/feed.json?sort=score&limit=100', etag: '"p1-v1"' },
+      { path: '/feed.json?sort=score&limit=100&cursor=c1', etag: '"p2-v2"' },
     ]);
   });
 
   test('preserves complete displayed feed across partial multi-poll scans and returns complete body even when all ETags match', async () => {
     const fetcher: FeedFetcher = async (path, etag) => {
-      if (path === '/feed.json') {
+      if (path === '/feed.json?sort=score&limit=100') {
         if (etag === '"e0"') return { status: 304 };
         return { status: 200, body: { generatedAt: 100, items: [], cursor: 'c1' }, etag: '"e0"', source: 'api' };
       }
@@ -379,7 +379,7 @@ describe('createFeedSession', () => {
 
     const fetcher: FeedFetcher = async (path, etag) => {
       seenEtags.push({ path, etag });
-      if (path === '/feed.json') {
+      if (path === '/feed.json?sort=score&limit=100') {
         if (etag === '"p1"') return { status: 304 };
         return {
           status: 200,
@@ -458,7 +458,7 @@ describe('createFeedSession', () => {
           source: 'snapshot',
         };
       }
-      if (path === '/feed.json') {
+      if (path === '/feed.json?sort=score&limit=100') {
         if (etag === '"e-live"') return { status: 304 };
         return {
           status: 200,
@@ -487,4 +487,26 @@ describe('createFeedSession', () => {
     expect(next).toEqual({ status: 304 });
     expect(seenEtags[seenEtags.length - 1]).toBe('"e-live"');
   });
+});
+
+test('each sort owns its root, cursor, resume and polling validators', async () => {
+  const calls: string[] = [];
+  const fetcher: FeedFetcher = async (path, etag) => {
+    const q = new URL(path, 'https://example.test').searchParams;
+    const sort = q.get('sort');
+    if (!sort) throw new Error('sort missing in ' + path);
+    const page = q.get('cursor') ?? 'root';
+    calls.push(`${sort}/${page}/${etag ?? '-'}`);
+    const tag = `"${sort}-${page}"`;
+    if (etag === tag) return { status: 304 };
+    return { status: 200, source: 'api', etag: tag, body: { generatedAt: 3,
+      items: [makeFeedItem(sort + '-' + page)], ...(page === 'root' ? {cursor: sort+'|2'} : {}) } };
+  };
+  const top = createFeedSession(fetcher, {sort:'score'});
+  const recent = createFeedSession(fetcher, {sort:'new'});
+  for (const session of [top, recent, recent, top]) await session.fetch();
+  expect(calls).toEqual([
+    'score/root/-','score/score|2/-','new/root/-','new/new|2/-',
+    'new/root/"new-root"','new/new|2/"new-new|2"','score/root/"score-root"','score/score|2/"score-score|2"'
+  ]);
 });

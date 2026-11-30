@@ -1805,7 +1805,7 @@ describe('structured curated enrichment (Pendle, Merkl, AirdropAlert active aird
     // Markdown heading, bold, link and image reduced to plain prose.
     expect(infinit.description).toBe('Season 2 Join INFINIT points on Galxe.');
     expect(infinit.best.ty).toBe('points');
-    expect(infinit.tasks?.[0]).toMatchObject({ type: 'points', status: 'OPEN', cost: 0, url: 'https://app.galxe.com/quest/Infinit_Labs/GCinfinit' });
+    expect(infinit.tasks?.[0]).toMatchObject({ type: 'points', status: 'OPEN', cost: -1, url: 'https://app.galxe.com/quest/Infinit_Labs/GCinfinit' });
     expect(infinit.g).toBe('A');
 
     const plat = feed.cards[1];

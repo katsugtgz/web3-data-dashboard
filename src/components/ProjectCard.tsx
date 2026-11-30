@@ -1,3 +1,4 @@
+import { ParticipationFacts } from './ParticipationFacts';
 import { cardStatusLabel } from '../lib/labels';
 import type { Badge, Card, FitKey } from '../../shared/types';
 import {
@@ -282,8 +283,6 @@ function ProjectChipRow({ tags, riskLabel }: { tags: ProjectTag[]; riskLabel?: s
 }
 
 function CardBestTask({ card: c, onDetails }: { card: Card; onDetails: (card: Card) => void }) {
-  const mins = c.best.m && c.best.m !== '—' ? ` · ${c.best.m}` : '';
-  const cost = c.best.c !== 'Free' ? `${c.best.c}${mins}` : `Free${mins}`;
   const href = normalizeExternalUrl(c.url);
 
   return (
@@ -297,7 +296,8 @@ function CardBestTask({ card: c, onDetails }: { card: Card; onDetails: (card: Ca
           <span className="best-name">{c.best.n}</span>
           {c.best.ty && <span className="typetip">{c.best.ty}</span>}
         </div>
-        <span className="subs mono">{cost}</span>
+        <ParticipationFacts card={c} />
+        {c.best.m && c.best.m !== '—' && c.best.m !== 'Unknown' && <span className="subs mono">Time: {c.best.m}</span>}
       </div>
       {href ? (
         <a className="btn btn-sm btn-tonal" href={href} target="_blank" rel="noopener noreferrer">

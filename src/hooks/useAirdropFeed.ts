@@ -18,7 +18,7 @@ export interface AirdropFeedState {
 }
 
 /** Polls /airdrops.json with ETag support. Pauses in background tabs and keeps the last loaded list on error. */
-export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void): AirdropFeedState {
+export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void, enabled = true): AirdropFeedState {
   const [feed, setFeed] = useState<AirdropFeed | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -89,8 +89,9 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void)
           publishFeed(sanitized);
           setIsLiveApi(res.source === 'api');
         }
-        poll.settle(true);
-        setFailed(false);
+        const failedLive = res.status === 200 && res.liveFailed === true;
+        poll.settle(!failedLive);
+        setFailed(failedLive);
         if (mode !== 'background') setLoading(false);
       })
       .catch(() => {
@@ -106,7 +107,7 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void)
     fetchNowRef.current = fetchNow;
   }, [fetchNow]);
 
-  poll.useInterval(fetchNowRef, POLL_MS);
+  poll.useInterval(fetchNowRef, POLL_MS, enabled);
 
   const refresh = useCallback(() => fetchNow('manual'), [fetchNow]);
   const getVisibleCards = useCallback(() => {
@@ -114,7 +115,5 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void)
     return (feedRef.current?.cards ?? []).filter(card => isOpportunityCardCurrent(card, now));
   }, []);
 
-  // A failed refresh must not keep the stale feed labelled "Live API";
-  // consumers already render their failed branches off `failed`.
-  return { feed, loading, failed, isLiveApi: isLiveApi && !failed, refresh, getVisibleCards };
+  return { feed, loading, failed: failed || feed?.refreshFailed === true, isLiveApi, refresh, getVisibleCards };
 }

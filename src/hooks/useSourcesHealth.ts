@@ -6,7 +6,7 @@ import { createPollLifecycle, type PollMode } from '../lib/polling';
 
 const SOURCES_POLL_MS = 180_000;
 
-export function useSourcesHealth() {
+export function useSourcesHealth(enabled = true) {
   const [sources, setSources] = useState<SourceHealth[]>([]);
   const [loading, setLoading] = useState(true);
   const [isLiveApi, setIsLiveApi] = useState(false);
@@ -34,8 +34,9 @@ export function useSourcesHealth() {
           setSources(res.body.filter(s => !isGamblingSourceHandle(s.handle)));
           setIsLiveApi(res.source === 'api');
         }
-        poll.settle(true);
-        setFailed(false);
+        const failedLive = res.status === 200 && res.liveFailed === true;
+        poll.settle(!failedLive);
+        setFailed(failedLive);
         setLoading(false);
       })
       .catch(() => {
@@ -52,8 +53,8 @@ export function useSourcesHealth() {
     fetchNowRef.current = fetchNow;
   }, [fetchNow]);
 
-  poll.useInterval(fetchNowRef, SOURCES_POLL_MS);
+  poll.useInterval(fetchNowRef, SOURCES_POLL_MS, enabled);
 
   const refresh = useCallback(() => fetchNow('manual'), [fetchNow]);
-  return { sources, loading, isLiveApi: isLiveApi && !failed, failed, refresh };
+  return { sources, loading, isLiveApi, failed, refresh };
 }
