@@ -2,10 +2,10 @@ import { withOpportunities } from '../shared/opportunities';
 import { isPublicDropNoise } from '../shared/dropNoise';
 import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { findGamblingAirdropViolations, findGamblingFeedViolations } from '../shared/gamblingFilter';
+import { findGamblingAirdropViolations, findGamblingFeedViolations, isGamblingSourceHandle } from '../shared/gamblingFilter';
 import { withOfficialTestnets } from '../shared/officialTestnets';
 import { filterPublicMarkets } from '../shared/publicMarkets';
-import type { AirdropFeed, FeedResponse, MarketsResponse } from '../shared/types';
+import type { AirdropFeed, FeedResponse, MarketsResponse, SourceHealth } from '../shared/types';
 import { checkTaskRefs } from './check-task-refs.mts';
 
 const REQUIRED_SNAPSHOT_VALIDATORS: readonly [string, (data: unknown) => boolean][] = [
@@ -97,7 +97,12 @@ export async function copyAndValidateSnapshots(srcDir: string, destDir: string, 
   const feed = JSON.parse(await readFile(feedPath, 'utf8')) as FeedResponse;
   const cleanItems = feed.items.filter(item => !isPublicDropNoise(item));
   if (!cleanItems.length) throw new Error('No public Drops after opportunity filtering; refusing empty Pages snapshot');
+  const sourcesPath = join(destDir, 'sources.json');
+  const sources = JSON.parse(await readFile(sourcesPath, 'utf8')) as SourceHealth[];
+  const cleanSources = sources.filter(s => !isGamblingSourceHandle(s.handle));
+  if (!cleanSources.length) throw new Error('No supported sources in Pages snapshot');
   await Promise.all([
+    ...(cleanSources.length === sources.length ? [] : [writeFile(sourcesPath, JSON.stringify(cleanSources))]),
     writeFile(airdropPath, JSON.stringify(withOpportunities(withOfficialTestnets(airdrops), [], now))),
     writeFile(marketPath, JSON.stringify(markets)),
     ...(cleanItems.length === feed.items.length ? [] : [writeFile(feedPath, JSON.stringify({...feed, items: cleanItems}))]),

@@ -30,3 +30,9 @@ TDD: at baseline `06e53d5`, the Nodiens, ZetaChain and Muse parser cases returne
 5. Public endpoints and Pages are separate releases. If stale terms or misclassification are reported, remove/fix the specific reviewed campaign (or expire its review window), rebuild/redeploy normally, then verify both surfaces. If feed filtering would leave an empty snapshot, the build refuses publication instead of overwriting the previous good one.
 
 This change does not claim that production D1 has been queried, backfilled, or deployed.
+
+### Public policy regression checks
+
+- The shared filter recognizes normal encoded paths, SPA hash routes, Telegram preview links and gambling provenance assets. Worker cache revision 4 avoids replaying previously cached bodies; frontend hooks still filter old live and fallback data. The Bun host sanitizes its own fallback JSON even if it starts from an older bundle. Pages still validates snapshots before publication.
+- The committed Jupiter snapshot had a paid Gacha task; only that task was removed. [Jupiter's 25-USDC pack](https://jup.ag/gacha/packs/ejup_poke_25) confirms paid random packs with a USDC buyback; [GIWATER's docs](https://www.giwater.finance/docs/guide/gacha) describe test USDC and test-only values. Neither “gacha” nor free collectibles alone are blocked.
+- Local Chromium exercised both a seeded dirty API and a seeded dirty fallback: Polymarket searches on Drops and Airdrops found no listing; the old Predictions hash/sidebar and seeded legacy crypto row did not render. A normal Bitcoin row and the verified Other offers still rendered. This is not a production deployment check.

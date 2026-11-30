@@ -1,4 +1,4 @@
-import { filterGamblingAirdropFeed } from '../../shared/gamblingFilter';
+import { filterGamblingAirdropFeed, isGamblingSourceHandle } from '../../shared/gamblingFilter';
 import { readPublicCampaignObservations } from './sources/opportunities';
 import { withOpportunities } from '../../shared/opportunities';
 import { MARKET_SECTIONS_ORDER } from '../../shared/constants';
@@ -795,15 +795,13 @@ function parseFeedParams(url: URL): CanonicalFeedParams {
 export function buildCacheKey(requestUrl: string | URL): Request {
   const url = typeof requestUrl === 'string' ? new URL(requestUrl) : requestUrl;
   const base = `${url.origin}${url.pathname}`;
-  // Do not serve old cached public market content or a pre-checklist airdrop body.
-  if (url.pathname === '/markets.json' || url.pathname === '/airdrops.json') {
-    return new Request(`${base}?__radar_public=${url.pathname === '/airdrops.json' ? 3 : 2}`, { method: 'GET' });
-  }
+  // A new filter revision must not reuse edge bodies from before the policy.
+  const revision = '4';
   if (url.pathname !== '/feed.json') {
-    return new Request(base, { method: 'GET' });
+    return new Request(`${base}?__radar_public=${revision}`, { method: 'GET' });
   }
   const p = parseFeedParams(url);
-  const canonical = new URLSearchParams({ __radar_public: '3' });
+  const canonical = new URLSearchParams({ __radar_public: revision });
   if (p.cursor) canonical.set('cursor', p.cursor);
   if (p.limit !== 100) canonical.set('limit', String(p.limit));
   if (p.risk !== 'include') canonical.set('risk', p.risk);
@@ -946,7 +944,7 @@ export default {
     if (url.pathname === '/sources.json') {
       return stripBodyIfHead(
         await handleCachedJson(request, ctx, cacheControl, async () => {
-          const list = await querySourcesHealth(env.DB);
+          const list = (await querySourcesHealth(env.DB)).filter(s => !isGamblingSourceHandle(s.handle));
           const body = JSON.stringify(list);
           return { body };
         }),
@@ -956,7 +954,10 @@ export default {
     if (url.pathname === '/sources/candidates.json') {
       return stripBodyIfHead(
         await handleCachedJson(request, ctx, cacheControl, async () => {
-          const list = await getTopCandidates(env.DB, 50);
+          const list = (await getTopCandidates(env.DB, 50))
+            .filter(s => !isGamblingSourceHandle(s.handle))
+            .map(s => ({ ...s, fromSources: s.fromSources.filter(id => !isGamblingSourceHandle(id)) }))
+            .filter(s => s.fromSources.length >= 2);
           const body = JSON.stringify(list);
           return { body };
         }),

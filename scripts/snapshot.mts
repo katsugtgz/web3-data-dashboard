@@ -20,6 +20,7 @@ import {
   filterGamblingFeedItems,
   findGamblingAirdropViolations,
   findGamblingFeedViolations,
+  isGamblingSourceHandle,
 } from '../shared/gamblingFilter';
 import { FETCH_TIMEOUT_MS, USER_AGENT } from '../worker/src/lib/format';
 import {
@@ -879,7 +880,8 @@ export function validateSnapshotBundle(bundle: SnapshotBundle): SerializedSnapsh
   if (!Array.isArray(bundle.feed?.items) || bundle.feed.items.length === 0) {
     throw new Error('Snapshot validation failed: feed.items is empty');
   }
-  if (!Array.isArray(bundle.sources) || bundle.sources.length === 0) {
+  const sources = Array.isArray(bundle.sources) ? bundle.sources.filter(s => !isGamblingSourceHandle(s.handle)) : [];
+  if (sources.length === 0) {
     throw new Error('Snapshot validation failed: sources is empty');
   }
 
@@ -887,7 +889,7 @@ export function validateSnapshotBundle(bundle: SnapshotBundle): SerializedSnapsh
     airdropsJson: JSON.stringify(bundle.airdrops),
     marketsJson: JSON.stringify(bundle.markets),
     feedJson: JSON.stringify(bundle.feed),
-    sourcesJson: JSON.stringify(bundle.sources),
+    sourcesJson: JSON.stringify(sources),
   };
 
   for (const [name, json] of [

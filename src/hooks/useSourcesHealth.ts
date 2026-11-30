@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isGamblingSourceHandle } from '../../shared/gamblingFilter';
 import type { SourceHealth } from '../../shared/types';
 import { getJson } from '../lib/api';
 import { createPollLifecycle, type PollMode } from '../lib/polling';
@@ -30,7 +31,7 @@ export function useSourcesHealth() {
           }
           hasLiveRef.current = res.source === 'api';
           etagRef.current = res.etag;
-          setSources(res.body);
+          setSources(res.body.filter(s => !isGamblingSourceHandle(s.handle)));
           setIsLiveApi(res.source === 'api');
         }
         poll.settle(true);

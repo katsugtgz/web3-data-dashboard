@@ -116,6 +116,36 @@ describe('static site', () => {
     expect(icon.headers.get('cache-control')).toBe('public, max-age=300');
   });
 
+  test('does not serve legacy or manually mounted gambling snapshots raw', async () => {
+    const staleDist = makeDist();
+    const { db, handle } = makeApp({ distDir: staleDist });
+    try {
+      writeFileSync(join(staleDist,'data','airdrops.json'), JSON.stringify({
+        fetchedAt:T0, cards:[{id:'legacy:polymarket',n:'Polymarket',url:'https://polymarket.com'}, {id:'known-safe', n:'Network faucet', b:[]}], tge:[]
+      }));
+      writeFileSync(join(staleDist,'data','feed.json'), JSON.stringify({
+        generatedAt:T0, items:[{id:'p', project:'Polymarket',summary:'Claim your points'}, {id:'f', project:'Network Faucet',summary:'Join the testnet'}],
+      }));
+      writeFileSync(join(staleDist,'data','markets.json'), JSON.stringify({
+        generatedAt:T0, sections:[
+          {id:'predictions', rows:[{cells:['Polymarket']}]},
+          {id:'crypto', rows:[{id:'danger',cells:['Neutral'],href:'https://jup.ag/#/prediction'},{id:'ok',cells:['Test asset']}]},
+        ],
+      }));
+      const cards = await (await handle(new Request('http://radar.test/data/airdrops.json'))).json() as {cards:{id:string}[]};
+      expect(cards.cards.map(c=>c.id)).toEqual(['known-safe']);
+      const drops = await (await handle(new Request('http://radar.test/data/feed.json'))).json() as {items:{id:string}[]};
+      expect(drops.items.map(i=>i.id)).toEqual(['f']);
+      const markets = await (await handle(new Request('http://radar.test/data/markets.json'))).json() as {sections:{id:string;rows:{id:string}[]}[]};
+      expect(markets.sections.map(s=>[s.id,s.rows.map(r=>r.id)])).toEqual([['crypto',['ok']]]);
+      const alias = await handle(new Request('http://radar.test/data//%61irdrops.json',{method:'HEAD'}));
+      expect(alias.status).toBe(200);
+      expect(await alias.text()).toBe('');
+    } finally {
+      db.close(); rmSync(staleDist,{recursive:true,force:true});
+    }
+  });
+
   test.each([
     '/assets/missing.js',
     '/missing.css',

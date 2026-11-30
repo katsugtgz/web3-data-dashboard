@@ -333,3 +333,39 @@ describe('gambling / betting / casino hard filter', () => {
     expect(findGamblingFeedViolations({ items }).length).toBe(2);
   });
 });
+
+test('normal public URL variants reject encoded and hash-routed gambling without blocking testnet and forecasts', () => {
+  for (const url of [
+    'https://jup.ag/%70redictions',
+    'https://jup.ag/#/prediction/world-cup',
+    'https://jup.ag/#!/prediction/world-cup',
+    'https://t.me/s/Polymarket/123',
+  ]) expect(isGamblingTaskUrl(url)).toBe(true);
+  for (const url of [
+    'https://test.giwater.finance/gacha',
+    'https://jup.ag/#/lend/earn',
+    'https://docs.example.net/posts#predictions',
+    'https://docs.example.net/faucet?campaign=free',
+  ]) expect(isGamblingTaskUrl(url)).toBe(false);
+});
+
+test('public provenance fields do not send clients to gambling sources', () => {
+  const clean = makeFeedItem({id:'faucet',project:'Safe faucet'});
+  expect(isGamblingFeedItem(clean)).toBe(false);
+  expect(isGamblingFeedItem({...clean,sources:[{...clean.sources[0],postUrl:'https://t.me/s/Polymarket/123'}]})).toBe(true);
+  expect(isGamblingCard(makeCard({n:'Safe-looking campaign', ogImage:'https://polymarket.com/share.png'}))).toBe(true);
+  expect(isGamblingCard(makeCard({n:'Network faucet', ogImage:'https://example.com/share.png'}))).toBe(false);
+});
+
+test('Jupiter paid random packs are filtered without blocking Jupiter Lend or test-only GIWATER', () => {
+  const base = makeCard({ n: 'Jupiter', url: 'https://jup.ag/' });
+  const lending = { ...base.tasks![0], url: 'https://jup.ag/lend/earn' };
+  const paidPack = { ...lending, title: 'Gacha', type: 'mint', url: 'https://jup.ag/?refId=example', cost: 25 };
+  const testPack = { ...paidPack, url: 'https://test.giwater.finance/gacha' };
+  expect(isGamblingTask(paidPack)).toBe(true);
+  expect(isGamblingTask(testPack)).toBe(false);
+  expect(isGamblingTaskUrl('https://jup.ag/gacha/packs/ejup_poke_25')).toBe(true);
+  expect(isGamblingTaskUrl('https://jup.ag/gacha/packs/troll-community')).toBe(false);
+  const feed = {cards:[{...base,tasks:[lending,paidPack]}],tge:[],counts:{active:1,preToken:1},fetchedAt:1};
+  expect(filterGamblingAirdropFeed(feed).cards[0].tasks).toEqual([lending]);
+});

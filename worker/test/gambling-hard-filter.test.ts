@@ -278,3 +278,21 @@ describe('gambling / betting / casino end-to-end hard filters', () => {
     }
   });
 });
+
+test('public source health and recommendations suppress retired gambling feeds, not ordinary channels', async () => {
+  const {db,sqlite}=createTestD1();
+  try {
+    for (const handle of ['polymarket','testnet_gems']) {
+      await db.prepare('INSERT INTO sources(id,platform,handle,lang,trust,enabled) VALUES(?,?,?,?,?,1)').bind('telegram:'+handle,'telegram',handle,'en',0.8).run();
+      await db.prepare('INSERT INTO source_candidates(handle,mentions,first_seen,last_seen,from_sources) VALUES(?,?,?,?,?)').bind(handle,2,NOW,NOW,'["telegram:normal","telegram:ordinary"]')
+        .run();
+    }
+    for (const path of ['/sources.json','/sources/candidates.json']) {
+      const res=await worker.fetch(new Request('https://radar.test'+path), { DB: db }, EXEC_CTX);
+      expect(res.status).toBe(200);
+      expect((await res.json() as {handle:string}[]).map(s=>s.handle)).toEqual(['testnet_gems']);
+    }
+  } finally {
+    sqlite.close();
+  }
+});
