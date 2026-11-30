@@ -1,0 +1,19 @@
+{
+  "profileId": "Profile 2",
+  "spaceName": "giwater-loop-tasks",
+  "accountHint": "up.id",
+  "address": "0xYourWalletAddress",
+  "rpcUrl": "https://sepolia-rpc.giwa.io",
+  "explorerApi": "https://sepolia-explorer.giwa.io/api/v2",
+  "site": "https://test.giwater.finance",
+  "gachaApi": "https://testnet-api.giwater.finance/gacha/pulls",
+  "swapFraction": 0.25,
+  "swapSellCandidates": ["BTC", "ETH", "USDC", "AAPL", "SKHY", "SPCX", "tAMM"],
+  "swapBuyCandidates": ["USDC", "ETH", "BTC", "AAPL", "SKHY", "SPCX", "tAMM"],
+  "swapMinSell": 0.0001,
+  "depositAmount": "50",
+  "withdrawPct": 50,
+  "gachaPack": "Open Meteor Pack",
+  "dry": false,
+  "only": []
+}
