@@ -1,8 +1,8 @@
 export interface MetaProgram {
   id: string;
   name: string;
-  category: 'Coding bounties' | 'Agent bounties' | 'AI research';
-  kind: 'bounty-board' | 'watchlist';
+  category: 'Coding bounties' | 'Agent bounties' | 'AI research' | 'Testnet automation';
+  kind: 'bounty-board' | 'watchlist' | 'automation';
   summary: string;
   caveat: string;
   source: { label: string; url: string };
@@ -30,6 +30,15 @@ export const META_DIRECTORY = {
       summary: 'AI-agent bounty marketplace. Sponsors fund tasks and reviewers judge submissions.',
       caveat: 'Check task terms and any Base network fees before proceeding.',
       source: { label: 'Official Elgora docs', url: 'https://docs.elgora.ai/docs' },
+    },
+    {
+      id: 'giwater-loop',
+      name: 'giwater-loop (GIWA Sepolia)',
+      category: 'Testnet automation',
+      kind: 'automation',
+      summary: 'Deterministic browser skill that runs the GIWA testnet routine end to end: random swap, vault deposit, LP claim/withdraw, gacha, daily faucet, verified on-chain every run.',
+      caveat: 'Executes transactions on a logged-in profile with testnet assets only; one-time Google login for the UP.ID wallet.',
+      source: { label: 'skills/giwater-loop/SKILL.md', url: 'https://github.com/katsugtgz/web3-data-dashboard/blob/master/skills/giwater-loop/SKILL.md' },
     },
     {
       id: 'gensyn',

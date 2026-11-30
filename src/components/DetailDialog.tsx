@@ -4,6 +4,7 @@ import { orderDetailTasks, type OrderedDetailTask } from '../lib/detailTasks';
 import { buildCardMeta, cleanMetaText, describeDeadline } from '../lib/feedDisplay';
 import { hostnameLabel, normalizeExternalUrl, orDash } from '../lib/format';
 import { BADGE_LABEL } from '../lib/labels';
+import { automationForCard } from '../../shared/automations';
 import { extractTickerFallback, resolveOgPreview, type ProjectLogoIndex } from '../lib/visualAssets';
 import {
   cardLegacyStorageKey,
@@ -518,6 +519,28 @@ function DetailDialogBody({
           doneTasks={doneTasks}
           onToggleTask={onToggleTask}
         />
+
+        {(() => {
+          const automation = automationForCard(card.id);
+          if (!automation) return null;
+          return (
+            <section className="dlg-specs" aria-label="Automation">
+              <div className="dlg-section-head">
+                <div className="dlg-section-head-left">
+                  <h3>Automation</h3>
+                  <span className="countchip">agent skill</span>
+                </div>
+              </div>
+              <p>{automation.summary}</p>
+              <p className="note">{automation.caveat}</p>
+              <a className="link-btn" href={automation.skillUrl} target="_blank" rel="noopener noreferrer">
+                <span>Read skills/{automation.id}/SKILL.md</span>
+                <ExternalLinkIcon size={12} />
+                <span className="sr"> (opens in a new tab)</span>
+              </a>
+            </section>
+          );
+        })()}
 
         <section className="dlg-specs" aria-label="Project specifications">
           <div className="dlg-section-head">
