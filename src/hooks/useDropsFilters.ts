@@ -7,6 +7,40 @@ export type DropsSort = 'score' | 'new';
 export const DROPS_PAGE_STEP = 24;
 const HASH_SYNC_DEBOUNCE_MS = 250;
 
+export type ChainOption = [name: string, count: number];
+
+/** Every chain in the feed, most drops first (ties keep first-appearance order). No cap: a cut chain cannot be filtered. */
+export function buildChainOptions(items: readonly FeedItem[], activeChain: string): ChainOption[] {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    for (const c of item.chains) {
+      counts.set(c, (counts.get(c) ?? 0) + 1);
+    }
+  }
+  const options: ChainOption[] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  if (activeChain !== 'All' && !options.some(([name]) => name === activeChain)) {
+    options.push([activeChain, counts.get(activeChain) ?? 0]);
+  }
+  return options;
+}
+
+/**
+ * Chains shown in the strip. Past the top `max` window a chain is normally
+ * folded away, except while active or curated, so those stay one click away.
+ */
+export function visibleChainOptions(
+  options: readonly ChainOption[],
+  showAll: boolean,
+  isPinned: (name: string) => boolean,
+  max: number,
+): ChainOption[] {
+  const top = options.slice(0, max);
+  const rest = options.slice(max);
+  const pinned = rest.filter(([name]) => isPinned(name));
+  if (showAll) return [...top, ...pinned, ...rest.filter(([name]) => !isPinned(name))];
+  return pinned.length > 0 ? [...top, ...pinned] : top;
+}
+
 export interface ParsedHashParams {
   taskType: 'All' | TaskType;
   chain: string;
@@ -153,17 +187,8 @@ export function useDropsFilters(items: FeedItem[], isActive = true) {
   );
   const resetFilters = useCallback(() => updateFilters(() => DEFAULT_FILTERS), [updateFilters]);
 
-  const chainOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const item of items) {
-      for (const c of item.chains) {
-        counts.set(c, (counts.get(c) ?? 0) + 1);
-      }
-    }
-    const options = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
-    if (chain !== 'All' && !options.some(([name]) => name === chain)) options.push([chain, counts.get(chain) ?? 0]);
-    return options;
-  }, [items, chain]);
+  const chainOptions = useMemo(() => buildChainOptions(items, chain), [items, chain]);
+  const curatedChains = useMemo(() => new Set(items.flatMap(it => (it.curated ? it.chains : []))), [items]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -200,6 +225,7 @@ export function useDropsFilters(items: FeedItem[], isActive = true) {
     sort,
     query,
     chainOptions,
+    curatedChains,
     visible,
     rendered,
     remaining,

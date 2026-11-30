@@ -1,3 +1,4 @@
+import { withCuratedFeedItems } from '../../shared/officialTestnets';
 import type { FeedItem, FeedResponse } from '../../shared/types';
 import { getJson, type JsonFetchResult } from './api';
 import { mergeVisibleUpdates, selectPending } from './feedMerge';
@@ -312,6 +313,8 @@ export interface ReconciledFeedUpdate {
  * Reconciles a 200 `/feed.json` response against currently displayed items.
  * When `res.cursor` indicates a partial multi-poll scan and items are already
  * visible, preserves the current list intact until the scan finishes.
+ * Every fetched list passes through here, so this is where reviewed entries
+ * join the feed.
  */
 export function reconcileFeedUpdate(
   displayed: FeedItem[],
@@ -329,18 +332,19 @@ export function reconcileFeedUpdate(
     };
   }
 
+  const items = withCuratedFeedItems(res.items);
   if (mode !== 'background') {
     return {
-      items: res.items,
+      items,
       pending: [],
-      knownIds: new Set(res.items.map(it => it.id)),
+      knownIds: new Set(items.map(it => it.id)),
       generatedAt: res.generatedAt,
       preserved: false,
     };
   }
 
-  const queued = selectPending(res.items, knownIds);
-  const next = displayed.length === 0 ? res.items : mergeVisibleUpdates(displayed, res.items);
+  const queued = selectPending(items, knownIds);
+  const next = displayed.length === 0 ? items : mergeVisibleUpdates(displayed, items);
   return {
     items: next,
     pending: queued ?? [],

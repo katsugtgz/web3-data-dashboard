@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { filterGamblingFeedItems } from '../../shared/gamblingFilter';
+import { withCuratedFeedItems } from '../../shared/officialTestnets';
 import type { FeedItem, FeedResponse } from '../../shared/types';
 import { API_BASE } from '../lib/api';
 import { createFeedSession, reconcileFeedUpdate } from '../lib/feedFetch';
@@ -20,12 +21,19 @@ export interface FeedState {
   getVisibleItems: () => FeedItem[];
 }
 
+/**
+ * The prefetch cache as the initial list. The cache never passes through
+ * `reconcileFeedUpdate`, so reviewed entries are added here.
+ */
+export function initialFeedFromCache(cached: FeedResponse | undefined): FeedResponse | null {
+  if (!cached) return null;
+  const items = withCuratedFeedItems(filterGamblingFeedItems(cached.items));
+  return items === cached.items ? cached : { ...cached, items };
+}
+
 function getInitialFeed(): FeedResponse | null {
   if (API_BASE || typeof window === 'undefined') return null;
-  const cached = window.__RADAR_PREFETCH_RESOLVED__?.feed as FeedResponse | undefined;
-  if (!cached) return null;
-  const items = filterGamblingFeedItems(cached.items);
-  return items === cached.items ? cached : { ...cached, items };
+  return initialFeedFromCache(window.__RADAR_PREFETCH_RESOLVED__?.feed as FeedResponse | undefined);
 }
 
 function countUnseenPending(items: FeedItem[], pendingItems: FeedItem[]): number {

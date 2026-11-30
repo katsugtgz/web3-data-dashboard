@@ -104,6 +104,22 @@ describe('distribution summaries', () => {
     expect(mix.lastSeen).toEqual([900, 900]);
   });
 
+  test('summarizeDropMix leaves a reviewed entry out of the signal statistics', () => {
+    const reviewed: FeedItem = {
+      ...ITEM,
+      curated: true,
+      lastSeen: 950,
+      sources: [{ platform: 'feed', handle: 'Acme docs', postUrl: 'https://docs.acme.xyz', postedAt: 950 }],
+    };
+    const mix = summarizeDropMix([reviewed, ITEM]);
+
+    // No "today" bar and no "Feeds" segment for an editorial entry.
+    expect(mix.lastSeen).toEqual([ITEM.lastSeen]);
+    expect(mix.platforms.map(platform => [platform.id, platform.value])).toEqual([['telegram', 1]]);
+    expect(mix.corroboration.map(segment => segment.value)).toEqual([0, 1]);
+    expect(mix.verification.map(segment => segment.value)).toEqual([1, 0]);
+  });
+
   test('empty inputs produce empty charts instead of throwing', () => {
     const emptyDropMix = summarizeDropMix([]);
 

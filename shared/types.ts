@@ -180,6 +180,8 @@ export interface FeedItem {
   tvlUsd?: number;
   funding?: string;
   radarId?: string;
+  /** Reviewed editorial entry appended client-side. Listed like a drop, but left out of the signal statistics. */
+  curated?: boolean;
   surf?: { tier?: Grade; cardRank?: number };
   firstSeen: number;
   lastSeen: number;

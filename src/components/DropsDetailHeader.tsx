@@ -64,10 +64,16 @@ export function DropsDetailHeader({ item, title, visual, riskNotes, onDismiss }:
           </div>
         </div>
         <div className="dlg-head-actions">
-          <span className="feed-score-pill mono" title={`Signal confidence score ${item.score.toFixed(2)}`}>
-            <span className="feed-score-lbl">Score</span>
-            <span className="feed-score-val">{item.score.toFixed(2)}</span>
-          </span>
+          {item.curated ? (
+            <span className="feed-score-pill mono" title="Reviewed checklist from the official docs, not a tracked signal">
+              Reviewed
+            </span>
+          ) : (
+            <span className="feed-score-pill mono" title={`Signal confidence score ${item.score.toFixed(2)}`}>
+              <span className="feed-score-lbl">Score</span>
+              <span className="feed-score-val">{item.score.toFixed(2)}</span>
+            </span>
+          )}
           <button type="button" className="dlg-x" onClick={onDismiss} aria-label="Close drop details">
             <XIcon size={16} />
           </button>

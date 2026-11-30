@@ -1,4 +1,4 @@
-import type { AirdropFeed, Card, CardTask } from './types';
+import type { AirdropFeed, Card, CardTask, FeedItem } from './types';
 
 export const GIWA_PLAYGROUND_DOCS = 'https://docs.giwa.io/giwa-chain/en/get-started/giwa-playground';
 const GIWA_PLAYGROUND = 'https://sepolia-playground.giwa.io/';
@@ -6,6 +6,10 @@ const GIWA_FAUCET_DOCS = 'https://docs.giwa.io/giwa-chain/en/get-started/faucets
 const GIWA_SOURCE = 'GIWA Documentation';
 // Match the known live Radar card ID when this entry is synthesized offline.
 const GIWA_ID = 'asso7878:giwa~5e528b9d';
+export const GIWA_FEED_ID = 'curated:giwa-sepolia';
+// Review date of the checklist. It is also the entry's lastSeen, so "Sort: Newest" places
+// the entry by that day. The KPI statistics leave curated entries out.
+const GIWA_REVIEWED_AT = Date.UTC(2026, 10, 30);
 
 const GIWA_TASKS: ReadonlyArray<CardTask> = [
   { title: 'Claim test ETH from the official faucet', type: 'testnet', status: 'Testnet', cost: 0, timeMinutes: null, url: GIWA_FAUCET_DOCS, source: GIWA_SOURCE },
@@ -68,4 +72,45 @@ export function withOfficialTestnets(feed: AirdropFeed): AirdropFeed {
     cards: cards.map((card, idx) => card.r === idx + 1 ? card : { ...card, r: idx + 1 }),
     counts: { active: cards.length, preToken: cards.filter(card => !card.b?.includes('token')).length },
   };
+}
+
+function officialGiwaDrop(): FeedItem {
+  return {
+    id: GIWA_FEED_ID,
+    curated: true,
+    radarId: GIWA_ID,
+    project: 'GIWA',
+    domain: 'giwa.io',
+    chains: ['GIWA Sepolia'],
+    taskTypes: ['testnet'],
+    // Wording avoids "claim" and "wallet": those add a bogus human-required step to the agent brief.
+    summary:
+      'Official GIWA Sepolia Playground checklist from the GIWA docs: test ETH faucet, Dojang issuance, VerifiedToken (one per 24 hours) and a testnet UP ID. Test assets only, not an airdrop or reward.',
+    links: [
+      { url: GIWA_PLAYGROUND_DOCS, known: true },
+      { url: GIWA_FAUCET_DOCS, known: true },
+      { url: GIWA_PLAYGROUND, known: true },
+    ],
+    sources: [{ platform: 'feed', handle: GIWA_SOURCE, postUrl: GIWA_PLAYGROUND_DOCS, postedAt: GIWA_REVIEWED_AT }],
+    sourceCount: 1,
+    score: 0,
+    risk: { level: 'ok', reasons: [] },
+    verifiedDomain: true,
+    cost: 'Free',
+    firstSeen: GIWA_REVIEWED_AT,
+    lastSeen: GIWA_REVIEWED_AT,
+  };
+}
+
+/**
+ * Appends the reviewed GIWA checklist to a server list, so the Drops chain,
+ * task-type and search filters reach it.
+ *
+ * Always appended, also next to a live GIWA cluster. Skipping it while such a
+ * cluster is in the feed would make the entry appear and disappear between polls.
+ * ponytail: one curated entry. Add a list here when a second reviewed drop exists.
+ */
+export function withCuratedFeedItems(items: FeedItem[]): FeedItem[] {
+  if (items.some(it => it.id === GIWA_FEED_ID)) return items;
+  return [...items, officialGiwaDrop()];
 }

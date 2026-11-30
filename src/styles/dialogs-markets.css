@@ -661,6 +661,12 @@ dialog:is(#detail, #drops-detail) .dlg-sticky-head {
   margin-bottom: 0;
 }
 
+/* A scroll container has a flex min-height of 0, so in this column the preview
+   shrinks to a single line as soon as the drawer overflows. Keep it unshrunk. */
+.dlg-scroll-body .brief-preview {
+  flex: none;
+}
+
 /* Detail Drawer Sections */
 .dlg-brief-bar .chip {
   min-height: var(--size-element-md);
@@ -980,6 +986,39 @@ dialog:is(#detail, #drops-detail) .dlg-sticky-head {
 .dlg-specs .kv dd {
   min-width: 0;
   overflow-wrap: break-word;
+}
+
+/* Automation card: the same container as the Specifications card, so the
+   section reads as one block. The caveat carries its own label and the
+   SKILL.md link is the tonal button other external links use. The 14px
+   inset matches .dlg-specs .kv. */
+.dlg-automation-card {
+  display: grid;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+  background: var(--color-background-muted);
+  overflow-wrap: anywhere;
+}
+
+.dlg-automation-card p {
+  margin: 0;
+}
+
+.dlg-automation-label {
+  display: block;
+  margin-bottom: var(--spacing-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Grid item, so the button stays compact and its label wraps at narrow widths. */
+.dlg-automation-card .btn-tonal {
+  justify-self: start;
+  white-space: normal;
 }
 
 .dlg-spec-chains {

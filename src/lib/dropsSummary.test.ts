@@ -89,6 +89,23 @@ describe('summarizeDrops', () => {
     });
   });
 
+  test('leaves a reviewed entry out of every count', () => {
+    const reviewed = makeItem({
+      id: 'reviewed',
+      curated: true,
+      score: 0,
+      links: [{ url: 'https://docs.example.xyz', known: true }],
+    });
+
+    // Its known docs link is not a protocol link the tracker discovered.
+    expect(summarizeDrops([reviewed, makeItem({ id: 'tracked' })])).toEqual({
+      totalClusters: 1,
+      multiSourceCount: 0,
+      verifiedLinkCount: 0,
+      riskFlaggedCount: 0,
+    });
+  });
+
   test('handles boundary source counts and does not mutate input array', () => {
     const itemZero = makeItem({ id: 'zero', sourceCount: 0 });
     const itemNeg = makeItem({ id: 'neg', sourceCount: -1 });

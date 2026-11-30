@@ -1,6 +1,6 @@
 import { useState, type RefObject } from 'react';
 import { TASK_TYPES } from '../../shared/constants';
-import type { DropsFiltersState, DropsSort } from '../hooks/useDropsFilters';
+import { visibleChainOptions, type DropsFiltersState, type DropsSort } from '../hooks/useDropsFilters';
 import { ChainBadge } from './EntityVisual';
 import { SearchIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from './Icons';
 
@@ -18,15 +18,13 @@ function DropsChainStrip({ filters }: { filters: DropsFiltersState }) {
   if (filters.chainOptions.length === 0) return null;
 
   const hasOverflow = filters.chainOptions.length > MAX_VISIBLE_CHAINS;
-  let visibleChains = filters.chainOptions;
-  if (!showAllChains && hasOverflow) {
-    const top = filters.chainOptions.slice(0, MAX_VISIBLE_CHAINS);
-    const activeOutside =
-      filters.chain !== 'All' && !top.some(([name]) => name === filters.chain)
-        ? filters.chainOptions.find(([name]) => name === filters.chain)
-        : undefined;
-    visibleChains = activeOutside ? [...top, activeOutside] : top;
-  }
+  // A chain past the top window stays one click away while active or curated.
+  const visibleChains = visibleChainOptions(
+    filters.chainOptions,
+    showAllChains,
+    name => name === filters.chain || filters.curatedChains.has(name),
+    MAX_VISIBLE_CHAINS,
+  );
   const hiddenCount = Math.max(0, filters.chainOptions.length - visibleChains.length);
 
   return (
@@ -51,7 +49,8 @@ function DropsChainStrip({ filters }: { filters: DropsFiltersState }) {
           <span className="chip-count mono">{cnt}</span>
         </button>
       ))}
-      {hasOverflow && (
+      {/* Pinned chains can cover the whole overflow, so the toggle only shows while it has something to reveal. */}
+      {hasOverflow && (showAllChains || hiddenCount > 0) && (
         <button
           type="button"
           className="chip chip-more"
