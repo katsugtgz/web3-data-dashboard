@@ -171,18 +171,6 @@ function wingfoChildren(post: DraftPost, rawText: string): TelegramRecapChild[] 
   return [...children.values()];
 }
 
-function normalizeRecapName(s: string): string {
-  return s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
-function matchesRecapChild(label: string, parsed: ReturnType<typeof parseDropPost>, text: string): boolean {
-  const wanted = normalizeRecapName(label);
-  const name = normalizeRecapName(parsed.project);
-  const headline = normalizeRecapName(text.split('\n', 1)[0]);
-  return wanted !== '' && (name.replaceAll(' ', '') === wanted.replaceAll(' ', '') ||
-    headline === wanted || headline.startsWith(wanted + ' '));
-}
-
 function endsWithWhitespace(parts: string[]): boolean {
   for (let i = parts.length - 1; i >= 0; i--) {
     const part = parts[i];
@@ -435,7 +423,7 @@ async function mapWithConcurrency<T, R>(
 }
 
 type TelegramFetchOutcome =
-  | { ok: true; src: SourceRow; newPosts: ParsedTelegramPost[]; maxSeenNum: number; recapRetries: Map<string, string> }
+  | { ok: true; src: SourceRow; newPosts: ParsedTelegramPost[]; maxSeenNum: number }
   | { ok: false; src: SourceRow; err: unknown };
 
 async function fetchAndParseTelegramSource(
@@ -459,24 +447,8 @@ async function fetchAndParseTelegramSource(
       return post.postedAt >= cutoffMs;
     });
 
-    // Resolve only original messages already in this same trusted channel
-    // preview. No per-link fetch, label-only candidate, or URL traversal.
-    const byId = new Map(parsedPosts.map(post => [post.msgId, post]));
-    const currentIds = new Set(newPosts.map(post => post.msgId));
-    const recapRetries = new Map<string, string>();
-    for (const recap of newPosts.filter(post => post.recap)) {
-      for (const { msgId, label } of recap.recap!.children) {
-        const original = byId.get(msgId);
-        if (!original || original.recap || currentIds.has(msgId)) continue;
-        if (original.postedAt < cutoffMs || original.postedAt > recap.postedAt) continue;
-        if (recapRetries.size >= MAX_WINGFO_CHILDREN) break;
-        currentIds.add(msgId);
-        recapRetries.set(msgId, label);
-        newPosts.push(original);
-      }
-    }
-
-    return { ok: true, src, newPosts, maxSeenNum, recapRetries };
+    // Recaps are indexes, never authority to replay below the saved cursor.
+    return { ok: true, src, newPosts, maxSeenNum };
   } catch (err) {
     return { ok: false, src, err };
   }
@@ -544,7 +516,7 @@ async function ingestTelegramSourcePosts(
   platformDomains: Set<string> | undefined,
   nowMs: number,
 ): Promise<{ insertedPosts: number; error: boolean; ingestedResults: IngestPostResult[] }> {
-  const { src, newPosts, maxSeenNum, recapRetries } = outcome;
+  const { src, newPosts, maxSeenNum } = outcome;
   const prevSeenNum = src.last_seen_id ? Number.parseInt(src.last_seen_id, 10) : 0;
   let committedNum = Number.isFinite(prevSeenNum) ? prevSeenNum : 0;
   const ingestedResults: IngestPostResult[] = [];
@@ -557,41 +529,19 @@ async function ingestTelegramSourcePosts(
       surfByTicker: surfIndex.byTicker,
     };
 
-    // Recurring recaps must not refresh already-published cards or spend
-    // per-item writes. One bounded read resolves the original IDs up front.
-    const idPrefix = `telegram:${src.handle}:`;
-    const replayIds = [...recapRetries.keys()].map(msgId => idPrefix + msgId);
-    const existing = new Set<string>();
-    if (replayIds.length) {
-      const result = await db.prepare(
-        `SELECT id FROM posts WHERE id IN (${replayIds.map(() => '?').join(',')})`,
-      ).bind(...replayIds).all<{ id: string }>();
-      for (const row of result.results ?? []) existing.add(row.id);
-    }
-
     const orderedPosts = [...newPosts].sort((a, b) => a.msgNum - b.msgNum);
     for (const post of orderedPosts) {
       if (post.recap) {
         committedNum = Math.max(committedNum, post.msgNum);
         continue;
       }
-      const postId = idPrefix + post.msgId;
-      if (existing.has(postId)) continue;
       const parsed = parseDropPost(post.text, post.urls, {...sourceParseCtx,postUrl:post.postUrl});
-      const recapLabel = recapRetries.get(post.msgId);
-      if (recapLabel && (
-        !parsed.isRelevantDrop ||
-        !parsed.projectDomain ||
-        !matchesRecapChild(recapLabel, parsed, post.text) ||
-        !parsed.taskTypes.some(type => type !== 'other' && type !== 'social') ||
-        !parsed.urls.some(url => /^https:\/\//i.test(url) && getRegistrableDomain(url) === parsed.projectDomain)
-      )) continue;
       await recordCampaignPost(db, src.id, post);
       if (parsed.isRelevantDrop) {
         const res = await ingestPostIntoCluster(
           db,
           {
-            postId,
+            postId: `telegram:${src.handle}:${post.msgId}`,
             sourceId: src.id,
             sourceTrust: src.trust,
             postUrl: post.postUrl,
@@ -655,7 +605,7 @@ export async function pollTelegramBatch(
     await Promise.all(failedOutcomes.map(o => markTelegramSourceError(db, o.src, o.err, nowMs)));
   }
 
-  if (!okOutcomes.some(o => o.newPosts.length > 0)) {
+  if (!okOutcomes.some(o => o.newPosts.some(post => !post.recap))) {
     await Promise.all(okOutcomes.map(o => markTelegramSourceOk(db, o.src, o.maxSeenNum, nowMs)));
     return { polled: sources.length, insertedPosts: 0, errors: failedOutcomes.length, ingestedResults: [] };
   }

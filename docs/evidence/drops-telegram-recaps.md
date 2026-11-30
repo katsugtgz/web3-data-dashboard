@@ -16,9 +16,18 @@ The supplied screenshots also showed Knto, RESEARCH, and Web3 Project as cards. 
 
 ## Wingfo linked rows
 
-The captured recap has 23 body links: 5 category navigation links, 16 labeled project posts under SUMMARY (13 updates and 3 new), and 2 insight links. The current poll response held 8 of the 16 originals; four had an individually attributable HTTPS action that passed the old-cursor replay checks: Spike, Polyester, CyberThrone, and Kachi. All four were already in the live Drops sample under native Telegram source IDs. No net-new production items are claimed.
+The captured recap has 23 body links: 5 category navigation links, 16 labeled project posts under SUMMARY (13 updates and 3 new), and 2 insight links. The current poll response held 8 of the 16 originals; four had an individually attributable HTTPS action that passed the offline preview checks: Spike, Polyester, CyberThrone, and Kachi. All four were already in the live Drops sample under native Telegram source IDs. No net-new production items are claimed.
 
-Old-cursor recovery reads only original posts present in the same channel preview. It performs no additional Telegram fetches, checks matching identity and direct action evidence, and preflights known native IDs in a single bounded D1 lookup. Unknown or unavailable linked posts stay unlisted via this pathway, and already indexed posts are not rewritten. The normal ingestion route for genuinely new source posts is unchanged.
+The live poll never rewinds its cursor to turn old links into new rows. It processes genuinely new native posts once via the normal ingestion path. A recap alone advances the cursor without fetching linked pages, looking up child IDs in D1, or writing project rows. Repeated recaps do not refresh project dates. The snapshot collector omits the recap parent and keeps ordinary originals already present in the same capture. It does not follow links or generate additional historical posts. Missing historical children require a separately approved recovery.
+
+For evidence without network or database writes:
+
+```sh
+bun scripts/preview-wingfo.mts worker/test/fixtures/wingfo-recap-42169.html 2026-11-30T06:00:00Z
+bun test worker/test/wingfo-recap.test.ts
+```
+
+The offline command classifies individual linked rows as `candidate`, `not_supported`, or `missing_from_capture`; candidates are not published automatically. The regression fixture uses 16 eligible posts below the cursor and a newer original: only the new original is ingested. In the isolated SQLite-backed D1 test, a recap-only poll takes two binding calls (source selection and cursor/health update) and zero child statements. These are local regression measurements, not account-wide production usage.
 
 ## Verification boundary
 
