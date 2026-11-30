@@ -236,13 +236,13 @@ export async function collectLiveTelegramPosts(
       const id = `telegram:${src.handle}`;
       try {
         const html = await fetchHtml(src.handle);
-        const posts = await parseTelegramHtml(html, src.handle);
+        const posts = await parseTelegramHtml(html, src.handle, runNowMs);
         if (posts.length === 0) {
           throw new Error(`0 messages parsed for ${src.handle}`);
         }
         channelPosts.set(src.handle, {
           handle: src.handle,
-          posts: posts.map(p => ({
+          posts: posts.filter(p => !p.recap).map(p => ({
             handle: src.handle,
             msgId: p.msgId,
             postUrl: p.postUrl,

@@ -19,6 +19,7 @@ import {
 import { parseDropPost, type ParseContext } from '../normalize/parse';
 import { loadKnownDomains, URL_SHORTENERS } from '../safety';
 import { decodeHtmlEntities } from '../../../shared/htmlEntities';
+import { isWingfoRecap } from '../../../shared/telegramRecap';
 export { decodeHtmlEntities } from '../../../shared/htmlEntities';
 
 export interface ParsedTelegramPost {
@@ -29,6 +30,20 @@ export interface ParsedTelegramPost {
   text: string;
   urls: string[];
   forwardedFrom: string | null;
+  recap?: { children: TelegramRecapChild[] };
+}
+
+interface TelegramRecapChild {
+  msgId: string;
+  label: string;
+  section: 'update' | 'new';
+}
+
+interface RecapAnchor {
+  url: string;
+  label: string;
+  start: number;
+  end: number;
 }
 
 function extractTelegramHandleFromUrl(href: string | null): string | null {
@@ -104,15 +119,57 @@ interface DraftPost {
   textParts: string[];
   urls: string[];
   forwardedFrom: string | null;
+  anchors?: RecapAnchor[];
 }
 
 interface ActiveLink {
   href: string | null;
   textParts: string[];
+  start: number;
 }
 
 const MAX_FUTURE_SKEW_MS = 15 * 60_000;
 const TG_FETCH_CONCURRENCY = 6;
+const MAX_WINGFO_CHILDREN = 20;
+const WINGFO_CHILD_URL = /^https:\/\/t\.me\/infomindao\/([1-9]\d*)$/i;
+const WINGFO_INDEX_LABEL = /^(?:list airdrop|summary airdrop|new insight|waitlist|testnet|retroactive|node validator|campaign\s*&\s*others|recap\b.*|early nft|\d+)$/i;
+
+function wingfoChildren(post: DraftPost, rawText: string): TelegramRecapChild[] {
+  const offsets = [0];
+  for (const part of post.textParts) offsets.push(offsets[offsets.length - 1] + part.length);
+  const sections = new Map<number, TelegramRecapChild['section']>();
+  let summary = false;
+  let current: TelegramRecapChild['section'] | undefined;
+  let offset = 0;
+  for (const line of rawText.split('\n')) {
+    const text = decodeHtmlEntities(line).trim();
+    if (text === 'SUMMARY AIRDROP') summary = true;
+    else if (summary && /^(?:NEW INSIGHT|RECAP WILL BE UPDATED\b)/i.test(text)) break;
+    else if (summary && text === '[UPDATE]') current = 'update';
+    else if (summary && text === '[NEW]') current = 'new';
+    else if (current) sections.set(offset, current);
+    offset += line.length + 1;
+  }
+
+  const children = new Map<string, TelegramRecapChild>();
+  for (const anchor of post.anchors ?? []) {
+    if (children.size >= MAX_WINGFO_CHILDREN) break;
+    const start = offsets[anchor.start];
+    const end = offsets[anchor.end];
+    const lineStart = rawText.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd = rawText.indexOf('\n', end);
+    const section = sections.get(lineStart);
+    if (!section || !/^[-•]$/.test(decodeHtmlEntities(rawText.slice(lineStart, start)).trim())) continue;
+    if (decodeHtmlEntities(rawText.slice(end, lineEnd < 0 ? undefined : lineEnd)).trim()) continue;
+
+    const msgId = WINGFO_CHILD_URL.exec(anchor.url)?.[1];
+    const label = anchor.label.replace(/\s+/g, ' ').trim();
+    if (!msgId || !Number.isSafeInteger(Number(msgId)) || Number(msgId) >= post.msgNum || children.has(msgId)) continue;
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} .&'_-]{1,63}$/u.test(label) || WINGFO_INDEX_LABEL.test(label)) continue;
+    children.set(msgId, { msgId, label, section });
+  }
+  return [...children.values()];
+}
 
 function endsWithWhitespace(parts: string[]): boolean {
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -128,6 +185,7 @@ export async function parseTelegramHtml(
   handle: string,
   nowMs = Date.now(),
 ): Promise<ParsedTelegramPost[]> {
+  const captureRecapAnchors = handle.toLowerCase() === 'infomindao';
   const posts: DraftPost[] = [];
   let current: DraftPost | null = null;
   let textDepth = 0;
@@ -142,6 +200,7 @@ export async function parseTelegramHtml(
         const dataPost = el.getAttribute('data-post');
         if (!dataPost) return;
         const slash = dataPost.lastIndexOf('/');
+        if (captureRecapAnchors && (slash < 1 || dataPost.slice(0, slash).toLowerCase() !== handle.toLowerCase())) return;
         const msgId = slash >= 0 ? dataPost.slice(slash + 1) : dataPost;
         const msgNum = Number.parseInt(msgId, 10);
         if (!Number.isFinite(msgNum) || msgNum <= 0) return;
@@ -153,6 +212,7 @@ export async function parseTelegramHtml(
           textParts: [],
           urls: [],
           forwardedFrom: null,
+          ...(captureRecapAnchors ? { anchors: [] } : {}),
         };
         posts.push(draft);
         current = draft;
@@ -232,7 +292,7 @@ export async function parseTelegramHtml(
         const decodedHref = rawHref ? decodeHtmlEntities(rawHref).trim() : '';
         const href = /^https?:\/\//i.test(decodedHref) ? decodedHref : null;
         const owner = current;
-        const linkState: ActiveLink = { href, textParts: [] };
+        const linkState: ActiveLink = { href, textParts: [], start: owner.textParts.length };
         activeLinks.push(linkState);
         el.onEndTag(() => {
           const idx = activeLinks.lastIndexOf(linkState);
@@ -243,6 +303,12 @@ export async function parseTelegramHtml(
             const normalized = normalizeTelegramAnchorUrl(linkState.href, anchorText, handle);
             if (normalized) {
               owner.urls.push(normalized);
+              owner.anchors?.push({
+                url: normalized,
+                label: anchorText,
+                start: linkState.start,
+                end: owner.textParts.length,
+              });
               for (const extra of extractShortenerAnchorUrls(normalized, anchorText)) {
                 owner.urls.push(extra);
               }
@@ -284,7 +350,8 @@ export async function parseTelegramHtml(
   for (const p of posts) {
     if (seenIds.has(p.msgId)) continue;
     seenIds.add(p.msgId);
-    const decoded = decodeHtmlEntities(p.textParts.join('')).replace(/\u00a0/g, ' ').trim();
+    const rawText = p.textParts.join('');
+    const decoded = decodeHtmlEntities(rawText).replace(/\u00a0/g, ' ').trim();
     if (!decoded && p.urls.length === 0) continue;
     // Keep missing/invalid/future-skewed <time> invalid so poll filters drop the post:
     // stamping Date.now() would defeat the 14-day cutoff for undated pages.
@@ -297,6 +364,7 @@ export async function parseTelegramHtml(
       text: decoded,
       urls: [...new Set(p.urls)],
       forwardedFrom: p.forwardedFrom,
+      ...(isWingfoRecap(decoded, handle) ? { recap: { children: wingfoChildren(p, rawText) } } : {}),
     });
   }
 
@@ -379,6 +447,7 @@ async function fetchAndParseTelegramSource(
       return post.postedAt >= cutoffMs;
     });
 
+    // Recaps are indexes, never authority to replay below the saved cursor.
     return { ok: true, src, newPosts, maxSeenNum };
   } catch (err) {
     return { ok: false, src, err };
@@ -462,8 +531,12 @@ async function ingestTelegramSourcePosts(
 
     const orderedPosts = [...newPosts].sort((a, b) => a.msgNum - b.msgNum);
     for (const post of orderedPosts) {
-      await recordCampaignPost(db, src.id, post);
+      if (post.recap) {
+        committedNum = Math.max(committedNum, post.msgNum);
+        continue;
+      }
       const parsed = parseDropPost(post.text, post.urls, {...sourceParseCtx,postUrl:post.postUrl});
+      await recordCampaignPost(db, src.id, post);
       if (parsed.isRelevantDrop) {
         const res = await ingestPostIntoCluster(
           db,
@@ -532,7 +605,7 @@ export async function pollTelegramBatch(
     await Promise.all(failedOutcomes.map(o => markTelegramSourceError(db, o.src, o.err, nowMs)));
   }
 
-  if (!okOutcomes.some(o => o.newPosts.length > 0)) {
+  if (!okOutcomes.some(o => o.newPosts.some(post => !post.recap))) {
     await Promise.all(okOutcomes.map(o => markTelegramSourceOk(db, o.src, o.maxSeenNum, nowMs)));
     return { polled: sources.length, insertedPosts: 0, errors: failedOutcomes.length, ingestedResults: [] };
   }
