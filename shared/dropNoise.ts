@@ -3,6 +3,9 @@ import type { FeedItem } from './types';
 // Narrow exclusions for non-rewards, not a project blacklist. A distinct new
 // incentive may accompany a migration or release; preserve that evidence.
 export function nonOpportunityReason(text: string, urls: readonly string[]): string | null {
+  // Short Indonesian chat invite, not an announcement or a project task.
+  if (!urls.length && /^(?:sp|siapa|sapa)\s+(?:(?:yg|yang)\s+)?(?:mau|mo|pengen)\s+(?:garap|ngerjain)\s+(?:airdrop|testnet)(?:\s+(?:lg|lagi|bareng|nih))*[?.!\s]*$/i.test(text.trim()))
+    return 'participation-chatter';
   if (/\b(?:price[- ]based prediction polls?|price prediction contests?|prediction markets?)\b/i.test(text))
     return 'prediction';
   const extraReward =
@@ -38,6 +41,7 @@ const reviewedNoise = new Set([
   'https://t.me/airdropfind/130117',
   'https://t.me/knto_alpha/100',
   'https://t.me/uangdrop/46502',
+  'https://t.me/airdropalphs/2768',
 ]);
 export function isPublicDropNoise(item: FeedItem): boolean {
   const sources = item.sources ?? [];

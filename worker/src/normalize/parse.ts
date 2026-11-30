@@ -14,6 +14,7 @@ import {
   PLATFORM_DOMAINS,
 } from './domains';
 import { FORBIDDEN_CJK_RE, HAN_RE, stripOrTranslateCjk } from './i18n';
+import { reviewedLaunchpool } from './reviewedLaunchpools';
 import {
   classifyDropRelevance,
   cleanSummaryText,
@@ -368,6 +369,8 @@ function extractStructuredProjectName(text: string): string | undefined {
     .join(' ');
 
   const patterns: RegExp[] = [
+    // Localized Telegram posts often put the ASCII issuer inside full-width brackets.
+    /^[^A-Za-z0-9]{0,12}\u3010([A-Za-z0-9][A-Za-z0-9 ._-]{0,30})\u3011/u,
     // "New Waitlist: ZUNKI", "New Airdrops: TopNod Spin & Win", "New Whitelist : De1 Platform"
     /\b(?:New\s+)?(?:Airdrops?|Waitlist|Whitelist|Testnet|Quest|Campaign|Mint|Checker)\s*(?:NFT\s*)?[:|]\s*([A-Z0-9][A-Za-z0-9._-]*(?:\s+[A-Z0-9][A-Za-z0-9._-]*)?)/,
     // "Update Voice New Polls", "Update Psy Tesnet", "Update DAC New Badge"
@@ -430,12 +433,13 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
   const rawUrls = extractUrls(text, htmlUrls);
   const reviewed = observedCampaigns({text,urls:htmlUrls,postUrl:ctx.postUrl});
   const campaign = reviewed.length===1 && !DIGEST_RE.test(text) ? reviewed[0] : undefined;
-  const urls = campaign ? [campaign.terms.officialUrl] : rawUrls;
+  const launchpool = reviewedLaunchpool(ctx.postUrl, text);
+  const urls = campaign ? [campaign.terms.officialUrl] : launchpool ? [launchpool.url] : rawUrls;
   const rawIpUrls = extractSuspiciousRawIpUrls(text, htmlUrls);
-  let projectDomain: string | undefined;
+  let projectDomain = launchpool?.projectDomain;
   let wrapperHint: string | undefined;
 
-  for (const u of urls) {
+  for (const u of launchpool ? [] : urls) {
     const dom = getRegistrableDomain(u);
     if (!dom || dom === 'knto.cc' || URL_SHORTENERS[dom]) continue;
     if (!wrapperHint) {
@@ -446,9 +450,9 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     break;
   }
 
-  const ticker = extractTicker(text);
+  const ticker = launchpool?.ticker ?? extractTicker(text);
   const chains = extractChainsFromText(text);
-  const taskTypes = extractTaskTypes(text, urls);
+  const taskTypes: TaskType[] = launchpool ? ['stake'] : extractTaskTypes(text, urls);
 
   // A domain-identified post keeps its identity: a $TICKER pointing at a
   // different surf card must not rename it.
@@ -463,6 +467,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
 
   const rawProject =
     campaign?.title ||
+    launchpool?.project ||
     surfMatch?.name ||
     (projectDomain && ctx.knownDomains?.get(projectDomain)) ||
     domainTextMatch ||
@@ -475,7 +480,9 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
 
   const project = stripOrTranslateCjk(rawProject) || 'Web3 Project';
 
-  const { summary, isNonLatin } = buildRuleSummary(text, project, taskTypes, chains, ctx.sourceLang);
+  const { summary, isNonLatin } = launchpool
+    ? { summary: launchpool.summary, isNonLatin: false }
+    : buildRuleSummary(text, project, taskTypes, chains, ctx.sourceLang);
 
   const isGambling = isGamblingPost({ project, domain: projectDomain, text, urls:rawUrls });
   const relevance = isGambling
@@ -500,7 +507,11 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     isNonLatinSource: isNonLatin,
     isRelevantDrop: relevance.isDrop,
     // Only relevant drops carry structured metadata; noise is never persisted.
-    ...(relevance.isDrop ? extractRichMetadata(text) : {}),
+    ...(relevance.isDrop
+      ? launchpool
+        ? { cost: launchpool.cost, deadline: launchpool.deadline, rewardPool: launchpool.rewardPool }
+        : extractRichMetadata(text)
+      : {}),
   };
 }
 
