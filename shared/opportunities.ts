@@ -201,10 +201,11 @@ const safePost = (value: string) => /^https:\/\/t\.me\/[a-zA-Z0-9_]{3,32}\/[1-9]
 export function observedCampaigns(post: SourcePost, registry = CAMPAIGNS): Campaign[] {
   const digest = DIGEST_RE.test(post.text);
   if (!digest && isGamblingPost({ text: post.text, urls: post.urls })) return [];
+  const digestUrls = digest ? new Set(post.urls) : null;
   return registry.filter((c) => {
     if (!c.signals.test(post.text)) return false;
     const pinned = !!c.reviewedPost && post.postUrl === c.reviewedPost;
-    if (digest) return pinned && !!c.digestItem && post.urls.includes(c.digestItem);
+    if (digestUrls) return pinned && !!c.digestItem && digestUrls.has(c.digestItem);
     // Only exact URLs reviewed by a maintainer. Do not follow wrappers, accept
     // arbitrary query strings or match an entire shared domain (e.g. github.com).
     const officialUrls = new Set([c.terms.officialUrl, c.terms.evidenceUrl, ...(c.alternateOfficialUrls ?? [])]);
@@ -236,7 +237,16 @@ export function withOpportunities(
   }
   const clean = filterGamblingAirdropFeed(feed);
   // Reconstruct from reviewed terms. A stale snapshot cannot update issuer terms.
-  const cards: Card[] = clean.cards.filter((c) => !c.id?.startsWith('opportunity:'));
+  const cards: Card[] = [];
+  const priorCards = new Map<string, Card>();
+  for (const card of clean.cards) {
+    if (card.id?.startsWith('opportunity:')) {
+      // Preserve first-match semantics for legacy snapshots with duplicate IDs.
+      if (!priorCards.has(card.id)) priorCards.set(card.id, card);
+    } else {
+      cards.push(card);
+    }
+  }
   for (const c of registry) {
     const t = c.terms;
     if (
@@ -245,7 +255,7 @@ export function withOpportunities(
       (t.deadline && now >= Date.parse(t.deadline))
     )
       continue;
-    const old = clean.cards.find((card) => card.id === 'opportunity:' + c.id);
+    const old = priorCards.get('opportunity:' + c.id);
     const observed = latest.get(c.id);
     const prior = old?.opportunity?.sourcePost;
     const sourcePost = observed?.postUrl ?? (allowSnapshotEvidence && prior && safePost(prior) ? prior : null);
