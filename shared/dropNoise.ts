@@ -1,4 +1,5 @@
 import type { FeedItem } from './types';
+import { isWingfoRecapFeedItem } from './telegramRecap';
 
 // Narrow exclusions for non-rewards, not a project blacklist. A distinct new
 // incentive may accompany a migration or release; preserve that evidence.
@@ -46,6 +47,7 @@ const reviewedNoise = new Set([
 export function isPublicDropNoise(item: FeedItem): boolean {
   const sources = item.sources ?? [];
   return (
+    isWingfoRecapFeedItem(item) ||
     (sources.length > 0 && sources.every((s) => reviewedNoise.has(s.postUrl))) ||
     !!nonOpportunityReason(
       item.summary ?? '',
