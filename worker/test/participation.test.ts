@@ -35,7 +35,7 @@ test('legacy D1 and Pages snapshot → sanitized public payload → cards, compa
     expect(res.status).toBe(200);
     for (const feed of [
       (await res.json()) as AirdropFeed,
-      withOpportunities(JSON.parse(JSON.stringify(fixture)), [], now),
+      withOpportunities(structuredClone(fixture), [], now),
     ]) {
       const card = feed.cards.find((c) => c.n === 'Solana Mobile')!;
       expect(card.costNum).toBeUndefined();
@@ -85,4 +85,20 @@ test('Surf missing/null is unknown, explicitly reported numeric zero survives, a
   const out = withOpportunities({ ...parsed, cards: [old] }, [], 1).cards[0];
   expect(isZeroEntry(out)).toBe(false);
   expect(out.b).not.toContain('zero');
+});
+
+test('only explicit asset negation removes the deposit or staking requirement', async () => {
+  const { inferArndxtZeroCost } = await import('../src/sources/sheets');
+  const { sheetParticipation } = await import('../../shared/participation');
+  for (const statement of ['Free entry. No deposit or stake required.', 'Free entry. Deposit not required.', 'Free entry. Deposit or stake not required.', 'Free entry. No collateral needed.']) {
+    expect(inferArndxtZeroCost(statement, '')).toBe(true);
+    expect(sheetParticipation(statement, true)).toEqual({ fee: { kind: 'reported', usd: 0 } });
+  }
+  const negatedWithoutEvidence = 'Deposit not required.';
+  expect(inferArndxtZeroCost(negatedWithoutEvidence, '')).toBe(false);
+  expect(sheetParticipation(negatedWithoutEvidence, false)).toEqual({ fee: {kind:'unknown'} });
+  for (const statement of ['Free entry. No deposit but stake required.', 'Free entry. Deposit required.', 'Free entry. Collateral is required.']) {
+    expect(inferArndxtZeroCost(statement, '')).toBe(false);
+    expect(sheetParticipation(statement, false)).toEqual({ asset:true, fee: { kind:'unknown' } });
+  }
 });

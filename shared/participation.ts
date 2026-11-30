@@ -15,13 +15,18 @@ const feeAmount = (value: Participation) =>
     ? value.fee.usd
     : undefined;
 
+// Mask explicitly negated phrases, not entire sentences: "no deposit but
+// stake required" still has a staking requirement.
+export function affirmativeAssetText(task: string): string {
+  return task
+    .replace(/\b(?:no|without)\s+(?:an?\s+)?(?:deposit|stake|staking|collateral)(?:\s+or\s+(?:deposit|stake|staking|collateral))*(?:\s+(?:is\s+)?(?:required|needed))?\b/gi, ' ')
+    .replace(/\b(?:deposit|stake|staking|collateral)(?:\s+or\s+(?:deposit|stake|staking|collateral))*\s+(?:(?:is|are)\s+)?not\s+(?:required|needed)\b/gi, ' ');
+}
+
 /** Only parse an affirmative, standalone USD fee clause; never treat a reward, deposit, or token amount as a fee. */
 export function sheetParticipation(task: string, zero: boolean): Participation {
   const out: Participation = { fee: UNKNOWN };
-  const requirements = task.replace(
-    /\b(?:no|without)\s+(?:an?\s+)?(?:deposit|stake|collateral)(?:\s+required)?\b/gi,
-    '',
-  );
+  const requirements = affirmativeAssetText(task);
   const device =
     /\b(?:own(?:ing)?|pre[- ]order(?:ing)?|hold(?:ing)?|require[sd]?)\s+(?:a[n]?\s+|the\s+)?(?:Solana\s+)?Seeker(?:\s+(?:device|phone))?\b/i.test(
       task,

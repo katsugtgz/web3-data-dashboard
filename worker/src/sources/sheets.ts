@@ -1,4 +1,4 @@
-import { sheetParticipation } from '../../../shared/participation';
+import { affirmativeAssetText, sheetParticipation } from '../../../shared/participation';
 import type { AirdropFeed, Badge, Card, CardTask, FitKey, Grade, Tge } from '../../../shared/types';
 import { filterGamblingAirdropFeed } from '../../../shared/gamblingFilter';
 import { FETCH_TIMEOUT_MS, USER_AGENT, fmtUsd } from '../lib/format';
@@ -817,9 +817,10 @@ export function inferArndxtZeroCost(tasksRaw: string, reasoningRaw: string): boo
   if (ARNDXT_ZERO_NEGATED_RE.test(tasksRaw) || ARNDXT_ZERO_NEGATED_RE.test(reasoningRaw)) {
     return false;
   }
+  const requirements = affirmativeAssetText(tasksRaw);
   // Only a test-asset faucet, not a bare waitlist, a free reward, or a paid action.
-  if (/\btestnet\b/i.test(tasksRaw) && /\bfaucet\b/i.test(tasksRaw) && !/\b(?:buy|pay|deposit|mainnet|paid)\b/i.test(tasksRaw)) return true;
-  if (ARNDXT_PAID_ACTION_RE.test(tasksRaw)) {
+  if (/\btestnet\b/i.test(tasksRaw) && /\bfaucet\b/i.test(tasksRaw) && !/\b(?:buy|pay|deposit|mainnet|paid)\b/i.test(requirements)) return true;
+  if (ARNDXT_PAID_ACTION_RE.test(requirements)) {
     return false;
   }
   return ARNDXT_ZERO_RE.test(tasksRaw) || ARNDXT_ZERO_RE.test(reasoningRaw);
