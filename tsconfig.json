@@ -14,5 +14,5 @@
     "allowImportingTsExtensions": false,
     "types": ["bun", "vite/client"]
   },
-  "include": ["src", "shared", "vite.config.ts"]
+  "include": ["cli", "src", "shared", "vite.config.ts"]
 }
