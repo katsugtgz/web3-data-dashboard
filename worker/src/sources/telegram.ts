@@ -1,5 +1,3 @@
-import { decodeHtmlEntities } from '../../../shared/htmlEntities';
-export { decodeHtmlEntities } from '../../../shared/htmlEntities';
 import type { AirdropFeed } from '../../../shared/types';
 import { FETCH_TIMEOUT_MS, USER_AGENT } from '../lib/format';
 import {
@@ -19,6 +17,8 @@ import {
 } from '../normalize/domains';
 import { parseDropPost, type ParseContext } from '../normalize/parse';
 import { loadKnownDomains, URL_SHORTENERS } from '../safety';
+import { decodeHtmlEntities } from '../../../shared/htmlEntities';
+export { decodeHtmlEntities } from '../../../shared/htmlEntities';
 
 export interface ParsedTelegramPost {
   msgId: string;
