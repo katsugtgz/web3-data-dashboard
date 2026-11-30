@@ -175,3 +175,27 @@ test('long sign-in wall is blocked; public docs with incidental login link or hi
       .result.status,
   ).toBe('ok');
 });
+test('preserves decoded query arguments in HTML links, XML locs, and literal source evidence', async () => {
+  const href = 'https://domain.example/details?x=1&amp;y=2';
+  const read: Read = async (u) =>
+    u.endsWith('sitemap.xml')
+      ? page(u, '<urlset><loc>' + href + '</loc></urlset>', 'application/xml')
+      : page(u, '<html><body><p>A &amp; B</p><a href="' + href + '">Details</a></body></html>');
+  const { data } = await browse(server, read);
+  const decoded = 'https://domain.example/details?x=1&y=2';
+  expect(data.links).toContain(decoded);
+  expect(data.sitemap.urls).toContain(decoded);
+  expect(data.evidence.map((x) => x.excerpt)).toContain('A & B');
+});
+test('keeps main content evidence even when navigation exhausts the excerpt budget', async () => {
+  const nav = Array.from({ length: 30 }, (_, i) => '<li>Navigation ' + i + '</li>').join('');
+  const { data } = await browse(
+    server,
+    html(
+      '<html><body><nav><ul>' +
+        nav +
+        '</ul></nav><main><h1>Source content</h1><p>Eligibility rules.</p></main></body></html>',
+    ),
+  );
+  expect(data.evidence.map((x) => x.excerpt)).toContain('Eligibility rules.');
+});

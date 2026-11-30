@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { decodeHtmlEntities } from '../../shared/htmlEntities';
 import { publicUrl, ReadError, type Page, type Read } from './transport';
 
 const clean = (s: string, n = 360) =>
@@ -9,7 +10,7 @@ const clean = (s: string, n = 360) =>
     .slice(0, n);
 function link(href: string, base: string, same = false): string | undefined {
   try {
-    const u = publicUrl(href, base);
+    const u = publicUrl(decodeHtmlEntities(href), base);
     if (!same || u.origin === new URL(base).origin) return u.href;
   } catch {
     /* Unsafe link: omit, never follow it. */
@@ -18,6 +19,7 @@ function link(href: string, base: string, same = false): string | undefined {
 
 async function extract(page: Page) {
   const chunks: string[] = [];
+  const mainChunks: string[] = [];
   const headings: string[] = [];
   const links = new Set<string>();
   let title = '',
@@ -40,9 +42,18 @@ async function extract(page: Page) {
       });
     // Separate pass: removed elements must not contribute text or links.
     const safe = await strip.transform(new Response(page.body)).text();
+    let mainDepth = 0;
     let section = '',
       bodyText = '';
     await new HTMLRewriter()
+      .on('main, article, [role="main"]', {
+        element(el) {
+          mainDepth++;
+          el.onEndTag(() => {
+            mainDepth--;
+          });
+        },
+      })
       .on('form input[type="password"]', {
         element() {
           password = true;
@@ -70,10 +81,11 @@ async function extract(page: Page) {
           section = '';
           const isHeading = el.tagName.startsWith('h');
           el.onEndTag(() => {
-            const s = clean(section);
+            const s = clean(decodeHtmlEntities(section));
             if (s) {
               if (isHeading && headings.length < 12) headings.push(s);
-              if (chunks.length < 20) chunks.push(s);
+              const target = mainDepth > 0 ? mainChunks : chunks;
+              if (target.length < 20) target.push(s);
             }
             section = '';
           });
@@ -84,9 +96,10 @@ async function extract(page: Page) {
       })
       .transform(new Response(safe))
       .text();
-    if (!chunks.length && bodyText.trim()) chunks.push(bodyText);
+    title = decodeHtmlEntities(title);
+    if (!chunks.length && !mainChunks.length && bodyText.trim()) chunks.push(decodeHtmlEntities(bodyText));
   } else throw new ReadError('invalid_data', `Unsupported media type: ${page.mime || 'unknown'}`);
-  const evidence = [...new Set(chunks.map((s) => clean(s)).filter(Boolean))].slice(0, 6);
+  const evidence = [...new Set([...mainChunks, ...chunks].map((s) => clean(s)).filter(Boolean))].slice(0, 6);
   const visible = evidence.join(' ');
   const shell =
     scripts > 0 &&
