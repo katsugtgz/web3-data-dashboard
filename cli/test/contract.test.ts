@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
 import { run } from '../radar';
 import { LIVE, SNAPSHOT } from '../catalog';
 import { type Page, type Read, ReadError } from '../browse/transport';
@@ -44,13 +45,20 @@ test('one URL onboarding: index links → actual CLI → stable ID → public so
   expect(context.result.status).toBe('ok');
   expect(reads).toBe(0);
   const listed = await run(['airdrops', 'list', '--limit', '1', '--json'], fixture, now);
-  const data = JSON.parse(JSON.stringify(listed.result.data));
-  expect(data.items[0].id).toBe('sample-1');
-  expect(data.next_offset).toBe(1);
-  const shown = await run(['airdrops', 'show', data.items[0].id, '--json'], fixture, now);
-  const detail = JSON.parse(JSON.stringify(shown.result.data));
-  expect(detail.provenance.source).toBe('live');
-  const url = detail.card.source_url;
+  const data = listed.result.data;
+  assert(data && typeof data === 'object' && 'items' in data && Array.isArray(data.items));
+  const id = data.items[0]?.id;
+  assert(typeof id === 'string');
+  expect(id).toBe('sample-1');
+  expect(data).toMatchObject({ next_offset: 1 });
+  const shown = await run(['airdrops', 'show', id, '--json'], fixture, now);
+  const detail = shown.result.data;
+  expect(detail).toMatchObject({ provenance: { source: 'live' } });
+  assert(detail && typeof detail === 'object' && 'card' in detail);
+  const returnedCard = detail.card;
+  assert(returnedCard && typeof returnedCard === 'object' && 'source_url' in returnedCard);
+  const url = returnedCard.source_url;
+  assert(typeof url === 'string');
   const read: Read = async (u) =>
     u.endsWith('/sitemap.xml')
       ? page(u, '<urlset><url><loc>https://example.com/docs</loc></url></urlset>', 'application/xml')
@@ -62,10 +70,11 @@ test('one URL onboarding: index links → actual CLI → stable ID → public so
   const out = await run(['browse', url, '--json'], read, now);
   expect(out.result.status).toBe('ok');
   expect(out.result.schema_version).toBe(1);
-  const evidence = JSON.parse(JSON.stringify(out.result.data));
-  expect(evidence.evidence.map((x: { excerpt: string }) => x.excerpt)).toContain('Read testnet docs.');
-  expect(evidence.sitemap.urls).toEqual(['https://example.com/docs']);
-  expect(JSON.stringify(evidence)).not.toContain('never execute me');
+  expect(out.result.data).toMatchObject({
+    evidence: expect.arrayContaining([expect.objectContaining({ excerpt: 'Read testnet docs.' })]),
+    sitemap: { urls: ['https://example.com/docs'] },
+  });
+  expect(JSON.stringify(out.result.data)).not.toContain('never execute me');
 });
 test('snapshot is labeled and stale, blocked live is not bypassed', async () => {
   const read: Read = async (url) => {
