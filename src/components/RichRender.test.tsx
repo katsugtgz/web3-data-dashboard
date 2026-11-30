@@ -248,6 +248,17 @@ describe('FeedCard', () => {
     expect(html).toContain('feed-bullets');
   });
 
+  test('labels a reviewed entry instead of scoring it', () => {
+    const reviewed: FeedItem = { ...PLAIN_ITEM, curated: true, score: 0 };
+    const card = renderCard(reviewed);
+    const dialog = renderDropDialog(reviewed);
+
+    expect(card).toContain('>Reviewed<');
+    expect(dialog).toContain('>Reviewed<');
+    expect(card).not.toContain('Signal confidence score');
+    expect(dialog).not.toContain('Signal confidence score');
+  });
+
   test('never renders untrusted project text as markup', () => {
     const html = renderCard({ ...PLAIN_ITEM, project: '<img src=x onerror=alert(1)>' });
 

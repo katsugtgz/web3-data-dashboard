@@ -26,6 +26,8 @@ A continuous foreground page on one tab has these **timer-only** steady-state es
 | Airdrops or Markets + Sources | ⅚ | 1,200 |
 | Meta + Sources | ⅓ | 480 |
 
+The reviewed GIWA checklist entry carries a curated link, so a loaded Drops tab always uses the enrichment row. The plain Drops row applies only before the first feed result or when the feed failed.
+
 Sources is one shared timer. Pages static reads, unchanged responses, skipped background ticks and extra cursor/connection requests mean request counts will differ from those estimates. Measure authenticated account analytics only with authorization; do not infer headroom from one browser trace.
 
 Cloudflare documented Free thresholds checked 2026-11-30: [Workers: 100,000 requests/day](https://developers.cloudflare.com/workers/platform/limits/); [D1: 5 million rows read/day and 100,000 rows written/day](https://developers.cloudflare.com/d1/platform/pricing/); [100,000 bytes per SQL statement](https://developers.cloudflare.com/d1/platform/limits/). When daily D1 row quotas are exhausted, [queries can fail until 00:00 UTC without changing stored data](https://developers.cloudflare.com/changelog/post/2026-09-01-d1-free-tier-limit-enforcement/). Prefer labeled stale content and slower polling/source refresh over increasing paid limits. Do not change production cadence or switch origins based only on these estimates.

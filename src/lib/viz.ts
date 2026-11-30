@@ -144,15 +144,21 @@ interface DropMixInput {
   sourceCount: number;
   links: ReadonlyArray<{ known: boolean }>;
   lastSeen: number;
+  /** Reviewed editorial entry. It is not a tracked signal, so it is left out. */
+  curated?: boolean;
 }
 
+/** Distribution data behind the Drops KPI micro-charts. Tracked clusters only. */
 export function summarizeDropMix(items: readonly DropMixInput[]): DropMix {
   const platformCounts = new Map<string, number>();
+  let tracked = 0;
   let multiSource = 0;
   let verified = 0;
   const lastSeen: number[] = [];
 
   for (const item of items) {
+    if (item.curated) continue;
+    tracked += 1;
     lastSeen.push(item.lastSeen);
     if (item.sourceCount >= 2) multiSource += 1;
     if (item.links.some(link => link.known)) verified += 1;
@@ -170,11 +176,11 @@ export function summarizeDropMix(items: readonly DropMixInput[]): DropMix {
     })),
     corroboration: [
       { id: 'multi', label: '2+ sources', value: multiSource, tone: 'accent' },
-      { id: 'single', label: '1 source', value: items.length - multiSource, tone: 'neutral' },
+      { id: 'single', label: '1 source', value: tracked - multiSource, tone: 'neutral' },
     ],
     verification: [
       { id: 'verified', label: 'Known link', value: verified, tone: 'success' },
-      { id: 'unknown', label: 'No known link', value: items.length - verified, tone: 'neutral' },
+      { id: 'unknown', label: 'No known link', value: tracked - verified, tone: 'neutral' },
     ],
   };
 }

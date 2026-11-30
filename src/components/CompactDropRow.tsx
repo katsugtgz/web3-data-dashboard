@@ -122,7 +122,7 @@ function CompactDropRow({ item, logoIndex, radarIndex, onDetails, onCopyBrief, o
         )}
       </td>
 
-      <td className="td-num mono compact-score">{item.score.toFixed(2)}</td>
+      <td className="td-num mono compact-score">{item.curated ? 'Reviewed' : item.score.toFixed(2)}</td>
 
       <td className="compact-actions">
         {radarCard && (

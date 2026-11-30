@@ -1,9 +1,19 @@
 import { describe, expect, test } from 'bun:test';
+import type { FeedItem } from '../../shared/types';
 import {
+  buildChainOptions,
   tryCommitPendingDropsHash,
+  visibleChainOptions,
   writeDropsHashParams,
   type ParsedHashParams,
 } from './useDropsFilters';
+
+function chainDrop(id: string, chains: string[], curated = false): FeedItem {
+  return {
+    id, project: id, chains, curated: curated || undefined, taskTypes: [], summary: '', links: [], sources: [],
+    sourceCount: 1, score: 0, risk: { level: 'ok', reasons: [] }, firstSeen: 0, lastSeen: 0,
+  };
+}
 
 function withMockBrowserHash(initialHash: string, fn: (getHash: () => string, setHash: (h: string) => void) => void) {
   const prevWindow = (globalThis as Record<string, unknown>).window;
@@ -80,5 +90,34 @@ describe('useDropsFilters hash sync across tab switches', () => {
       expect(tryCommitPendingDropsHash(pendingRef, FILTERED)).toBe(true);
       expect(pendingRef.current).toBe(false);
     });
+  });
+});
+
+describe('Drops chain strip', () => {
+  const names = (options: [string, number][]) => options.map(([name]) => name);
+
+  test('keeps every chain, so a single-drop chain is never cut', () => {
+    const items = Array.from({ length: 13 }, (_, i) => chainDrop(`d${i}`, [`Chain ${i}`]));
+    items.push(chainDrop('giwa', ['GIWA Sepolia'], true));
+    expect(names(buildChainOptions(items, 'All'))).toHaveLength(14);
+    expect(names(buildChainOptions(items, 'All')).at(-1)).toBe('GIWA Sepolia');
+    // An active chain that lost all its drops stays selectable.
+    expect(names(buildChainOptions(items, 'Gone'))).toContain('Gone');
+  });
+
+  test('sorts by drop count and folds chains past the top window unless active or curated', () => {
+    expect(buildChainOptions([chainDrop('a', ['X', 'Y']), chainDrop('b', ['X'])], 'All')).toEqual([['X', 2], ['Y', 1]]);
+    const options = Array.from({ length: 12 }, (_, i) => [`Chain ${i}`, 12 - i] as [string, number]);
+    const none = () => false;
+    expect(visibleChainOptions(options, false, none, 8)).toEqual(options.slice(0, 8));
+    expect(visibleChainOptions(options, true, none, 8)).toEqual(options);
+    const pinned = (name: string) => name === 'Chain 10';
+    expect(names(visibleChainOptions(options, false, pinned, 8))).toEqual([...names(options.slice(0, 8)), 'Chain 10']);
+    // Expanded, the pinned chain keeps its place and the rest follow.
+    expect(names(visibleChainOptions(options, true, pinned, 8))).toEqual([
+      ...names(options.slice(0, 8)), 'Chain 10', 'Chain 8', 'Chain 9', 'Chain 11',
+    ]);
+    // A pinned chain inside the top window is not repeated.
+    expect(visibleChainOptions(options, false, name => name === 'Chain 1', 8)).toEqual(options.slice(0, 8));
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { GIWA_PLAYGROUND_DOCS, withOfficialTestnets } from './officialTestnets';
-import type { AirdropFeed, Card } from './types';
+import { GIWA_FEED_ID, GIWA_PLAYGROUND_DOCS, withCuratedFeedItems, withOfficialTestnets } from './officialTestnets';
+import type { AirdropFeed, Card, FeedItem } from './types';
 
 function card(r: number, n: string, id: string): Card {
   return {
@@ -46,5 +46,43 @@ describe('official GIWA testnet curation', () => {
     ]);
     expect(giwa.tasks?.every(t => new URL(t.url!).hostname.endsWith('.giwa.io'))).toBe(true);
     expect(giwa.description).toContain('not a confirmed airdrop');
+  });
+});
+
+function drop(id: string, radarId?: string): FeedItem {
+  return {
+    id, radarId, project: id, chains: ['Ethereum'], taskTypes: ['quest'], summary: '', links: [], sources: [],
+    sourceCount: 1, score: 0, risk: { level: 'ok', reasons: [] }, firstSeen: 0, lastSeen: 0,
+  };
+}
+
+describe('curated GIWA drop', () => {
+  const GIWA_CARD_ID = 'asso7878:giwa~5e528b9d';
+
+  test('appends one curated entry linked to the Radar card', () => {
+    const live = [drop('a')];
+    const result = withCuratedFeedItems(live);
+    expect(result).toHaveLength(2);
+    expect(result[0]).toBe(live[0]);
+    expect(live).toHaveLength(1);
+    expect(result[1]).toMatchObject({
+      id: GIWA_FEED_ID, curated: true, radarId: GIWA_CARD_ID, project: 'GIWA',
+      chains: ['GIWA Sepolia'], taskTypes: ['testnet'],
+      // Passes the default Drops filters, so its chip never leads to an empty list.
+      risk: { level: 'ok', reasons: [] }, sourceCount: 1,
+    });
+    expect(result[1].sources[0].postUrl).toBe(GIWA_PLAYGROUND_DOCS);
+    expect(withCuratedFeedItems(result)).toBe(result);
+  });
+
+  test('stays listed next to a live cluster that already links to the GIWA card', () => {
+    const live = [drop('a'), drop('b', GIWA_CARD_ID)];
+    const result = withCuratedFeedItems(live);
+    expect(result.slice(0, 2)).toEqual(live);
+    expect(result.map(it => it.id)).toEqual(['a', 'b', GIWA_FEED_ID]);
+  });
+
+  test('is the only drop of an empty feed', () => {
+    expect(withCuratedFeedItems([]).map(it => it.id)).toEqual([GIWA_FEED_ID]);
   });
 });

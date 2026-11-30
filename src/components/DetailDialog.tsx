@@ -537,13 +537,18 @@ function DetailDialogBody({
                   <span className="countchip">agent skill</span>
                 </div>
               </div>
-              <p>{automation.summary}</p>
-              <p className="note">{automation.caveat}</p>
-              <a className="link-btn" href={automation.skillUrl} target="_blank" rel="noopener noreferrer">
-                <span>Read skills/{automation.id}/SKILL.md</span>
-                <ExternalLinkIcon size={12} />
-                <span className="sr"> (opens in a new tab)</span>
-              </a>
+              <div className="dlg-automation-card">
+                <p>{automation.summary}</p>
+                <p className="note">
+                  <span className="dlg-automation-label">Before you run</span>
+                  {automation.caveat}
+                </p>
+                <a className="btn btn-tonal" href={automation.skillUrl} target="_blank" rel="noopener noreferrer">
+                  <span>Read skills/{automation.id}/SKILL.md</span>
+                  <ExternalLinkIcon size={12} />
+                  <span className="sr"> (opens in a new tab)</span>
+                </a>
+              </div>
             </section>
           );
         })()}

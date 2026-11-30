@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { GIWA_FEED_ID } from '../../shared/officialTestnets';
 import type { FeedItem, FeedResponse } from '../../shared/types';
 import {
   createFeedSession,
@@ -486,6 +487,46 @@ describe('createFeedSession', () => {
     const next = await session.fetch();
     expect(next).toEqual({ status: 304 });
     expect(seenEtags[seenEtags.length - 1]).toBe('"e-live"');
+  });
+});
+
+describe('reconcileFeedUpdate with a curated entry', () => {
+  const GIWA_CARD_ID = 'asso7878:giwa~5e528b9d';
+  const ids = (...live: string[]) => [...live, GIWA_FEED_ID];
+
+  test('joins every server list: first load, background polls and manual refreshes', () => {
+    const server = [makeFeedItem('a'), makeFeedItem('b')];
+    const first = reconcileFeedUpdate([], new Set(), { items: server, generatedAt: 1 }, 'initial');
+    expect(first.items.map(it => it.id)).toEqual(ids('a', 'b'));
+    expect(first.knownIds.has(GIWA_FEED_ID)).toBe(true);
+
+    // A quiet poll neither drops the entry nor queues it as a new drop.
+    const quiet = reconcileFeedUpdate(first.items, first.knownIds, { items: server, generatedAt: 2 }, 'background');
+    expect(quiet.items.map(it => it.id)).toEqual(ids('a', 'b'));
+    expect(quiet.pending).toEqual([]);
+
+    // A new live drop queues the full latest list, curated entry included.
+    const queued = reconcileFeedUpdate(first.items, first.knownIds, { items: [makeFeedItem('c'), ...server], generatedAt: 3 }, 'background');
+    expect(queued.pending?.map(it => it.id)).toEqual(ids('c', 'a', 'b'));
+
+    const manual = reconcileFeedUpdate(queued.items, first.knownIds, { items: server, generatedAt: 4 }, 'manual');
+    expect(manual.items.map(it => it.id)).toEqual(ids('a', 'b'));
+  });
+
+  test('is not swapped out when a live GIWA cluster enters or leaves the feed', () => {
+    const server = [makeFeedItem('a')];
+    const first = reconcileFeedUpdate([], new Set(), { items: server, generatedAt: 1 }, 'initial');
+
+    const giwaCluster = { ...makeFeedItem('giwa'), radarId: GIWA_CARD_ID };
+    const withLive = reconcileFeedUpdate(first.items, first.knownIds, { items: [giwaCluster, ...server], generatedAt: 2 }, 'background');
+    // Only the live cluster is new. The curated entry is not announced again.
+    expect(withLive.items.map(it => it.id)).toEqual(ids('a'));
+    expect(withLive.pending?.map(it => it.id)).toEqual(ids('giwa', 'a'));
+
+    // The user applied the queue, then the cluster fell out of the feed again.
+    const withoutLive = reconcileFeedUpdate(withLive.pending ?? [], new Set(ids('giwa', 'a')), { items: server, generatedAt: 3 }, 'background');
+    expect(withoutLive.items.map(it => it.id)).toEqual(ids('a'));
+    expect(withoutLive.pending).toEqual([]);
   });
 });
 

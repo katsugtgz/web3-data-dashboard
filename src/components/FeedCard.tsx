@@ -287,10 +287,16 @@ export function FeedCard({
             </span>
           )}
           <RiskBadge level={item.risk.level} notes={riskNotes} />
-          <span className="feed-score-pill mono" title={`Signal confidence score ${item.score.toFixed(2)}`}>
-            <span className="feed-score-lbl">Score</span>
-            <span className="feed-score-val">{item.score.toFixed(2)}</span>
-          </span>
+          {item.curated ? (
+            <span className="feed-score-pill mono" title="Reviewed checklist from the official docs, not a tracked signal">
+              Reviewed
+            </span>
+          ) : (
+            <span className="feed-score-pill mono" title={`Signal confidence score ${item.score.toFixed(2)}`}>
+              <span className="feed-score-lbl">Score</span>
+              <span className="feed-score-val">{item.score.toFixed(2)}</span>
+            </span>
+          )}
         </div>
       </div>
 
