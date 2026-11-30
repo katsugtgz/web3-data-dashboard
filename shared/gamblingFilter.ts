@@ -497,7 +497,7 @@ export function isGamblingSourceHandle(raw?: string | null): boolean {
 }
 
 export function isGamblingTask(task: Pick<CardTask, 'title' | 'type' | 'url'> & Partial<Pick<CardTask, 'cost'>>): boolean {
-  if ((task.cost ?? 0) > 0 && /^gacha$/i.test(task.title) && extractHostname(task.url) === 'jup.ag') return true;
+  if ((task.cost ?? 0) > 0 && normalizeTaskSelection(task.title) === 'gacha' && extractHostname(task.url) === 'jup.ag') return true;
   if (task.type?.trim().toLowerCase() === 'predictions') return true;
   if (isGamblingTaskUrl(task.url)) return true;
   if (isGamblingText(task.title)) return true;

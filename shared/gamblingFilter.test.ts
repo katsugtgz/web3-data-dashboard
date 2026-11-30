@@ -363,6 +363,7 @@ test('Jupiter paid random packs are filtered without blocking Jupiter Lend or te
   const paidPack = { ...lending, title: 'Gacha', type: 'mint', url: 'https://jup.ag/?refId=example', cost: 25 };
   const testPack = { ...paidPack, url: 'https://test.giwater.finance/gacha' };
   expect(isGamblingTask(paidPack)).toBe(true);
+  expect(isGamblingTask({ ...paidPack, title: '  GACHA  ' })).toBe(true);
   expect(isGamblingTask(testPack)).toBe(false);
   expect(isGamblingTaskUrl('https://jup.ag/gacha/packs/ejup_poke_25')).toBe(true);
   expect(isGamblingTaskUrl('https://jup.ag/gacha/packs/troll-community')).toBe(false);
