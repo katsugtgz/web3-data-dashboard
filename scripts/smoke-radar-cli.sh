@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 /usr/bin/env -i PATH=/nonexistent "$bin" context --json >"$tmp/context" 2>"$tmp/log"
 test ! -s "$tmp/log"
 test "$(wc -l < "$tmp/context" | tr -d ' ')" = 1
-jq -e '.schema_version == 1 and .command == "context" and .status == "ok" and (.data.discovery.live | startswith("https://"))' "$tmp/context" >/dev/null
+jq -e '.schema_version == 1 and .command == "context" and .status == "ok" and (.data.discovery.dashboard | endswith("/web3-data-dashboard/#drops")) and (.data.discovery | has("live") or has("snapshot") | not)' "$tmp/context" >/dev/null
 set +e
 /usr/bin/env -i PATH=/nonexistent "$bin" browse https://127.0.0.1 --json >"$tmp/blocked" 2>"$tmp/log"
 code=$?

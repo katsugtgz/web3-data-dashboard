@@ -16,6 +16,8 @@ def visit(url):
     if url in local_urls:
         return
     parsed = urlsplit(url)
+    if parsed.path.endswith("/airdrops.json"):
+        raise ValueError(f"Catalog input exposed as an onboarding link: {url}")
     if parsed.netloc != urlsplit(base).netloc:
         return  # Third-party pages and live service are separate network integrations.
     if not url.startswith(base):
@@ -33,7 +35,7 @@ def visit(url):
 
 
 visit(index)
-expected = ["", "llms.txt", "agent/cli.md", "agent/radar-v1.schema.json", "sitemap.xml", "data/airdrops.json"]
+expected = ["", "#drops", "llms.txt", "agent/cli.md", "agent/radar-v1.schema.json", "sitemap.xml"]
 assert all(base + part in local_urls for part in expected), local_urls
 assert json.loads((dist / "data/airdrops.json").read_text())["cards"], "Missing fallback cards"
-print(f"One-URL Pages proof: {len(local_urls)} real same-site build URLs, catalog non-empty")
+print(f"One-URL Pages proof: {len(local_urls)} real same-site build URLs, internal fallback snapshot non-empty")

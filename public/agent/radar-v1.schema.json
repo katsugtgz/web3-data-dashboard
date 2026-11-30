@@ -300,8 +300,7 @@
                   "guide",
                   "schema",
                   "sitemap",
-                  "live",
-                  "snapshot",
+                  "dashboard",
                   "releases"
                 ],
                 "properties": {
@@ -317,17 +316,14 @@
                   "sitemap": {
                     "type": "string"
                   },
-                  "live": {
-                    "type": "string"
-                  },
-                  "snapshot": {
+                  "dashboard": {
                     "type": "string"
                   },
                   "releases": {
                     "type": "string"
                   }
                 },
-                "additionalProperties": true
+                "additionalProperties": false
               },
               "project_types": {
                 "type": "array",

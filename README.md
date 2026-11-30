@@ -63,4 +63,4 @@ bun run doctor          # React Doctor (100/100 target)
 
 ### Read-only agent CLI
 
-Start at the [one-URL agent index](https://katsugtgz.github.io/web3-data-dashboard/llms.txt) or [read the CLI guide in this checkout](public/agent/cli.md). Try `bun cli/radar.ts context --json`. The CLI lists public opportunities by stable ID and reads source evidence without signing in or using a wallet. Installed binary releases do not require npm or Bun.
+Start at the [one-URL agent index](https://katsugtgz.github.io/web3-data-dashboard/llms.txt) or [read the CLI guide in this checkout](public/agent/cli.md). Try `bun cli/radar.ts context --json`. The CLI lists public opportunities by stable ID and reads source evidence without signing in or using a wallet. Installed binary releases do not require npm or Bun. Without the CLI, use the [filtered Drops dashboard](https://katsugtgz.github.io/web3-data-dashboard/#drops).

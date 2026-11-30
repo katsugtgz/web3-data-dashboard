@@ -80,12 +80,18 @@ test('snapshot is labeled and stale, blocked live is not bypassed', async () => 
   const read: Read = async (url) => {
     if (url === LIVE) throw new ReadError('unavailable', 'Service unavailable', 503);
     expect(url).toBe(SNAPSHOT);
-    return page(url, make([card], now() - 86400000));
+    const dirtySnapshot = [
+      card,
+      { ...card, id: 'asso7878:polymarket', n: 'Polymarket', url: 'https://polymarket.com/' },
+    ];
+    return page(url, make(dirtySnapshot, now() - 86400000));
   };
   const res = await run(['airdrops', 'list'], read, now);
   expect(res.result.data).toMatchObject({
-    provenance: { source: 'snapshot', stale: true, fallback_reason: 'unavailable' },
+    provenance: { source: 'snapshot', url: SNAPSHOT, stale: true, fallback_reason: 'unavailable' },
+    items: expect.arrayContaining([expect.objectContaining({ id: card.id })]),
   });
+  expect(JSON.stringify(res.result.data)).not.toContain('asso7878:polymarket');
   let n = 0;
   const denied = await run(
     ['airdrops', 'list'],
@@ -141,4 +147,19 @@ test('stale live data is not labeled fresh and output IDs stay stable', async ()
     provenance: { source: 'live', stale: true, skipped_without_unique_id: 2 },
     total: 2,
   });
+});
+
+test('public onboarding promotes filtered CLI and dashboard, never raw catalog JSON', async () => {
+  const base = 'https://katsugtgz.github.io/web3-data-dashboard/';
+  const dashboard = base + '#drops';
+  const pub = (path: string) => Bun.file(new URL('../../public/' + path, import.meta.url)).text();
+  const index = await pub('llms.txt');
+  const guide = await pub('agent/cli.md');
+  const result = (await run(['context', '--json'])).result;
+  for (const surface of [index, guide, JSON.stringify(result)]) {
+    expect(surface).not.toContain('/airdrops.json');
+    expect(surface).toContain(dashboard);
+  }
+  expect(index).toContain('radar airdrops list --json');
+  expect(result.data).toMatchObject({ discovery: { dashboard, index: base + 'llms.txt' } });
 });
