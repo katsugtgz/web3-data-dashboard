@@ -56,5 +56,5 @@ export function useSourcesHealth(enabled = true) {
   poll.useInterval(fetchNowRef, SOURCES_POLL_MS, enabled);
 
   const refresh = useCallback(() => fetchNow('manual'), [fetchNow]);
-  return { sources, loading, isLiveApi: isLiveApi && !failed, failed, refresh };
+  return { sources, loading, isLiveApi, failed, refresh };
 }

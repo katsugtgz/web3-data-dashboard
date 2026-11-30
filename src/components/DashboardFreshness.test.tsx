@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getJson } from '../lib/api';
 import { deriveDashboardHeaderState } from '../hooks/useDashboardDerived';
 import { DashboardHeader } from './DashboardHeader';
-import type { MarketsResponse } from '../../shared/types';
+import { SourcesHealthPopover } from './SourcesHealthPopover';
+import type { MarketsResponse, SourceHealth } from '../../shared/types';
 
 test('transport -> section timestamp -> visible header: live(stale), snapshot on timeout, live recovery', async () => {
   const now = Date.now();
@@ -36,4 +37,13 @@ test('transport -> section timestamp -> visible header: live(stale), snapshot on
     expect(labels).toEqual(['Live · Stale · 0 items · updated 5d ago','Fallback · Stale · Refresh failed · 0 items · updated 10d ago',
       'Live · Fresh · 0 items · updated just now']);
   } finally { globalThis.fetch = original; }
+});
+
+test('Sources trigger identifies a failed refresh without relabeling retained live rows', () => {
+  const sources: SourceHealth[] = [{ id: 'tg:fixture', platform: 'telegram', handle: 'fixture', status: 'ok', lastOkAt: 1 }];
+  const live = renderToStaticMarkup(<SourcesHealthPopover sources={sources} loading={false} isLiveApi failed />);
+  expect(live).toContain('Sources (1/1 ok) · Refresh failed');
+  expect(live).not.toContain('Sources snapshot');
+  const fallback = renderToStaticMarkup(<SourcesHealthPopover sources={sources} loading={false} isLiveApi={false} failed />);
+  expect(fallback).toContain('Sources snapshot (1/1 ok) · Refresh failed');
 });

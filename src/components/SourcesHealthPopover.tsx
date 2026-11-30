@@ -35,7 +35,7 @@ function summarizeSources(
   const overallDot =
     downCount > 0 || (failed && sources.length === 0)
       ? 'status-dot-down'
-      : degradedCount > 0
+      : degradedCount > 0 || failed
         ? 'status-dot-degraded'
         : sources.length > 0
           ? 'status-dot-ok'
@@ -46,6 +46,8 @@ function summarizeSources(
     : `Sources snapshot (${okCount}/${sources.length} ok)`;
   if (sources.length === 0) {
     label = loading ? 'Checking sources…' : 'Sources unavailable';
+  } else if (failed) {
+    label += ' · Refresh failed';
   }
 
   return {
@@ -91,6 +93,7 @@ function SourcesPopoverBody({
   }
   return (
     <ul className="sources-list">
+      {failed && <li className="note source-item">Last refresh failed. Showing the last successful report.</li>}
       {!isLiveApi && (
         <li className="note source-item">Snapshot data — may be stale until the live API responds.</li>
       )}

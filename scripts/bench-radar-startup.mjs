@@ -14,7 +14,7 @@ const mime = {'.html':'text/html','.js':'application/javascript','.json':'applic
 const files = ['feed','markets','airdrops','sources'];
 const fixtures = Object.fromEntries(await Promise.all(files.map(async k=>[k,await readFile(resolve(baseDir,'data',k+'.json'))])));
 const sortBy = s => (a,b) => (s==='new' ? b.lastSeen-a.lastSeen || b.score-a.score : b.score-a.score || b.lastSeen-a.lastSeen) || a.id.localeCompare(b.id);
-let dir=baseDir, scenario='bench', slowScore=false, outageStatus=0;
+let dir=baseDir, scenario='bench', slowScore=false, outageStatus=0, sourcesUnavailable=false;
 const item = (id,score,lastSeen) => ({
   id,project:id,summary:'Official testnet quest',links:[],chains:['Base'],taskTypes:['testnet'],sourceCount:1,score,
   sources:[{platform:'telegram',handle:'fixture',postUrl:'https://t.me/fixture/1',postedAt:lastSeen}],
@@ -30,7 +30,7 @@ const server=createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
     if(key) {
       const sort=url.searchParams.get('sort')==='new'?'new':'score';
-      if(key==='feed' && outageStatus){res.writeHead(outageStatus);res.end();return;}
+      if((key==='feed' && outageStatus) || (key==='sources' && sourcesUnavailable)){res.writeHead(outageStatus);res.end();return;}
       res.setHeader('Content-Type','application/json');
       if(key!=='feed'){res.end(fixtures[key]);return;}
       if(scenario==='smoke'){
@@ -136,13 +136,17 @@ try {
   assert.deepEqual(await recovery.page.locator('.feed-title-btn').allTextContents(),['Cloudpeak','Dawnpeak']);
   assert.match(await recovery.page.locator('.feed-pill').getAttribute('aria-label'),/^Live /);
   const goodAge=await recovery.page.locator('.feed-pill-mobile-age').innerText();
+  await recovery.page.waitForFunction(()=>/^Sources \(/.test(document.querySelector('.sources-trigger')?.textContent ?? ''));
+  sourcesUnavailable=true;
   outageStatus=503; // D1-like outage through the public API after a successful live response
   await recovery.page.getByRole('button',{name:'Refresh feeds'}).click();
   await recovery.page.waitForFunction(()=>document.querySelector('.feed-pill')?.getAttribute('aria-label').includes('Refresh failed'));
   assert.match(await recovery.page.locator('.feed-pill').getAttribute('aria-label'),/^Live .* Stale .* Refresh failed/);
   assert.equal(await recovery.page.locator('.feed-pill-mobile-age').innerText(),goodAge);
   assert.deepEqual(await recovery.page.locator('.feed-title-btn').allTextContents(),['Cloudpeak','Dawnpeak']);
-  outageStatus=0;await recovery.close();
+  await recovery.page.waitForFunction(()=>document.querySelector('.sources-trigger')?.textContent.includes('Refresh failed'));
+  assert.match(await recovery.page.locator('.sources-trigger').innerText(),/^Sources \([^)]*\) · Refresh failed$/);
+  outageStatus=0;sourcesUnavailable=false;await recovery.close();
   if(staticDir){
     dir=staticDir;
     for(const [tab,key,selector] of [['drops','feed','.feed-card'],['airdrops','airdrops','#panel-airdrops article'],['defi','markets','#panel-defi'],['meta',null,'#panel-meta']]){
