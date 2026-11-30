@@ -1,6 +1,6 @@
 import { filterGamblingAirdropFeed, isGamblingSourceHandle } from '../../shared/gamblingFilter';
 import { readPublicCampaignObservations } from './sources/opportunities';
-import { withOpportunities } from '../../shared/opportunities';
+import { earliestOpportunityCutoff, withOpportunities } from '../../shared/opportunities';
 import { MARKET_SECTIONS_ORDER } from '../../shared/constants';
 import { withOfficialTestnets } from '../../shared/officialTestnets';
 import { filterPublicMarkets, isPublicSnapshot } from '../../shared/publicMarkets';
@@ -796,7 +796,7 @@ export function buildCacheKey(requestUrl: string | URL): Request {
   const url = typeof requestUrl === 'string' ? new URL(requestUrl) : requestUrl;
   const base = `${url.origin}${url.pathname}`;
   // A new filter revision must not reuse edge bodies from before the policy.
-  const revision = '4';
+  const revision = url.pathname === '/airdrops.json' ? '5' : '4';
   if (url.pathname !== '/feed.json') {
     return new Request(`${base}?__radar_public=${revision}`, { method: 'GET' });
   }
@@ -811,57 +811,76 @@ export function buildCacheKey(requestUrl: string | URL): Request {
   return new Request(qs ? `${base}?${qs}` : base, { method: 'GET' });
 }
 
+// Internal edge-cache metadata: never emitted to the public response.
+const OPPORTUNITY_CUTOFF_HEADER = 'X-Radar-Opportunity-Cutoff';
+
+function boundedAirdropsCacheControl(fallback: string, cutoff: number | undefined, now: number): string {
+  if (cutoff === undefined) return fallback;
+  const seconds = Math.floor((cutoff - now) / 1000);
+  if (seconds <= 0) return 'no-store';
+  return `public, max-age=${Math.min(60, seconds)}, s-maxage=${Math.min(120, seconds)}`;
+}
+
 async function handleCachedJson(
   request: Request,
   ctx: ExecutionContext,
   cacheControl: string,
-  loader: () => Promise<{ body: string; etag?: string } | null>,
+  loader: () => Promise<{ body: string; etag?: string; freshUntil?: number } | null>,
 ): Promise<Response> {
-  // `caches` does not exist outside Workers (for example under a Bun server
-  // host). Without it the edge cache step is skipped; ETags, conditional 304s,
-  // and Cache-Control headers still work because they never depend on it.
+  // Without a Workers cache, conditional 304s and browser cache headers still work.
   const cache = typeof caches !== 'undefined' && 'default' in caches ? caches.default : null;
   const cacheKey = buildCacheKey(request.url);
   const ifNoneMatch = request.headers.get('If-None-Match');
 
   const cached = cache ? await cache.match(cacheKey) : undefined;
   if (cached) {
-    const cachedEtag = cached.headers.get('ETag');
-    if (cachedEtag && etagMatches(ifNoneMatch, cachedEtag)) {
-      void cached.body?.cancel();
-      return notModified(cachedEtag, cacheControl);
+    const cutoff = Number(cached.headers.get(OPPORTUNITY_CUTOFF_HEADER)) || undefined;
+    const now = Date.now();
+    if (cutoff === undefined || now < cutoff) {
+      const policy = boundedAirdropsCacheControl(cacheControl, cutoff, now);
+      const cachedEtag = cached.headers.get('ETag');
+      if (cachedEtag && etagMatches(ifNoneMatch, cachedEtag)) {
+        void cached.body?.cancel();
+        return notModified(cachedEtag, policy);
+      }
+      const headers = new Headers(cached.headers);
+      headers.delete(OPPORTUNITY_CUTOFF_HEADER);
+      headers.set('Cache-Control', policy);
+      for (const [k, v] of Object.entries(CORS_HEADERS)) headers.set(k, v);
+      headers.set('Vary', 'Accept-Encoding');
+      if (request.method === 'HEAD') {
+        void cached.body?.cancel();
+        return new Response(null, { status: cached.status, headers });
+      }
+      return new Response(cached.body, { status: cached.status, headers });
     }
-    const headers = new Headers(cached.headers);
-    for (const [k, v] of Object.entries(CORS_HEADERS)) headers.set(k, v);
-    headers.set('Vary', 'Accept-Encoding');
-    if (request.method === 'HEAD') {
-      void cached.body?.cancel();
-      return new Response(null, { status: cached.status, headers });
+    void cached.body?.cancel();
+  }
+
+  while (true) {
+    const loaded = await loader();
+    if (!loaded) {
+      return jsonResponse(JSON.stringify({ error: 'Snapshot not ready yet' }), 503, { 'Cache-Control': 'no-store' });
     }
-    return new Response(cached.body, { status: cached.status, headers });
+
+    const etag = loaded.etag ?? (await bodyEtag(loaded.body));
+    const now = Date.now();
+    // The deadline may have crossed during asynchronous loading/hashing.
+    if (loaded.freshUntil !== undefined && now >= loaded.freshUntil) continue;
+    const policy = boundedAirdropsCacheControl(cacheControl, loaded.freshUntil, now);
+    const res = jsonResponse(loaded.body, 200, { ETag: etag, 'Cache-Control': policy, Vary: 'Accept-Encoding' });
+
+    if (cache && policy !== 'no-store') {
+      const copy = res.clone();
+      if (loaded.freshUntil !== undefined) copy.headers.set(OPPORTUNITY_CUTOFF_HEADER, String(loaded.freshUntil));
+      ctx.waitUntil(cache.put(cacheKey, copy));
+    }
+    if (etagMatches(ifNoneMatch, etag)) {
+      void res.body?.cancel();
+      return notModified(etag, policy);
+    }
+    return res;
   }
-
-  const loaded = await loader();
-  if (!loaded) {
-    return jsonResponse(JSON.stringify({ error: 'Snapshot not ready yet' }), 503, {
-      'Cache-Control': 'no-store',
-    });
-  }
-
-  const etag = loaded.etag ?? (await bodyEtag(loaded.body));
-  const res = jsonResponse(loaded.body, 200, {
-    ETag: etag,
-    'Cache-Control': cacheControl,
-    Vary: 'Accept-Encoding',
-  });
-
-  if (etagMatches(ifNoneMatch, etag)) {
-    if (cache) ctx.waitUntil(cache.put(cacheKey, res));
-    return notModified(etag, cacheControl);
-  }
-
-  if (cache) ctx.waitUntil(cache.put(cacheKey, res.clone()));
-  return res;
 }
 
 export default {
@@ -915,7 +934,7 @@ export default {
           const observations=await readPublicCampaignObservations(env.DB);
           const filtered=withOpportunities(withOfficialTestnets(parsed),observations,Date.now(),undefined,false);
           const body=JSON.stringify(filtered);
-          return {body,etag:await bodyEtag(body)};
+          return { body, freshUntil: earliestOpportunityCutoff(filtered.cards) };
         }),
       );
     }

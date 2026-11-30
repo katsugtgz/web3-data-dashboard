@@ -253,3 +253,52 @@ test('actual old Worker Muse cluster: extension install page does not prove a re
     } as FeedResponse['items'][number]),
   ).toBe(false);
 });
+
+test('Airdrops cache and conditional reads never outlive the earliest displayed campaign cutoff', async () => {
+  const { db, sqlite } = createTestD1();
+  const deadline = Date.parse('2026-12-10T12:00:00Z');
+  const clock = spyOn(Date, 'now').mockReturnValue(deadline - 12_000);
+  const cacheMock = new Map<string, Response>();
+  const env = globalThis as { caches?: unknown };
+  const oldCache = env.caches;
+  env.caches = { default: {
+    async match(key: Request) { return cacheMock.get(key.url)?.clone(); },
+    async put(key: Request, res: Response) { cacheMock.set(key.url, res.clone()); },
+  } };
+  try {
+    await upsertSnapshot(db, 'airdrops', empty, NOW);
+    const zest = fixture('110');
+    await db.prepare('INSERT INTO sources(id,platform,handle,lang,trust,enabled) VALUES(?,?,?,?,?,1)')
+      .bind('telegram:' + zest.handle, 'telegram', zest.handle, 'zh', 0.8).run();
+    await recordCampaignPost(db, 'telegram:' + zest.handle, zest);
+    const waits: Promise<unknown>[] = [];
+    const request = async (etag?: string) => {
+      const res = await worker.fetch(new Request('https://radar.test/airdrops.json', {
+        headers: etag ? { 'If-None-Match': etag } : {},
+      }), { DB: db }, { waitUntil(p: Promise<unknown>) { waits.push(p); } } as ExecutionContext);
+      await Promise.all(waits.splice(0));
+      return res;
+    };
+    const before = await request();
+    expect((await before.json() as AirdropFeed).cards.some(c => c.n === 'Zest Protocol')).toBe(true);
+    expect(before.headers.get('Cache-Control')).toBe('public, max-age=12, s-maxage=12');
+    expect(before.headers.has('X-Radar-Opportunity-Cutoff')).toBe(false);
+    const etag = before.headers.get('ETag')!;
+    clock.mockReturnValue(deadline - 2_000);
+    const conditional = await request(etag);
+    expect(conditional.status).toBe(304);
+    expect(conditional.headers.get('Cache-Control')).toBe('public, max-age=2, s-maxage=2');
+    clock.mockReturnValue(deadline - 1);
+    expect((await request()).headers.get('Cache-Control')).toBe('no-store');
+    clock.mockReturnValue(deadline);
+    const at = await request(etag);
+    expect(at.status).toBe(200);
+    expect(at.headers.get('ETag')).not.toBe(etag);
+    expect((await at.json() as AirdropFeed).cards.some(c => c.n === 'Zest Protocol')).toBe(false);
+    expect(at.headers.get('Cache-Control')).toBe('public, max-age=60, s-maxage=120');
+  } finally {
+    if (oldCache === undefined) delete env.caches; else env.caches = oldCache;
+    clock.mockRestore();
+    sqlite.close();
+  }
+});

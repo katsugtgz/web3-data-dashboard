@@ -2144,7 +2144,7 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
       expect(cold304.status).toBe(304);
       expect(cold304.headers.get('Vary')).toBe('Accept-Encoding');
       expect(cold304.headers.get('Access-Control-Max-Age')).toBe('86400');
-      expect(store.has('https://radar.test/airdrops.json?__radar_public=4')).toBe(true);
+      expect(store.has('https://radar.test/airdrops.json?__radar_public=5')).toBe(true);
 
       // 5. Subsequent GET with different query param hits canonical cache key with 0 D1 queries & Vary: Accept-Encoding
       const beforeHit = queries.length;
@@ -2163,7 +2163,7 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
       expect(headHit.status).toBe(200);
       expect(await headHit.text()).toBe('');
       expect(Number(headHit.headers.get('Content-Length'))).toBe(new TextEncoder().encode(snapRow!.body).byteLength);
-      expect(cancelledKeys).toContain('https://radar.test/airdrops.json?__radar_public=4');
+      expect(cancelledKeys).toContain('https://radar.test/airdrops.json?__radar_public=5');
 
       // 7. /feed.json canonicalizes query params deterministically and ignores unknown params
       await worker.fetch(new Request('https://radar.test/feed.json?sort=new&limit=20&utm=spam'), { DB: db }, ctx);

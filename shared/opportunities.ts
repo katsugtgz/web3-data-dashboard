@@ -186,6 +186,33 @@ export const CAMPAIGNS: readonly Campaign[] = [
     signals: /\bgemini\b[^\n]{0,60}\b(?:free|gratis)\b/i,
   },
 ];
+function campaignCutoff(c: Campaign): number {
+  return Math.min(Date.parse(c.reviewBy), c.terms.deadline ? Date.parse(c.terms.deadline) : Infinity);
+}
+
+const cutoffByCardId = new Map(CAMPAIGNS.map(c => ['opportunity:' + c.id, campaignCutoff(c)]));
+
+function cardCutoff(card: Card): number {
+  return card.id ? cutoffByCardId.get(card.id) ?? Infinity : Infinity;
+}
+
+export function isOpportunityCardCurrent(card: Card, now: number): boolean {
+  return now < cardCutoff(card);
+}
+
+export function earliestOpportunityCutoff(cards: readonly Card[]): number | undefined {
+  let first = Infinity;
+  for (const card of cards) first = Math.min(first, cardCutoff(card));
+  return Number.isFinite(first) ? first : undefined;
+}
+
+export function pruneExpiredOpportunities(feed: AirdropFeed, now: number): AirdropFeed {
+  const cards = feed.cards.filter(card => isOpportunityCardCurrent(card, now));
+  if (cards.length === feed.cards.length) return feed;
+  return { ...feed, cards: cards.map((c, i) => c.r === i + 1 ? c : { ...c, r: i + 1 }),
+    counts: { active: cards.length, preToken: cards.filter(c => !c.opportunity && !c.b?.includes('token')).length } };
+}
+
 export interface Observation {
   campaign: string;
   postUrl: string;
@@ -249,12 +276,7 @@ export function withOpportunities(
   }
   for (const c of registry) {
     const t = c.terms;
-    if (
-      now < Date.parse(t.reviewedAt) ||
-      now >= Date.parse(c.reviewBy) ||
-      (t.deadline && now >= Date.parse(t.deadline))
-    )
-      continue;
+    if (now < Date.parse(t.reviewedAt) || !(now < campaignCutoff(c))) continue;
     const old = priorCards.get('opportunity:' + c.id);
     const observed = latest.get(c.id);
     const prior = old?.opportunity?.sourcePost;
