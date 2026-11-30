@@ -1,3 +1,4 @@
+import { ParticipationFacts } from './ParticipationFacts';
 import { cardStatusLabel } from '../lib/labels';
 import { OpportunityTerms } from './OpportunityTerms';
 import { useState, type ReactNode } from 'react';
@@ -213,7 +214,7 @@ interface TaskRowProps {
 }
 
 function formatTaskCost(cost: number): string {
-  if (!Number.isFinite(cost) || cost < 0) return '—';
+  if (!Number.isFinite(cost) || cost < 0) return 'Tidak diketahui';
   return cost > 0 ? `$${cost}` : 'Free';
 }
 
@@ -501,6 +502,7 @@ function DetailDialogBody({
       <div className="dlg-scroll-body">
         <CopyStatusBanner status={copyStatus} />
 
+        <ParticipationFacts card={card} />
         <BriefActions<Card>
           target={card}
           profile={profile}

@@ -1,0 +1,52 @@
+{
+  "r": 10,
+  "n": "Solana Mobile",
+  "id": "arndxt:solana-mobile-334e4415",
+  "chain": "Solana",
+  "chains": [
+    "Solana"
+  ],
+  "t": null,
+  "g": "S",
+  "b": [
+    "early"
+  ],
+  "x": null,
+  "img": "",
+  "f": "$4.50M",
+  "raiseNum": 4500000,
+  "tk": "1/1",
+  "h": 500,
+  "u": "—",
+  "fit": [
+    "small"
+  ],
+  "best": {
+    "n": "Pre-order or own a Solana Seeker device, connect eligible wallet to the official SKR airdrop portal, check eligibility, claim tokens. Partic",
+    "ty": "mainnet",
+    "c": "$10",
+    "m": "—"
+  },
+  "costNum": 10,
+  "taskTypes": [
+    "mainnet"
+  ],
+  "tasks": [
+    {
+      "title": "Pre-order or own a Solana Seeker device, connect eligible wallet to the official SKR airdrop portal, check eligibility, claim tokens. Partic",
+      "type": "mainnet",
+      "status": "OPEN",
+      "cost": 10,
+      "timeMinutes": null,
+      "url": "https://solanamobile.com/"
+    }
+  ],
+  "sc": 92,
+  "sub": [
+    9,
+    6,
+    10
+  ],
+  "url": "https://solanamobile.com/",
+  "source": "arndxt"
+}

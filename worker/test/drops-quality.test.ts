@@ -4122,9 +4122,9 @@ describe('Domain classification & i18n ASSO7878 regression fixes', () => {
       console.warn = origWarn;
     }
     expect(translateAssoCost('')).toEqual({
-      label: 'Free',
-      costNum: 0,
-      isZero: true,
+      label: 'Unknown',
+      costNum: -1,
+      isZero: false,
     });
   });
 

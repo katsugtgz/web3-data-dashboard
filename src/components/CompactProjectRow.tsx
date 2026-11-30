@@ -1,3 +1,4 @@
+import { ParticipationFacts } from './ParticipationFacts';
 import { cardStatusLabel } from '../lib/labels';
 import type { Card } from '../../shared/types';
 import {
@@ -71,6 +72,7 @@ function CompactProjectRow({ card: c, saved, doneTasks, logoIndex, onToggleSaved
       </td>
       <td className="td-num mono">{c.sc}</td>
       <td className="compact-actions">
+        <ParticipationFacts card={c} />
         <button
           type="button"
           className="iconbtn starbtn"
@@ -123,7 +125,7 @@ const ICON_ONLY_COLS = new Set(['Tier', 'Actions']);
 export function CompactProjectsTable({ cards, saved, doneTasks, logoIndex, onToggleSaved, onDetails, onCopyBrief }: TableProps) {
   return (
     <div tabIndex={0} role="region" aria-label="Airdrop projects table" className="table-wrap compact-table-wrap">
-      <table className="demo compact-table">
+      <table className="demo compact-table compact-projects">
         <caption className="sr">Curated projects, one row each. Open a row's Details action for all tasks.</caption>
         <thead>
           <tr>

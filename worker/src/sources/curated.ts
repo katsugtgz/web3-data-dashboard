@@ -1,3 +1,4 @@
+import { isZeroEntry } from '../../../shared/participation';
 import type { AirdropFeed, Badge, Card, FitKey, Grade, Tge } from '../../../shared/types';
 import { filterGamblingAirdropFeed, isGamblingCategory } from '../../../shared/gamblingFilter';
 import { fmtUsd } from '../lib/format';
@@ -171,17 +172,17 @@ export function extractDefiLlamaTokenlessAirdrops(raw: unknown, nowMs = Date.now
       best: {
         n: taskTitle,
         ty: taskType,
-        c: 'On-chain',
+        c: 'Unknown',
         m: '—',
       },
-      costNum: 10,
+      participation: {fee:{kind:'unknown'}},
       taskTypes: [taskType],
       tasks: [
         {
           title: taskTitle,
           type: taskType,
           status: 'OPEN',
-          cost: 10,
+          cost: -1,
           timeMinutes: null,
           url,
         },
@@ -327,7 +328,7 @@ function mergeSecondaryIntoPrimary(primary: Card, secondary: Card): Card {
   const badgeSet = new Set(merged.b);
   for (const b of secondary.b) {
     if (b === 'token' && !badgeSet.has('token')) continue;
-    if (b === 'zero' && (merged.costNum ?? 0) > 0) continue;
+    if (b === 'zero' && !isZeroEntry(merged)) continue;
     if (!badgeSet.has(b)) {
       badgeSet.add(b);
       merged.b.push(b);
@@ -339,6 +340,7 @@ function mergeSecondaryIntoPrimary(primary: Card, secondary: Card): Card {
 
   const fitSet = new Set(merged.fit);
   for (const f of secondary.fit) {
+    if (f === 'zero' && !isZeroEntry(merged)) continue;
     if (!fitSet.has(f)) {
       fitSet.add(f);
       merged.fit.push(f as FitKey);
@@ -354,7 +356,8 @@ function mergeSecondaryIntoPrimary(primary: Card, secondary: Card): Card {
       seenTitles.add(st.title.toLowerCase());
       const taskSource =
         st.source ?? (secondary.source && secondary.source !== primary.source ? secondary.source : undefined);
-      const taskWithSource = taskSource && st.source !== taskSource ? { ...st, source: taskSource } : st;
+      const participation = st.participation ?? (st.title === secondary.best.n && st.type === secondary.best.ty ? secondary.participation : undefined);
+      const taskWithSource = { ...st, ...(taskSource ? {source:taskSource} : {}), ...(participation ? {participation} : {}) };
       if (secondaryIsUntrustedSheet && taskWithSource.url) {
         const stDom = getRegistrableDomain(taskWithSource.url)?.toLowerCase();
         existing.push(stDom && primaryDomains?.has(stDom) ? taskWithSource : { ...taskWithSource, url: null });

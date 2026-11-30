@@ -739,7 +739,7 @@ const ASSO_COST_MAP: Record<string, AssoCostInfo> = {
 export function translateAssoCost(raw?: string): AssoCostInfo {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) {
-    return { label: 'Free', costNum: 0, isZero: true };
+    return { label: 'Unknown', costNum: -1, isZero: false };
   }
   if (Object.hasOwn(ASSO_COST_MAP, trimmed)) {
     return ASSO_COST_MAP[trimmed];

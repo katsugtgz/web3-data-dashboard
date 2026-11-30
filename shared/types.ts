@@ -7,6 +7,8 @@ export type Badge = 'live' | 'token' | 'early' | 'zero' | 'rerun' | 'risk';
 export type FitKey = 'zero' | 'multi' | 'small' | 'climber' | 'community' | 'technical';
 
 export interface CardTask {
+  /** Best-task provenance retained when merging independently sourced projects. */
+  participation?: import('./participation').Participation;
   title: string;
   type: string;
   status: string;
@@ -18,6 +20,7 @@ export interface CardTask {
 }
 
 export interface Card {
+  participation?: import('./participation').Participation;
   opportunity?: import('./opportunities').Opportunity;
   r: number;
   n: string;
