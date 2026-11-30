@@ -14,12 +14,14 @@ test('captured Chinese KOR Launchpool is a branded capital-required staking oppo
   const parsed = parse(kor);
   expect(parsed).toMatchObject({
     project: 'KOR Protocol', projectDomain: 'korprotocol.io', ticker: 'KOR',
-    taskTypes: ['stake'], cost: 'Staking required (capital needed)', deadline: '2026-12-04T14:00:00Z',
+    chains: [], taskTypes: ['stake'], cost: 'Staking required (capital needed)', deadline: '2026-12-04T14:00:00Z',
     isRelevantDrop: true,
   });
   expect(parsed.summary).toContain('Gate Launchpool');
   expect(parsed.summary).toContain('Staking required');
   expect(parsed.urls).toEqual(['https://www.gate.com/help/annlist/others/102569']);
+  const boilerplate = parse({ ...kor, text: kor.text + '\nChannel updates: Ethereum, Solana, and Arbitrum.' });
+  expect(boilerplate.chains).toEqual([]);
   const edited = parse({ ...kor, text: 'Polymarket casino | ' + kor.text });
   expect(edited.isRelevantDrop).toBe(false);
   const repost = parse({ ...kor, postUrl: 'https://t.me/other_channel/114' });
@@ -67,7 +69,7 @@ test('fresh KOR ingestion feeds both public sorts and a persisted chatter row st
       } as unknown as ExecutionContext);
       const feed = (await response.json()) as FeedResponse;
       expect(feed.items.map(i => i.project)).toEqual(['KOR Protocol']);
-      expect(feed.items[0]).toMatchObject({ taskTypes: ['stake'], cost: 'Staking required (capital needed)', rewardPool: '36,000,000 KOR' });
+      expect(feed.items[0]).toMatchObject({ chains: [], taskTypes: ['stake'], cost: 'Staking required (capital needed)', rewardPool: '36,000,000 KOR' });
       expect(feed.items[0].sources[0].postUrl).toBe(kor.postUrl);
       expect(feed.items[0].links.map(l => l.url)).toEqual(['https://www.gate.com/help/annlist/others/102569']);
       expect(feed.items[0].summary).not.toMatch(/Knto|\bother\b/i);

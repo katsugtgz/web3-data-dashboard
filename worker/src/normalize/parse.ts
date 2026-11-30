@@ -451,7 +451,8 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
   }
 
   const ticker = launchpool?.ticker ?? extractTicker(text);
-  const chains = extractChainsFromText(text);
+  // This reviewed custodial Launchpool has no on-chain task. Do not borrow chains from source boilerplate.
+  const chains = launchpool ? [] : extractChainsFromText(text);
   const taskTypes: TaskType[] = launchpool ? ['stake'] : extractTaskTypes(text, urls);
 
   // A domain-identified post keeps its identity: a $TICKER pointing at a
