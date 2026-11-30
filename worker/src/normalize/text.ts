@@ -587,10 +587,11 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
     return Boolean(dom && isQuestDomain(dom));
   });
   const hasProjectDomain = Boolean(input.projectDomain && !isPlatformDomain(input.projectDomain));
-  // Unambiguous CJK drop nouns (空投 = airdrop, 测试网 = testnet, ...) qualify
-  // on their own; the remaining generic CJK activity words only qualify with a
-  // URL or project domain, since the summary pipeline erases non-Latin text
-  // and a linkless generic hit would ship an unreadable label card.
+  // Unambiguous CJK drop nouns (the equivalents of "airdrop" / "testnet")
+  // qualify on their own; the remaining generic CJK activity words only
+  // qualify with a URL or project domain, since the summary pipeline erases
+  // non-Latin text and a linkless generic hit would ship an unreadable label
+  // card. The noun list lives in CJK_DROP_CORE_RE (i18n.ts).
   const hasStrongKeyword =
     hasStrongKeywordBase ||
     CJK_DROP_CORE_RE.test(text) ||
