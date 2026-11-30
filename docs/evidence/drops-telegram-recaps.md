@@ -14,6 +14,12 @@ Read-only requests to the deployed Worker's `/feed.json?sort=new&limit=100` and 
 
 The supplied screenshots also showed Knto, RESEARCH, and Web3 Project as cards. The public snapshot response for Drops did not contain these exact posts at capture time; that absence does not establish that older snapshots cannot contain them.
 
+## Wingfo linked rows
+
+The captured recap has 23 body links: 5 category navigation links, 16 labeled project posts under SUMMARY (13 updates and 3 new), and 2 insight links. The current poll response held 8 of the 16 originals; four had an individually attributable HTTPS action that passed the old-cursor replay checks: Spike, Polyester, CyberThrone, and Kachi. All four were already in the live Drops sample under native Telegram source IDs. No net-new production items are claimed.
+
+Old-cursor recovery reads only original posts present in the same channel preview. It performs no additional Telegram fetches, checks matching identity and direct action evidence, and preflights known native IDs in a single bounded D1 lookup. Unknown or unavailable linked posts stay unlisted via this pathway, and already indexed posts are not rewritten. The normal ingestion route for genuinely new source posts is unchanged.
+
 ## Verification boundary
 
 Use captured/replayed inputs and the read-only public endpoint for reproduction. No publishing, Cloudflare deployment, or production database backfill was performed. Reprocessing already combined or stale rows is a separate operation.
