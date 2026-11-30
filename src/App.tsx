@@ -15,7 +15,7 @@ import { useCopyBriefController } from './hooks/useCopyBriefController';
 import { useDashboardDerived } from './hooks/useDashboardDerived';
 import { getTabGroupMeta, useDashboardTabs } from './hooks/useDashboardTabs';
 import { useDetailSelection, useDropsDetailSelection } from './hooks/useDetailSelection';
-import { useDropsFilters } from './hooks/useDropsFilters';
+import { useDropsFilterControls, useDropsFilters } from './hooks/useDropsFilters';
 import { useFeed } from './hooks/useFeed';
 import { useMarkets } from './hooks/useMarkets';
 import { useSourcesHealth } from './hooks/useSourcesHealth';
@@ -32,6 +32,20 @@ const EMPTY_CARDS: Card[] = [];
 const EMPTY_TGE: Tge[] = [];
 
 export default function App() {
+  const dropsSearchRef = useRef<HTMLInputElement>(null);
+  const airdropSearchRef = useRef<HTMLInputElement>(null);
+  const marketSearchRef = useRef<HTMLInputElement>(null);
+  const metaSearchRef = useRef<HTMLInputElement>(null);
+
+  const [contributionOpen, setContributionOpen] = useState(false);
+  const handleOpenContribution = useCallback(() => setContributionOpen(true), []);
+  const handleCloseContribution = useCallback(() => setContributionOpen(false), []);
+
+  const { tab, visitedTabs, tabRefs, tabbarRef, selectTab, onTabKey } = useDashboardTabs({
+    searchRefs: { drops: dropsSearchRef, airdrops: airdropSearchRef, meta: metaSearchRef, markets: marketSearchRef },
+    isModalOpen: () => Boolean(detail) || dropsDetail !== null || copyFlow.profileOpen || contributionOpen,
+  });
+
   const reconcileCardsRef = useRef<((nextCards: readonly Card[]) => void) | null>(null);
   const handleAirdropCardsChange = useCallback((nextCards: readonly Card[]) => {
     reconcileCardsRef.current?.(nextCards);
@@ -42,8 +56,13 @@ export default function App() {
     reconcileDropsRef.current?.(nextItems);
   }, []);
 
-  const drops = useFeed(handleFeedItemsChange);
-  const airdrops = useAirdropFeed(handleAirdropCardsChange);
+  const controls = useDropsFilterControls(tab === 'drops');
+  const marketActive = getTabGroupMeta(tab).group === 'MARKETS';
+  const drops = useFeed(controls.sort, tab === 'drops', handleFeedItemsChange);
+  // Only enrich Drops with curated cross-links when its own visible data needs them.
+  const crossLinksNeeded = tab === 'drops' && drops.items.some(item => Boolean(item.radarId));
+  const hydrateRadarLinks = useAfterPaint(crossLinksNeeded);
+  const airdrops = useAirdropFeed(handleAirdropCardsChange, tab === 'airdrops' || hydrateRadarLinks);
   const cards = airdrops.feed?.cards ?? EMPTY_CARDS;
   const radarIndex = useMemo(() => indexRadarCards(cards), [cards]);
   const {
@@ -52,8 +71,11 @@ export default function App() {
     failed: marketsFailed,
     isLiveApi: marketsIsLiveApi,
     refresh: refreshMarkets,
-  } = useMarkets();
-  const { sources, loading: sourcesLoading, isLiveApi: sourcesIsLiveApi, failed: sourcesFailed, refresh: refreshSources } = useSourcesHealth();
+  } = useMarkets(marketActive);
+  const activeLoading = tab === 'drops' ? drops.loading : tab === 'airdrops' ? airdrops.loading : marketActive && marketsLoading;
+  // Footer provenance and source health are secondary to the requested panel.
+  const sourcesEnabled = useAfterPaint(!activeLoading, true);
+  const { sources, loading: sourcesLoading, isLiveApi: sourcesIsLiveApi, failed: sourcesFailed, refresh: refreshSources } = useSourcesHealth(sourcesEnabled);
   const {
     saved,
     doneTasks,
@@ -110,22 +132,8 @@ export default function App() {
     };
   }, [reconcileDetailCards, reconcileWatchlistCards]);
 
-  const dropsSearchRef = useRef<HTMLInputElement>(null);
-  const airdropSearchRef = useRef<HTMLInputElement>(null);
-  const marketSearchRef = useRef<HTMLInputElement>(null);
-  const metaSearchRef = useRef<HTMLInputElement>(null);
-
-  const [contributionOpen, setContributionOpen] = useState(false);
-  const handleOpenContribution = useCallback(() => setContributionOpen(true), []);
-  const handleCloseContribution = useCallback(() => setContributionOpen(false), []);
-
-  const { tab, visitedTabs, tabRefs, tabbarRef, selectTab, onTabKey } = useDashboardTabs({
-    searchRefs: { drops: dropsSearchRef, airdrops: airdropSearchRef, meta: metaSearchRef, markets: marketSearchRef },
-    isModalOpen: () => Boolean(detail) || dropsDetail !== null || copyFlow.profileOpen || contributionOpen,
-  });
-
   const airdropFilters = useAirdropFilters(cards, saved, TYPE_MAP);
-  const dropsFilters = useDropsFilters(drops.items, tab === 'drops');
+  const dropsFilters = useDropsFilters(drops.items, controls);
   const { flushHashSync } = dropsFilters;
 
   const handleSelectTab = useCallback(
@@ -141,11 +149,11 @@ export default function App() {
   const mainRef = useRef<HTMLElement>(null);
 
   const handleRefresh = useCallback(() => {
-    drops.refresh();
-    airdrops.refresh();
-    refreshMarkets();
-    refreshSources();
-  }, [drops, airdrops, refreshMarkets, refreshSources]);
+    if (tab === 'drops') drops.refresh();
+    if (tab === 'airdrops') airdrops.refresh();
+    if (marketActive) refreshMarkets();
+    if (sourcesEnabled) refreshSources();
+  }, [tab, marketActive, sourcesEnabled, drops, airdrops, refreshMarkets, refreshSources]);
 
   /** Radar cross-link: leave the drawer, switch to the Airdrops tab, and open the matched curated card. */
   const handleOpenRadar = useCallback(
@@ -207,7 +215,7 @@ export default function App() {
             activeSectionGroup={activeTabMeta.group}
             cardCount={totalCount}
             fetchedAt={headerFetchedAt}
-            loading={drops.loading || airdrops.loading || marketsLoading}
+            loading={activeLoading}
             failed={headerFailed}
             isLiveApi={headerIsLiveApi}
             isStale={headerStale}
@@ -228,6 +236,7 @@ export default function App() {
               totalCount: drops.items.length,
               pendingCount: drops.pendingCount,
               generatedAt: drops.generatedAt,
+              snapshot: !drops.isLiveApi && drops.generatedAt !== null,
               xUnavailable,
               loading: drops.loading,
               failed: drops.failed,
@@ -327,4 +336,18 @@ export default function App() {
       <Toast toast={toast} onDismiss={dismissToast} />
     </>
   );
+}
+
+// Defer secondary requests until the browser has had a paint opportunity.
+function useAfterPaint(ready: boolean, keepEnabled = false): boolean {
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    if (!ready) {
+      if (!keepEnabled) setPainted(false);
+      return;
+    }
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setPainted(true)); });
+    return () => cancelAnimationFrame(frame);
+  }, [ready, keepEnabled]);
+  return (ready || keepEnabled) && painted;
 }

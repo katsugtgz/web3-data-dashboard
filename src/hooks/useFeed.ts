@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isPublicDropNoise } from '../../shared/dropNoise';
 import { filterGamblingFeedItems } from '../../shared/gamblingFilter';
-import type { FeedItem, FeedResponse } from '../../shared/types';
-import { API_BASE } from '../lib/api';
-import { createFeedSession, reconcileFeedUpdate } from '../lib/feedFetch';
+import type { FeedItem } from '../../shared/types';
+import { createFeedSession, reconcileFeedUpdate, type FeedSort } from '../lib/feedFetch';
 import { createPollLifecycle, type PollMode } from '../lib/polling';
 
 const FEED_POLL_MS = 60_000;
@@ -21,33 +20,23 @@ export interface FeedState {
   getVisibleItems: () => FeedItem[];
 }
 
-function getInitialFeed(): FeedResponse | null {
-  if (API_BASE || typeof window === 'undefined') return null;
-  const cached = window.__RADAR_PREFETCH_RESOLVED__?.feed as FeedResponse | undefined;
-  if (!cached) return null;
-  const items = filterGamblingFeedItems(cached.items).filter(i=>!isPublicDropNoise(i));
-  return items === cached.items ? cached : { ...cached, items };
-}
-
 function countUnseenPending(items: FeedItem[], pendingItems: FeedItem[]): number {
   if (pendingItems.length === 0) return 0;
   const visibleIds = new Set(items.map(it => it.id));
   return pendingItems.reduce((acc, it) => (visibleIds.has(it.id) ? acc : acc + 1), 0);
 }
 
-export function useFeed(onItemsChange?: (nextItems: readonly FeedItem[]) => void): FeedState {
-  const [initial] = useState<FeedResponse | null>(() => getInitialFeed());
-  const [items, setItems] = useState<FeedItem[]>(() => initial?.items ?? []);
+function useSortedFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (nextItems: readonly FeedItem[]) => void): FeedState {
+  const [items, setItems] = useState<FeedItem[]>([]);
   const [pendingItems, setPendingItems] = useState<FeedItem[]>([]);
-  const [generatedAt, setGeneratedAt] = useState<number | null>(() => initial?.generatedAt ?? null);
+  const [generatedAt, setGeneratedAt] = useState<number | null>(null);
   const [isLiveApi, setIsLiveApi] = useState(false);
-  const [loading, setLoading] = useState(!initial);
+  const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
   const [poll] = useState(createPollLifecycle);
-  const [session] = useState(() => createFeedSession());
-  const [initialKnownIds] = useState(() => new Set((initial?.items ?? []).map(it => it.id)));
-  const knownIdsRef = useRef<Set<string>>(initialKnownIds);
+  const [session] = useState(() => createFeedSession(undefined, { sort }));
+  const knownIdsRef = useRef(new Set<string>());
   const hasLiveRef = useRef(false);
   const onItemsChangeRef = useRef(onItemsChange);
   useEffect(() => {
@@ -56,7 +45,7 @@ export function useFeed(onItemsChange?: (nextItems: readonly FeedItem[]) => void
 
   // Mirrors of state for stable callbacks (no re-creation per render).
   const pendingItemsRef = useRef<FeedItem[]>([]);
-  const itemsRef = useRef<FeedItem[]>(initial?.items ?? []);
+  const itemsRef = useRef<FeedItem[]>([]);
   useEffect(() => {
     pendingItemsRef.current = pendingItems;
     itemsRef.current = items;
@@ -99,8 +88,10 @@ export function useFeed(onItemsChange?: (nextItems: readonly FeedItem[]) => void
             onItemsChangeRef.current?.(update.items);
           }
         }
-        poll.settle(true);
-        setFailed(false);
+        // An available fallback is usable, but its failed live refresh is not a success.
+        const liveFailed = res.status === 200 && res.source === 'snapshot' && 'liveFailed' in res && res.liveFailed === true;
+        poll.settle(!liveFailed);
+        setFailed(liveFailed);
         setLoading(false);
       })
       .catch(() => {
@@ -116,7 +107,7 @@ export function useFeed(onItemsChange?: (nextItems: readonly FeedItem[]) => void
     fetchNowRef.current = fetchNow;
   }, [fetchNow]);
 
-  poll.useInterval(fetchNowRef, FEED_POLL_MS);
+  poll.useInterval(fetchNowRef, FEED_POLL_MS, enabled);
 
   const applyPending = useCallback(() => {
     const pending = pendingItemsRef.current;
@@ -148,4 +139,12 @@ export function useFeed(onItemsChange?: (nextItems: readonly FeedItem[]) => void
     refresh,
     getVisibleItems,
   };
+}
+
+// Exactly two bounded datasets. A sort never borrows the other's displayed items,
+// pending results, cursor or validators; only the selected session can poll.
+export function useFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (items: readonly FeedItem[]) => void): FeedState {
+  const score = useSortedFeed('score', enabled && sort === 'score', onItemsChange);
+  const newest = useSortedFeed('new', enabled && sort === 'new', onItemsChange);
+  return sort === 'new' ? newest : score;
 }

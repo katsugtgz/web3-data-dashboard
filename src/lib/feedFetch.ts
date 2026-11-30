@@ -11,7 +11,10 @@ export type FeedFetcher = (
   signal?: AbortSignal,
 ) => Promise<JsonFetchResult<FeedResponse>>;
 
+export type FeedSort = 'score' | 'new';
+
 export interface FeedFetchOptions {
+  sort?: FeedSort;
   maxContinuationPages?: number;
   startCursor?: string;
   initialItems?: readonly FeedItem[];
@@ -26,6 +29,7 @@ export interface FeedPageRecord {
 }
 
 export interface FeedSessionConfig {
+  sort?: FeedSort;
   limit?: number;
   maxContinuationPages?: number;
   maxChunksPerPoll?: number;
@@ -44,8 +48,8 @@ function appendUniqueItems(target: FeedItem[], seenIds: Set<string>, items: read
   }
 }
 
-function buildCursorPath(cursor: string, remaining: number): string {
-  return `/feed.json?cursor=${encodeURIComponent(cursor)}&limit=${remaining}`;
+function feedPath(sort: FeedSort, limit: number, cursor?: string): string {
+  return `/feed.json?sort=${sort}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
 }
 
 /**
@@ -74,7 +78,7 @@ export async function fetchFeedPages(
   let firstEtag: string | null = null;
 
   if (!options?.startCursor) {
-    const first = await fetcher('/feed.json', etag, signal);
+    const first = await fetcher(feedPath(options?.sort ?? 'score', limit), etag, signal);
     if (first.status === 304 || first.source !== 'api') {
       return first;
     }
@@ -99,7 +103,7 @@ export async function fetchFeedPages(
     seenCursors.add(nextCursor);
     pages += 1;
     const remaining = Math.max(1, limit - merged.length);
-    const nextPath = buildCursorPath(nextCursor, remaining);
+    const nextPath = feedPath(options?.sort ?? 'score', remaining, nextCursor);
     const nextRes = await fetcher(nextPath, null, signal);
     if (nextRes.status !== 200 || nextRes.source !== 'api') {
       // Preserve the unfinished cursor when a continuation request falls back
@@ -203,7 +207,7 @@ export function createFeedSession(
       let nextCursor: string | undefined = active?.cursor;
 
       if (!active) {
-        const root = await fetchPageWithCache('/feed.json', signal, nextPages);
+        const root = await fetchPageWithCache(feedPath(config.sort ?? 'score', limit), signal, nextPages);
         signal?.throwIfAborted();
         if (root.kind === 'fallback') {
           cachedPages = new Map();
@@ -233,7 +237,7 @@ export function createFeedSession(
         continuationPages += 1;
 
         const remaining = Math.max(1, limit - merged.length);
-        const pagePath = buildCursorPath(nextCursor, remaining);
+        const pagePath = feedPath(config.sort ?? 'score', remaining, nextCursor);
         const page = await fetchPageWithCache(pagePath, signal, nextPages);
         signal?.throwIfAborted();
         if (page.kind === 'fallback') {

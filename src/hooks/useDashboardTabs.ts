@@ -94,7 +94,9 @@ export function useDashboardTabs({ searchRefs, isModalOpen }: DashboardTabsInput
       const nextHash = nextId === 'drops' ? dropsHash.current : `#${nextId}`;
       if (findHashTab() !== nextId) {
         if (findHashTab() === 'drops') dropsHash.current = window.location.hash;
-        safeReplaceHash(nextHash);
+        // Tab changes are navigation. Filter edits replace only the current tab's entry.
+        try { history.pushState(history.state, '', nextHash); }
+        catch { safeReplaceHash(nextHash); }
       }
       scrollToMainTop();
     },

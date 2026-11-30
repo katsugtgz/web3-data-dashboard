@@ -14,7 +14,7 @@ export interface MarketsState {
   refresh: () => void;
 }
 
-export function useMarkets(): MarketsState {
+export function useMarkets(enabled = true): MarketsState {
   const [markets, setMarkets] = useState<MarketsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -63,7 +63,7 @@ export function useMarkets(): MarketsState {
     fetchNowRef.current = fetchNow;
   }, [fetchNow]);
 
-  poll.useInterval(fetchNowRef, POLL_MS);
+  poll.useInterval(fetchNowRef, POLL_MS, enabled);
 
   const refresh = useCallback(() => fetchNow('manual'), [fetchNow]);
 

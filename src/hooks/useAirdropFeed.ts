@@ -18,7 +18,7 @@ export interface AirdropFeedState {
 }
 
 /** Polls /airdrops.json with ETag support. Pauses in background tabs and keeps the last loaded list on error. */
-export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void): AirdropFeedState {
+export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void, enabled = true): AirdropFeedState {
   const [feed, setFeed] = useState<AirdropFeed | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -106,7 +106,7 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void)
     fetchNowRef.current = fetchNow;
   }, [fetchNow]);
 
-  poll.useInterval(fetchNowRef, POLL_MS);
+  poll.useInterval(fetchNowRef, POLL_MS, enabled);
 
   const refresh = useCallback(() => fetchNow('manual'), [fetchNow]);
   const getVisibleCards = useCallback(() => {
