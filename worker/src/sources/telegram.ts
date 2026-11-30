@@ -398,8 +398,14 @@ export async function fetchTelegramChannelHtml(handle: string): Promise<string> 
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!res.ok) {
+    // Honor t.me rate limiting: carry Retry-After (seconds) so the source's
+    // next_poll_at backs off to the requested window instead of retrying into
+    // another 429 (shared Workers egress IPs make 429s fleet-wide events).
+    const retryAfterSec = res.status === 429 ? Number.parseInt(res.headers.get('retry-after') ?? '', 10) : NaN;
     await res.body?.cancel();
-    throw new Error(`t.me/s/${handle} HTTP ${res.status}`);
+    throw Object.assign(new Error(`t.me/s/${handle} HTTP ${res.status}`), {
+      retryAfterMs: Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : undefined,
+    });
   }
   return res.text();
 }
@@ -455,7 +461,9 @@ async function fetchAndParseTelegramSource(
 }
 
 function computeTelegramBackoffMs(failCount: number): number {
-  return Math.min(120, 4 * 2 ** Math.min(5, Math.max(0, failCount - 1))) * 60_000;
+  // +/-20% jitter: a fleet-wide 429 episode must not realign every channel's
+  // next_poll_at onto the same 120-minute boundary.
+  return Math.round(Math.min(120, 4 * 2 ** Math.min(5, Math.max(0, failCount - 1))) * 60_000 * (0.8 + Math.random() * 0.4));
 }
 
 async function markTelegramSourceError(
@@ -467,7 +475,9 @@ async function markTelegramSourceError(
 ): Promise<void> {
   const nextFails = (src.fail_count ?? 0) + 1;
   const nextStatus = nextFails >= 10 ? 'down' : nextFails >= 3 ? 'degraded' : 'ok';
-  const nextPollAt = nowMs + computeTelegramBackoffMs(nextFails);
+  const backoffMs = computeTelegramBackoffMs(nextFails);
+  const retryAfterMs = (err as { retryAfterMs?: number } | null)?.retryAfterMs;
+  const nextPollAt = nowMs + (retryAfterMs && retryAfterMs > backoffMs ? retryAfterMs : backoffMs);
   console.error(`tg-poll-error:${src.handle}`, err);
   await db
     .prepare(
@@ -535,34 +545,41 @@ async function ingestTelegramSourcePosts(
         committedNum = Math.max(committedNum, post.msgNum);
         continue;
       }
-      const parsed = parseDropPost(post.text, post.urls, {...sourceParseCtx,postUrl:post.postUrl});
-      await recordCampaignPost(db, src.id, post);
-      if (parsed.isRelevantDrop) {
-        const res = await ingestPostIntoCluster(
-          db,
-          {
-            postId: `telegram:${src.handle}:${post.msgId}`,
-            sourceId: src.id,
-            sourceTrust: src.trust,
-            postUrl: post.postUrl,
-            postedAt: post.postedAt,
-            text: post.text,
-            htmlUrls: post.urls,
-            forwardedFrom: post.forwardedFrom,
-            sourceLang: src.lang ?? undefined,
-          },
-          sourceParseCtx,
-          surfIndex,
-          projectDomains,
-          platformDomains,
-          nowMs,
-          parsed,
-        );
-        ingestedResults.push(res);
+      try {
+        const parsed = parseDropPost(post.text, post.urls, {...sourceParseCtx,postUrl:post.postUrl});
+        await recordCampaignPost(db, src.id, post);
+        if (parsed.isRelevantDrop) {
+          const res = await ingestPostIntoCluster(
+            db,
+            {
+              postId: `telegram:${src.handle}:${post.msgId}`,
+              sourceId: src.id,
+              sourceTrust: src.trust,
+              postUrl: post.postUrl,
+              postedAt: post.postedAt,
+              text: post.text,
+              htmlUrls: post.urls,
+              forwardedFrom: post.forwardedFrom,
+              sourceLang: src.lang ?? undefined,
+            },
+            sourceParseCtx,
+            surfIndex,
+            projectDomains,
+            platformDomains,
+            nowMs,
+            parsed,
+          );
+          ingestedResults.push(res);
+        }
+      } catch (postErr) {
+          // Isolate poison posts: a post that throws on every poll must not
+          // stall the rest of the channel page behind it. Trade-off (deliberate):
+          // the watermark still advances past the failed post, so that one post
+          // is not retried; everything after it ships.
+          console.error(`telegram:post-ingest-error handle=${src.handle} msgId=${post.msgId}:`, postErr);
       }
       if (post.msgNum > committedNum) committedNum = post.msgNum;
     }
-
     await markTelegramSourceOk(db, src, Math.max(committedNum, maxSeenNum), nowMs);
     return { insertedPosts: ingestedResults.length, error: false, ingestedResults };
   } catch (err) {
