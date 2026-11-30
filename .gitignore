@@ -15,3 +15,6 @@ body.tmp
 .env.local
 data/*.sqlite*
 __pycache__/
+
+# Transient scratch produced by Bun standalone compilation
+.*.bun-build

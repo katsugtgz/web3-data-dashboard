@@ -7,6 +7,8 @@
   ],
   "scripts": {
     "dev": "vite",
+    "radar": "bun cli/radar.ts",
+    "test:cli": "bun test cli/test",
     "start": "bun run server/index.ts",
     "build": "vite build",
     "build:pages": "bun scripts/build-pages.mts",

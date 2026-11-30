@@ -1,0 +1,15 @@
+# Web3 Data Dashboard (Radar)
+
+> Discover airdrop and testnet opportunities from a public, read-only catalog. A listing is not confirmation of a reward, an endorsement, or proof of eligibility.
+
+## First visit
+1. Read the [CLI guide](https://katsugtgz.github.io/web3-data-dashboard/agent/cli.md) or use the public JSON directly.
+2. From the [live catalog](https://web3-radar.naufalmahdi0902.workers.dev/airdrops.json), select one card with an ID and public source URL. The CLI applies the dashboard's public filters.
+3. Read the source. Cite its final URL, observation time and a short excerpt. Separate what the source actually says from what the catalog says. Stop at login, wallet, signatures or payment.
+
+## References
+- [Version 1 CLI JSON contract](https://katsugtgz.github.io/web3-data-dashboard/agent/radar-v1.schema.json)
+- [Pages fallback catalog](https://katsugtgz.github.io/web3-data-dashboard/data/airdrops.json): a snapshot, not necessarily current.
+- [Public sitemap](https://katsugtgz.github.io/web3-data-dashboard/sitemap.xml): static resources, not dynamic card IDs.
+- [Source repository](https://github.com/katsugtgz/web3-data-dashboard)
+- [Binary releases](https://github.com/katsugtgz/web3-data-dashboard/releases): use source until a radar-cli release is published.

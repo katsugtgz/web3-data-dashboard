@@ -60,3 +60,7 @@ bun run doctor          # React Doctor (100/100 target)
 2. Add GitHub repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 3. Set GitHub repository variable `VITE_API_BASE` to your deployed Worker URL.
 4. Free-tier notes: 100k Worker req/day, 10 ms CPU/invocation, 5M D1 reads + 100k D1 writes/day, ~10k Workers AI neurons/day.
+
+### Read-only agent CLI
+
+Start at the [one-URL agent index](https://katsugtgz.github.io/web3-data-dashboard/llms.txt) or [read the CLI guide in this checkout](public/agent/cli.md). Try `bun cli/radar.ts context --json`. The CLI lists public opportunities by stable ID and reads source evidence without signing in or using a wallet. Installed binary releases do not require npm or Bun.
