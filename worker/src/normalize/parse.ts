@@ -1,7 +1,7 @@
 import { DIGEST_RE } from '../../../shared/dropNoise';
 import { observedCampaigns } from '../../../shared/opportunities';
 import type { TaskType } from '../../../shared/types';
-import { isGamblingPost } from '../../../shared/gamblingFilter';
+import { isGamblingPostDigestAware } from '../../../shared/gamblingFilter';
 import { DOUBLING_SCAM_RE, DRAINER_RE } from '../safety';
 import { URL_SHORTENERS } from '../safety/shorteners';
 import {
@@ -80,7 +80,10 @@ const TASK_PATTERNS: [TaskType, RegExp][] = [
     'waitlist',
     /\b(?:waitlist|whitelist|allowlist|early\s*access|invite\s*code|beta\s*access|wl\b|fill\s+(?:out\s+)?(?:the\s+)?form|google\s+form|waitlist\s+form|application\s+form|submit\s+(?:the\s+)?form)\b|forms\.gle|typeform\.com|tally\.so/i,
   ],
-  ['bridge', /\bbridge\b|\bcross-?chain\b/i],
+  [
+    'bridge',
+    /\bbridge\s+(?:to|on|between|is|live|now|from|testnet)\b|\bcross-?chain\b|\btestnet\s+bridge\b|\bbridges?\s+(?:eth|btc|sol|usdc|usdt|tokens?)\b/i,
+  ],
   [
     'stake',
     /\b(?:stak(?:e|ing)|restak(?:e|ing)|delegate|liquidity|lp\s+(?:pool|farm|reward)|deposit\s+(?:eth|sol|usdc|usdt|weth|tokens?|into\s+vault|to\s+earn))\b/i,
@@ -485,16 +488,33 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     ? { summary: launchpool.summary, isNonLatin: false }
     : buildRuleSummary(text, project, taskTypes, chains, ctx.sourceLang);
 
-  const isGambling = isGamblingPost({ project, domain: projectDomain, text, urls:rawUrls });
+  // Digest-aware whole-post verdict: a long roundup only counts as gambling
+  // via its own identity or 2+ gambling lines (see isGamblingPostDigestAware).
+  const isGambling = isGamblingPostDigestAware({ project, domain: projectDomain, text, urls: rawUrls });
+  // Label-only fallback cards ("X: other") with no link and no domain carry
+  // nothing actionable — reject them instead of shipping a stub card.
+  const fallbackLabelOnly =
+    !projectDomain &&
+    rawUrls.length === 0 &&
+    /^(?:[^:\n]{1,40}):\s*other(?:\s+on\s+[A-Za-z ,.-]+)?$/i.test(summary);
   const relevance = isGambling
     ? { isDrop: false, reason: 'gambling-or-betting' }
-    : campaign ? {isDrop:true, reason:'reviewed-opportunity'} : classifyDropRelevance({
-        text,
-        urls,
-        projectDomain,
-        taskTypes,
-        hasSurfMatch: Boolean(surfMatch),
-      });
+    : campaign ? {isDrop:true, reason:'reviewed-opportunity'} : (() => {
+        const classified = classifyDropRelevance({
+          text,
+          urls,
+          projectDomain,
+          taskTypes,
+          hasSurfMatch: Boolean(surfMatch),
+        });
+        // Label-only fallback cards ("X: other") with no link and no domain
+        // carry nothing actionable. Only rejected when the classifier itself
+        // found no real signal, so STRONG drop chatter still ships.
+        if (!classified.isDrop && fallbackLabelOnly) {
+          return { isDrop: false, reason: 'label-only-stub' } as const;
+        }
+        return classified;
+      })();
 
   return {
     urls,

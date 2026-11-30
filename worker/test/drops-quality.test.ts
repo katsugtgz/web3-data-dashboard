@@ -3757,9 +3757,11 @@ describe('D1 clustering, sliding windows, pagination, ingest verdict persistence
     expect(hygiene!.sourceCount).toBe(2);
     expect(hygiene!.firstSeen).toBe(tEnabledFirst);
     expect(hygiene!.lastSeen).toBe(tEnabledLast);
-    // M-24b: sources[] deduplicated by (platform, handle), keeping newest post per handle.
-    expect(hygiene!.sources.map(s => s.handle)).toEqual(['enabled_a', 'enabled_b']);
+    // M-24b: sources[] capped at 2 postUrls per (platform, handle), newest
+    // first, so provenance survives repeated posts from the same handle.
+    expect(hygiene!.sources.map(s => s.handle)).toEqual(['enabled_a', 'enabled_a', 'enabled_b']);
     expect(hygiene!.sources[0].postUrl).toBe('https://t.me/enabled_a/119');
+    expect(hygiene!.sources[1].postUrl).toBe('https://t.me/enabled_a/118');
     // M-24c: earliest post's project URL survives behind 40 newer X URLs.
     expect(hygiene!.links.some(l => l.url === 'https://novaprotocol.xyz/claim' && l.known === true)).toBe(true);
 
