@@ -141,24 +141,23 @@ export function fixtureFallbackNeeded(
   return channelPosts.size === 0;
 }
 
-/**
- * Selects the feed snapshot to publish: preserves live drops whenever at least
- * one live channel succeeded AND produced items. Falls back to the prior
- * committed feed only when all live channels failed or live drops are empty.
- */
-function dropNoiseFilter(items:FeedItem[]) { return items.some(isPublicDropNoise)?items.filter(i=>!isPublicDropNoise(i)):items; }
+function dropNoiseFilter(items: FeedItem[]): FeedItem[] {
+  return items.some(isPublicDropNoise) ? items.filter(i => !isPublicDropNoise(i)) : items;
+}
 
-export function selectFeedOutput(
+/** Keep safe live items first. Only read the committed fallback if none survive the public policy. */
+export async function selectFeedOutput(
   liveFeed: FeedResponse,
   liveChannelsSucceeded: number,
-  existingFeed: FeedResponse | null,
-): FeedResponse {
+  readPrior = readExistingFeed,
+): Promise<FeedResponse> {
   if (liveChannelsSucceeded > 0 && Array.isArray(liveFeed.items) && liveFeed.items.length > 0) {
     const cleanLiveItems = dropNoiseFilter(filterGamblingFeedItems(liveFeed.items));
     if (cleanLiveItems.length > 0) {
       return cleanLiveItems === liveFeed.items ? liveFeed : { ...liveFeed, items: cleanLiveItems };
     }
   }
+  const existingFeed = await readPrior();
   if (existingFeed && Array.isArray(existingFeed.items) && existingFeed.items.length > 0) {
     const cleanPriorItems = dropNoiseFilter(filterGamblingFeedItems(existingFeed.items));
     if (cleanPriorItems.length > 0) {
@@ -166,7 +165,7 @@ export function selectFeedOutput(
     }
   }
   throw new Error(
-    'All Telegram fetches failed or yielded zero live items and no committed data/snapshot/feed.json exists — refusing to publish empty/fixture feed',
+    'No public Drops survived live feeds or the committed data/snapshot/feed.json fallback — refusing to publish empty/fixture feed',
   );
 }
 
@@ -979,8 +978,7 @@ async function runSnapshot(): Promise<void> {
       }
     }
   }
-  const existingFeed = liveChannelsSucceeded > 0 && feed.items.length > 0 ? null : await readExistingFeed();
-  const feedOut = selectFeedOutput(feed, liveChannelsSucceeded, existingFeed);
+  const feedOut = await selectFeedOutput(feed, liveChannelsSucceeded);
 
   const { airdropsJson, marketsJson, feedJson, sourcesJson } = validateSnapshotBundle({
     airdrops:withOpportunities(airdrops,observations,nowMs),
