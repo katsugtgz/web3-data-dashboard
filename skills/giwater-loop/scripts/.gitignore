@@ -1,0 +1,4 @@
+.giwater-profile/
+node_modules/
+giwater.config.json
+login-session.log

@@ -1,0 +1,13 @@
+{
+  "name": "giwater-loop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "login": "node login.mjs",
+    "loop": "node run-tasks.mjs",
+    "faucet": "node faucet-claim.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}

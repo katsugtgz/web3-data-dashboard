@@ -6,23 +6,25 @@ disable-model-invocation: true
 
 # Giwater loop
 
-Runs repeatable testnet activity on test.giwater.finance through an ego-browser profile: random-token swap, random earn-vault deposit, LP fee claim, LP withdraw, gacha pack, and on-chain verification via GIWA Sepolia RPC + explorer API. All decisions are code (`Math.random` for randomization, fixed selectors, bounded retries); the agent never chooses what to click.
+Runs repeatable testnet activity on test.giwater.finance through a **persistent Chrome/Edge/Chromium profile** (playwright-core drives whatever browser is installed — ego-browser not required): random-token swap, random earn-vault deposit, LP fee claim, LP withdraw, gacha pack, and on-chain verification via GIWA Sepolia RPC + explorer API. All decisions are code (`Math.random` for randomization, fixed selectors, bounded retries); the agent never chooses what to click.
 
 ## Prerequisites (syarat)
 
-1. **ego-browser** installed (`ego-browser skill` prints the usage guide).
-2. **A dedicated ego-browser profile logged into the Google account** that owns the UP.ID wallet. The scripts gate on this: the site header must show `Wallet account: <name>`; if the Google session is dead the run exits with `{"task":"gate","status":"FAIL"}` and the fix is a manual login in that profile (connect the UP.ID wallet once by hand; afterwards txs auto-sign).
-3. Profile id, wallet address, and hints live in `giwater.config.json` (see below). Missing file = built-in defaults.
+1. **Node 18+** and a one-time `npm install` in `scripts/` (only dependency: `playwright-core`, no browser download).
+2. **An installed Chrome or Edge** — the runner picks `browserChannel` then falls back chrome → msedge → chromium. No Chrome anywhere? `npx playwright-core install chromium`.
+3. **One-time login**: `npm run login` opens the persistent profile headed. Log into the **Google account** that owns the UP.ID wallet, open test.giwater.finance, connect the wallet once. The script detects the session and closes the browser. Every later run reuses it; a dead session fails fast with `{"task":"gate","status":"FAIL"}` and the same instruction.
+4. Profile id, wallet address, and hints live in `giwater.config.json` (copy from `giwater.config.example.json`; missing file = defaults with a placeholder address).
 
 ## Run
 
 ```bash
-# full loop, live
-ego-browser nodejs -e "await import('file:///<ABSOLUTE PATH>/scripts/run-tasks.mjs')"
-
-# faucet claim (same config file)
-ego-browser nodejs -e "await import('file:///<ABSOLUTE PATH>/scripts/faucet-claim.mjs')"
+cd scripts && npm install        # once
+npm run login                    # once — headed Google + wallet login
+npm run loop                     # full loop, live
+npm run faucet                   # faucet claim
 ```
+
+Or directly: `node run-tasks.mjs` / `node faucet-claim.mjs`.
 
 Completion criterion: one JSON line per task plus the final exit code observed (`0` = no FAIL). Line shape: `{"task","status","detail","ms"}`.
 
@@ -32,7 +34,7 @@ Completion criterion: one JSON line per task plus the final exit code observed (
 
 | key | meaning |
 | --- | --- |
-| `profileId`, `spaceName` | ego-browser profile + task-space name |
+| `browserChannel`, `headless`, `profileDir` | which installed browser to drive; persistent profile keeps the Google + wallet session |
 | `accountHint` | wallet gate: header account must contain this (e.g. `"up.id"`) |
 | `address`, `rpcUrl`, `explorerApi` | on-chain verification targets (GIWA Sepolia) |
 | `swapFraction`, `swapSellCandidates`, `swapBuyCandidates`, `swapMinSell` | random swap pool |

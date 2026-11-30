@@ -1,131 +1,15 @@
-// Giwater deterministic task loop — runs under `ego-browser nodejs` (helpers are globals).
-// Config: sibling giwater.config.json (missing file = defaults below). Run toggles: {dry, only}.
+// Giwater deterministic task loop — Node 18+, playwright-core, installed Chrome/Edge/Chromium.
+// Config: giwater.config.json beside this file (see giwater.config.example.json).
 // Prints one JSON line per task: {task,status,detail}. status: OK|SKIP|FAIL|AMBIG. Exit 1 if any FAIL.
-// Prereq: ego-browser profile logged into Google with the UP.ID wallet connected; gate checks it first.
+// Prereq: `npm run login` once (Google + UP.ID wallet) in the persistent browser profile.
+import {
+  config as CFG, sleep, log, pick, shuffle, tokenAria, rpc, nonce,
+  openBrowser, goto, gate, clickAndWait, clickDialogButton, clickPct, finishDialog, clickAria, listButtons,
+} from "./lib.mjs";
 
-const DEFAULTS = {
-  profileId: "Profile 2",           // ego-browser profile (ktgtg53 on this machine)
-  spaceName: "giwater-loop-tasks",
-  accountHint: "up.id",             // wallet gate: header account must contain this substring
-  address: "0x7acaffec75fa252935f88e9b60ae6ec59607ce8b",
-  rpcUrl: "https://sepolia-rpc.giwa.io",
-  explorerApi: "https://sepolia-explorer.giwa.io/api/v2",
-  site: "https://test.giwater.finance",
-  gachaApi: "https://testnet-api.giwater.finance/gacha/pulls",
-  swapFraction: 0.25,
-  swapSellCandidates: ["BTC", "ETH", "USDC", "AAPL", "SKHY", "SPCX", "tAMM"],
-  swapBuyCandidates: ["USDC", "ETH", "BTC", "AAPL", "SKHY", "SPCX", "tAMM"],
-  swapMinSell: 0.0001,
-  depositAmount: "50",
-  withdrawPct: 50,
-  gachaPack: "Open Meteor Pack",
-  stepWaitMs: 90000,
-};
-let CFG = { ...DEFAULTS };
-let DRY = false, ONLY;
-try {
-  const raw = JSON.parse(await import("node:fs/promises").then((fs) => fs.readFile(new URL("./giwater.config.json", import.meta.url), "utf8")));
-  CFG = { ...DEFAULTS, ...raw };
-  DRY = !!CFG.dry;
-} catch {}
+const DRY = !!CFG.dry;
 const ALL = ["swap", "deposit", "claim", "withdraw", "gacha", "verify"];
-ONLY = Array.isArray(CFG.only) && CFG.only.length ? CFG.only : ALL;
-
-const POLL = 2500;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const log = (o) => console.log(JSON.stringify(o));
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const shuffle = (arr) => arr.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
-// aria/text token buttons prefix their symbol with its first char: BTC -> "BBTC", ETH -> "EETH".
-const tokenAria = (sym) => sym[0] + sym;
-
-async function rpc(method, params) {
-  const r = await fetch(CFG.rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-  const j = await r.json();
-  if (j.error) throw new Error(j.error.message);
-  return j.result;
-}
-const nonce = () => rpc("eth_getTransactionCount", [CFG.address, "latest"]).then((h) => parseInt(h, 16));
-
-async function openSpace() {
-  const entry = (await listTaskSpaces()).find((s) => s.name === CFG.spaceName);
-  const task = !entry ? await taskSpace(CFG.spaceName, { profileId: CFG.profileId })
-    : entry.ownership === "agentDelegatedToUser" ? await takeOverTaskSpace(entry.id)
-    : entry.ownership === "user" ? await claimTaskSpace(entry.id)
-    : await taskSpace(entry.id);
-  const page = (await task.pages())[0] ?? (await task.adopt((await task.tabs())[0].page));
-  return { task, page };
-}
-
-async function goto(page, url) {
-  for (let i = 0; i < 2; i++) {
-    try { await page.goto(url); await page.waitForLoadState("networkidle").catch(() => {}); return; }
-    catch (e) { if (i === 1) throw e; await sleep(2000); await page.reload().catch(() => {}); }
-  }
-}
-
-// Gate: Google-backed wallet session must be live (header shows "Wallet account: <name>").
-async function gate(page) {
-  for (let i = 0; i < 2; i++) {
-    await goto(page, CFG.site + "/swap");
-    await sleep(2000);
-    const acct = await page.evaluate(() => document.querySelector('button[aria-label^="Wallet account:"]')?.getAttribute("aria-label") || null);
-    if (acct) {
-      if (CFG.accountHint && !acct.toLowerCase().includes(CFG.accountHint.toLowerCase())) return { ok: false, detail: `wallet ${acct} does not match hint "${CFG.accountHint}"` };
-      return { ok: true, detail: acct.replace("Wallet account: ", "") };
-    }
-    await page.reload().catch(() => {});
-  }
-  return { ok: false, detail: `no wallet session on profile "${CFG.profileId}" — log into the Google account in this ego profile, then connect the UP.ID wallet once manually` };
-}
-
-async function clickAndWait(page, clickDesc, clickFn, doneRe, failRe, timeout = CFG.stepWaitMs) {
-  const deadline = Date.now() + timeout;
-  await sleep(1200); // let dialog render before first submit
-  await clickFn();
-  while (Date.now() < deadline) {
-    await sleep(POLL);
-    const text = await page.evaluate(() => document.querySelector('[role="dialog"]')?.textContent || "").catch(() => "");
-    if (failRe && failRe.test(text)) return { ok: false, detail: text.slice(0, 200) };
-    if (doneRe.test(text)) return { ok: true, detail: text.slice(0, 200) };
-    const done = await page.evaluate(() => {
-      const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => /^done$/i.test(x.textContent.trim()));
-      return b ? true : false;
-    }).catch(() => false);
-    if (done) return { ok: true, detail: "Done button" };
-    // Quote-updated toast swallows submits; re-click while the action button is back.
-    const reclick = await page.evaluate(() => {
-      const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => /^(approve and swap|swap)$/i.test(x.textContent.trim()) && !x.disabled);
-      return b ? true : false;
-    }).catch(() => false);
-    if (reclick) { await clickFn().catch(() => {}); }
-  }
-  return { ok: false, detail: "timeout waiting for completion" };
-}
-
-async function clickDialogButton(page, nameRe) {
-  return page.evaluate((reSrc) => {
-    const re = new RegExp(reSrc, "i");
-    const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => re.test(x.textContent.trim()) && !x.disabled);
-    if (!b) return false;
-    b.click();
-    return true;
-  }, nameRe.source);
-}
-
-async function clickPct(page, pct) {
-  return page.evaluate((p) => {
-    const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => x.textContent.replace(/\s+/g, "") === p + "%");
-    if (!b) return false;
-    b.click();
-    return true;
-  }, pct);
-}
-
-async function finishDialog(page) {
-  await clickDialogButton(page, /^done$/i);
-  await sleep(1200);
-}
+const ONLY = Array.isArray(CFG.only) && CFG.only.length ? CFG.only : ALL;
 
 // ---- tasks ----
 
@@ -151,7 +35,7 @@ async function taskSwap(page) {
     const options = [];
     for (const sym of sells) {
       const prefix = sym[0] + sym;
-      // List-item buttons carry "<icon><SYM><Name>Balance <x>..."" in textContent (no aria-label).
+      // List-item buttons carry "<icon><SYM><Name>Balance <x>..." in textContent (no aria-label).
       const item = [...dlg.querySelectorAll("button")].find((b) => {
         const t = b.textContent.replace(/\s+/g, "");
         return t.startsWith(prefix) && t.length > prefix.length + 2;
@@ -163,7 +47,6 @@ async function taskSwap(page) {
     }
     if (!options.length) return null;
     const choice = options[Math.floor(Math.random() * options.length)];
-    // Click the list-item button itself; quick-pick tiles are unreliable.
     const prefix = choice.sym[0] + choice.sym;
     const btn = [...dlg.querySelectorAll("button")].find((b) => {
       const t = b.textContent.replace(/\s+/g, "");
@@ -175,7 +58,6 @@ async function taskSwap(page) {
   }, { sells: CFG.swapSellCandidates, min: CFG.swapMinSell });
   if (!picked) return { status: "FAIL", detail: "no sellable token in picker" };
   await sleep(800);
-  // Buy token: random candidate different from sell.
   if (!(await openPicker("buy"))) return { status: "FAIL", detail: "buy picker did not open" };
   await sleep(1500);
   const buySym = pick(CFG.swapBuyCandidates.filter((s) => s !== picked.sym));
@@ -195,15 +77,15 @@ async function taskSwap(page) {
   await sleep(800);
   const amount = (picked.bal * CFG.swapFraction).toFixed(6);
   if (DRY) return { status: "SKIP", detail: `dry: would swap ${amount} ${picked.sym} -> ${buySym}` };
-  await page.fill('css:input[name="sell-amount"]', amount);
+  await page.fill('input[name="sell-amount"]', amount);
   await sleep(1800);
   const hasReview = await page.evaluate(() => [...document.querySelectorAll("form button")].some((b) => /review swap/i.test(b.textContent)));
   if (!hasReview) {
     const hint = await page.evaluate(() => document.body.textContent.match(/(insufficient balance|too small|minimum|no route)[^.]*/i)?.[0] || "quote did not return");
     return { status: "FAIL", detail: `REVIEW SWAP absent for ${amount} ${picked.sym}->${buySym}: ${hint.trim().slice(0, 80)}` };
   }
-  await page.click('loc=role:button[name="REVIEW SWAP"]');
-  const r = await clickAndWait(page, "swap", () => clickDialogButton(page, /^(approve and swap|swap)$/), /Completed|Rewards claimed/i, /failed|error/i);
+  await page.evaluate(() => { [...document.querySelectorAll("form button")].find((b) => /review swap/i.test(b.textContent))?.click(); });
+  const r = await clickAndWait(page, () => clickDialogButton(page, /^(approve and swap|swap)$/), /Completed|Rewards claimed/i, /failed|error/i);
   if (!r.ok) return { status: r.detail.includes("timeout") ? "AMBIG" : "FAIL", detail: `${picked.sym}->${buySym}: ${r.detail}` };
   await finishDialog(page);
   return { status: "OK", detail: `swapped ${amount} ${picked.sym} -> ${buySym}` };
@@ -228,11 +110,14 @@ async function taskDeposit(page) {
     if (state.usdc === null) return { status: "FAIL", detail: `${slug}: cannot read USDC balance` };
     if (state.usdc < parseFloat(CFG.depositAmount) * 1.02) return { status: "SKIP", detail: `USDC ${state.usdc} < ${CFG.depositAmount}` };
     if (DRY) return { status: "SKIP", detail: `dry: would deposit ${CFG.depositAmount} USDC into ${slug}` };
-    await page.fill('css:input[name^="mint-deposit-"]', CFG.depositAmount);
+    await page.fill('input[name^="mint-deposit-"]', CFG.depositAmount);
     await sleep(1200);
     const vaultName = await page.evaluate(() => document.querySelector("h1")?.textContent?.trim() || "vault");
-    await page.click('loc=role:button[name="Mint"]');
-    const r = await clickAndWait(page, "deposit", () => clickDialogButton(page, /^mint$/), /Completed/i, /failed|error/i);
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Mint" && x.getAttribute("role") !== "tab" && !x.disabled);
+      b?.click();
+    });
+    const r = await clickAndWait(page, () => clickDialogButton(page, /^mint$/), /Completed/i, /failed|error/i);
     if (!r.ok) return { status: r.detail.includes("timeout") ? "AMBIG" : "FAIL", detail: `${slug}: ${r.detail}` };
     await finishDialog(page);
     return { status: "OK", detail: `minted ${CFG.depositAmount} USDC -> ${vaultName}` };
@@ -245,26 +130,6 @@ async function openPortfolio(page) {
   await sleep(2000);
 }
 
-async function listButtons(page, labelRe) {
-  return page.evaluate((reSrc) => {
-    const re = new RegExp(reSrc);
-    return [...document.querySelectorAll("button[aria-label]")]
-      .filter((b) => re.test(b.getAttribute("aria-label")))
-      .map((b) => ({ aria: b.getAttribute("aria-label"), disabled: b.disabled }));
-  }, labelRe.source);
-}
-
-// Buttons live below the fold; native .click() bypasses viewport checks and still fires React handlers.
-async function clickAria(page, aria) {
-  const ok = await page.evaluate((a) => {
-    const b = [...document.querySelectorAll('button[aria-label]')].find((x) => x.getAttribute("aria-label") === a);
-    if (!b) return false;
-    b.click();
-    return true;
-  }, aria);
-  if (!ok) throw new Error(`button "${aria}" not found`);
-}
-
 async function taskClaim(page) {
   await openPortfolio(page);
   const claims = await listButtons(page, /^Claim #\d+$/);
@@ -274,7 +139,7 @@ async function taskClaim(page) {
   const results = [];
   for (const c of ready.slice(0, 2)) {
     await clickAria(page, c.aria);
-    const r = await clickAndWait(page, "claim", () => clickDialogButton(page, /^claim rewards$/), /Rewards claimed/i, /failed|error/i);
+    const r = await clickAndWait(page, () => clickDialogButton(page, /^claim rewards$/), /Rewards claimed/i, /failed|error/i);
     if (r.ok) await finishDialog(page);
     results.push({ aria: c.aria, ok: r.ok, detail: r.ok ? "" : r.detail });
     await sleep(1500);
@@ -299,7 +164,7 @@ async function taskWithdraw(page) {
       const t = await page.evaluate(() => document.querySelector('[role="dialog"]')?.textContent || "");
       if (!/Updating/i.test(t)) break;
     }
-    const r = await clickAndWait(page, "withdraw", () => clickDialogButton(page, /^remove liquidity$/), /Liquidity removed/i, /failed|error|rejected/i, 45000);
+    const r = await clickAndWait(page, () => clickDialogButton(page, /^remove liquidity$/), /Liquidity removed/i, /failed|error|rejected/i, 45000);
     if (r.ok) { await finishDialog(page); return { status: "OK", detail: `removed ${CFG.withdrawPct}% of ${target.aria}` }; }
     if (/rejected/i.test(r.detail)) {
       await clickDialogButton(page, /^close liquidity modal$|^done$/i).catch(() => {});
@@ -322,15 +187,16 @@ async function taskGacha(page) {
   });
   if (bal === null || bal < 50.5) return { status: "SKIP", detail: `USDC ${bal} < 50` };
   await goto(page, CFG.site + "/gacha");
-  const snap2 = async () => page.evaluate(async (api, addr) => {
+  const snap = async () => page.evaluate(async (api) => {
     const r = await fetch(api).catch(() => null);
     if (!r) return null;
     const j = await r.json();
     const items = j.data?.items || [];
-    const mine = items.filter((i) => (i.account || "").toLowerCase() === addr);
+    const mine = items.filter((i) => (i.account || "").toLowerCase() === ADDRESS);
     return { mine, keys: items.map((i) => i.account + ":" + i.timestamp) };
-  }, CFG.gachaApi, CFG.address.toLowerCase());
-  const before = await snap2();
+  }, CFG.gachaApi).catch(() => null);
+  const ADDRESS = CFG.address.toLowerCase();
+  const before = await snap();
   if (!before) return { status: "FAIL", detail: "pulls API unreachable" };
   const beforeKeys = new Set(before.keys);
   if (DRY) return { status: "SKIP", detail: `dry: would open ${CFG.gachaPack} (our pulls visible: ${before.mine.length})` };
@@ -348,7 +214,7 @@ async function taskGacha(page) {
   let pull = null;
   while (Date.now() < deadline) {
     await sleep(6000);
-    const s = await snap2();
+    const s = await snap();
     if (!s) continue;
     pull = s.mine.find((i) => !beforeKeys.has(i.account + ":" + i.timestamp));
     if (pull) break;
@@ -379,17 +245,13 @@ async function taskVerify() {
 }
 
 // ---- main ----
-
 const browserNeeded = ONLY.some((t) => t !== "verify");
-let task = null, page = null, gateOut = null;
+let ctx = null, page = null, gateOut = null;
 if (browserNeeded) {
-  ({ task, page } = await openSpace());
-  console.log(JSON.stringify({ spaceId: task.spaceId, dry: DRY, only: ONLY }));
+  ({ ctx, page } = await openBrowser());
   gateOut = await gate(page);
   log({ task: "gate", status: gateOut.ok ? "OK" : "FAIL", detail: gateOut.detail });
-  if (!gateOut.ok) { try { await task.finish({ keep: [] }); } catch {} process.exit(1); }
-} else {
-  console.log(JSON.stringify({ spaceId: null, dry: DRY, only: ONLY }));
+  if (!gateOut.ok) { await ctx.close().catch(() => {}); process.exit(1); }
 }
 
 const runners = { swap: taskSwap, deposit: taskDeposit, claim: taskClaim, withdraw: taskWithdraw, gacha: taskGacha, verify: taskVerify };
@@ -409,5 +271,5 @@ if (live && n0 !== null) {
   const d = n1 === null ? null : n1 - n0;
   log({ task: "onchain", status: d === null ? "AMBIG" : d > 0 ? "OK" : "AMBIG", detail: `nonce ${n0}->${n1} (+${d})` });
 }
-try { if (task) await task.finish({ keep: [] }); } catch {}
+if (ctx) await ctx.close().catch(() => {});
 process.exit(fail ? 1 : 0);
