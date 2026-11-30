@@ -24,6 +24,8 @@ const scenarios = {
   score:[item('Amberpeak',0.95,40),item('Birchpeak',0.8,50)],
   new:[item('Cloudpeak',0.2,100),item('Dawnpeak',0.1,90)]
 };
+// The client appends the reviewed GIWA checklist to every list: first by newest, last by score.
+const newestTitles=['GIWA','Cloudpeak','Dawnpeak'],scoreTitles=['Amberpeak','Birchpeak','GIWA'];
 const server=createServer(async(req,res)=>{
   try {
     const url=new URL(req.url,'http://localhost'), key=url.pathname.match(/^\/(feed|markets|airdrops|sources)\.json$/)?.[1];
@@ -107,9 +109,9 @@ try {
   await page.getByRole('button',{name:'Cloudpeak',exact:true}).waitFor();
   await sleep(750); // delayed score response would have completed by now
   const titles=()=>page.locator('.feed-title-btn').allTextContents();
-  assert.deepEqual(await titles(),['Cloudpeak','Dawnpeak']);assert(log.some(p=>p.includes('sort=new') && p.includes('cursor=new%7Cnext')));
+  assert.deepEqual(await titles(),newestTitles);assert(log.some(p=>p.includes('sort=new') && p.includes('cursor=new%7Cnext')));
   await page.locator('#drops-q').fill('dawn');
-  assert.deepEqual(await titles(),['Dawnpeak']);assert.match(await page.locator('#drops-search-scope').innerText(),/2 loaded/);
+  assert.deepEqual(await titles(),['Dawnpeak']);assert.match(await page.locator('#drops-search-scope').innerText(),/3 loaded/);
   await page.waitForFunction(()=>location.hash.includes('q=dawn'));
   await page.locator('#tab-drops').focus();await page.keyboard.press('ArrowRight');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'tab-airdrops');await page.keyboard.press('Enter');
@@ -118,7 +120,7 @@ try {
   assert.deepEqual(await titles(),['Dawnpeak']);assert.equal(await page.locator('#drops-sort').inputValue(),'new');
   slowScore=false;await page.locator('#drops-q').fill('');await page.locator('#drops-sort').selectOption('score');
   await page.getByRole('button',{name:'Amberpeak',exact:true}).waitFor();
-  assert.deepEqual(await titles(),['Amberpeak','Birchpeak']);assert.deepEqual(errors,[]);await close();
+  assert.deepEqual(await titles(),scoreTitles);assert.deepEqual(errors,[]);await close();
   const deep=await open('deep-link');
   await deep.page.goto(origin+'/#drops?sort=new&q=dawn');
   await deep.page.getByRole('button',{name:'Dawnpeak',exact:true}).waitFor();
@@ -133,7 +135,7 @@ try {
   outageStatus=0;await recovery.page.evaluate(()=>dispatchEvent(new Event('online')));
   // A complete live result replaces the snapshot as a unit; no mix of origins.
   await recovery.page.getByRole('button',{name:'Cloudpeak',exact:true}).waitFor();
-  assert.deepEqual(await recovery.page.locator('.feed-title-btn').allTextContents(),['Cloudpeak','Dawnpeak']);
+  assert.deepEqual(await recovery.page.locator('.feed-title-btn').allTextContents(),newestTitles);
   assert.match(await recovery.page.locator('.feed-pill').getAttribute('aria-label'),/^Live /);
   const goodAge=await recovery.page.locator('.feed-pill-mobile-age').innerText();
   await recovery.page.waitForFunction(()=>/^Sources \(/.test(document.querySelector('.sources-trigger')?.textContent ?? ''));
@@ -143,7 +145,7 @@ try {
   await recovery.page.waitForFunction(()=>document.querySelector('.feed-pill')?.getAttribute('aria-label').includes('Refresh failed'));
   assert.match(await recovery.page.locator('.feed-pill').getAttribute('aria-label'),/^Live .* Stale .* Refresh failed/);
   assert.equal(await recovery.page.locator('.feed-pill-mobile-age').innerText(),goodAge);
-  assert.deepEqual(await recovery.page.locator('.feed-title-btn').allTextContents(),['Cloudpeak','Dawnpeak']);
+  assert.deepEqual(await recovery.page.locator('.feed-title-btn').allTextContents(),newestTitles);
   await recovery.page.waitForFunction(()=>document.querySelector('.sources-trigger')?.textContent.includes('Refresh failed'));
   assert.match(await recovery.page.locator('.sources-trigger').innerText(),/^Sources \([^)]*\) · Refresh failed$/);
   outageStatus=0;sourcesUnavailable=false;await recovery.close();
