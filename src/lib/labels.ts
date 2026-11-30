@@ -1,4 +1,4 @@
-import type { Badge, Grade } from '../../shared/types';
+import type { Badge, Card, Grade } from '../../shared/types';
 
 export const BADGE_LABEL: Record<Badge, string> = {
   live: 'Live · announced',
@@ -43,4 +43,11 @@ export function formatTgeStatus(raw: string): TgeStatusInfo {
     return { label: trimmed, kind: 'verify', claimable: false };
   }
   return { label: trimmed, kind: 'other', claimable: false };
+}
+
+
+/** Token status is not an appropriate label for a trial, waitlist or allocation checker. */
+export function cardStatusLabel(c:Card):string {
+  if(c.opportunity) return c.opportunity.category==='other'?'Other offer':c.opportunity.kind==='allocation-check'?'Allocation checker':c.opportunity.kind;
+  return c.b.includes('token')?'Token live':'Pre-token';
 }

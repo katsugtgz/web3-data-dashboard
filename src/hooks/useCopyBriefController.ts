@@ -1,3 +1,4 @@
+import { isOpportunityCardCurrent } from '../../shared/opportunities';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentProfile, Card, FeedItem } from '../../shared/types';
 import { buildBrief, describeBrief, isFeedItem, RISK_BLOCKED_MESSAGE } from '../lib/agentBrief';
@@ -62,10 +63,10 @@ export function resolveLiveBriefTarget(
   if (isFeedItem(target)) {
     return visibleItems.find(it => it.id === target.id) ?? null;
   }
-  if (target.id) {
-    return visibleCards.find(c => c.id === target.id) ?? null;
-  }
-  return visibleCards.find(c => c.n === target.n) ?? null;
+  const card = target.id
+    ? visibleCards.find(c => c.id === target.id)
+    : visibleCards.find(c => c.n === target.n);
+  return card && isOpportunityCardCurrent(card, Date.now()) ? card : null;
 }
 
 export function formatCopyBlockedMessage(target: FeedItem | Card, region: CopyRegion): string {

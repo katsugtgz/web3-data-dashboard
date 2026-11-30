@@ -1,3 +1,4 @@
+import { cardStatusLabel } from '../lib/labels';
 import type { Badge, Card, FitKey } from '../../shared/types';
 import {
   cardLegacyStorageKey,
@@ -195,7 +196,7 @@ function CardHeader({ card: c, chains, logoIndex, saved, onToggleSaved, onDetail
             <CryptoTickerPill ticker={resolvedTicker} size={13} />
           ) : (
             <span className="ticker-status mono">
-              {c.b.includes('token') ? 'Token live' : 'Pre-token'}
+              {cardStatusLabel(c)}
             </span>
           )}
           {chains.length > 0 && (

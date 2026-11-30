@@ -408,17 +408,38 @@ describe('snapshot hardening (M-34)', () => {
 
     const liveFeed = { generatedAt: 200, items: [{ id: 'live-1' }] } as unknown as FeedResponse;
     const priorFeed = { generatedAt: 100, items: [{ id: 'prior-1' }] } as unknown as FeedResponse;
-    expect(selectFeedOutput(liveFeed, collected.liveChannelsSucceeded, priorFeed)).toBe(liveFeed);
+    expect(await selectFeedOutput(liveFeed, collected.liveChannelsSucceeded, async () => priorFeed)).toBe(liveFeed);
   });
 
-  test('selectFeedOutput falls back to prior feed only when all channels fail or live drops are empty', () => {
+  test('selectFeedOutput falls back to prior feed when all channels fail or live drops are empty', async () => {
     const emptyLive = { generatedAt: 200, items: [] } as unknown as FeedResponse;
     const nonEmptyLive = { generatedAt: 200, items: [{ id: 'live-1' }] } as unknown as FeedResponse;
     const priorFeed = { generatedAt: 100, items: [{ id: 'prior-1' }] } as unknown as FeedResponse;
 
-    expect(selectFeedOutput(nonEmptyLive, 0, priorFeed)).toBe(priorFeed);
-    expect(selectFeedOutput(emptyLive, 2, priorFeed)).toBe(priorFeed);
-    expect(() => selectFeedOutput(emptyLive, 0, null)).toThrow();
+    expect(await selectFeedOutput(nonEmptyLive, 0, async () => priorFeed)).toBe(priorFeed);
+    expect(await selectFeedOutput(emptyLive, 2, async () => priorFeed)).toBe(priorFeed);
+    await expect(selectFeedOutput(emptyLive, 0, async () => null)).rejects.toThrow();
+  });
+
+  test('snapshot reads its prior only after public filtering leaves no live drops', async () => {
+    const blocked = { id: 'bad', project: 'Polymarket' } as FeedResponse['items'][number];
+    const liveSafe = { id: 'live', project: 'Network Testnet' } as FeedResponse['items'][number];
+    const priorSafe = { id: 'prior', project: 'Verified faucet' } as FeedResponse['items'][number];
+    const stale = { generatedAt: 100, items: [blocked, priorSafe] };
+    const fresh = { generatedAt: 200, items: [blocked, liveSafe] };
+    let priorReads = 0;
+    const readPrior = async () => {
+      priorReads++;
+      return stale;
+    };
+
+    expect(await selectFeedOutput(fresh, 1, readPrior)).toEqual({ ...fresh, items: [liveSafe] });
+    expect(priorReads).toBe(0);
+    expect(await selectFeedOutput({ ...fresh, items: [blocked] }, 1, readPrior))
+      .toEqual({ ...stale, items: [priorSafe] });
+    expect(priorReads).toBe(1);
+    await expect(selectFeedOutput({ ...fresh, items: [blocked] }, 1, async () => null))
+      .rejects.toThrow(/refusing to publish empty/i);
   });
 
   test('resolveFixtureFetchedAt and buildAirdrops preserve fixture timestamp and never stamp nowMs', async () => {
@@ -594,7 +615,7 @@ describe('snapshot hardening (M-34)', () => {
     });
     expect(fromPrior.cards.map(c => c.n)).toEqual(['CleanProto']);
 
-    const cleanedFeed = selectFeedOutput(
+    const cleanedFeed = await selectFeedOutput(
       {
         generatedAt: 200,
         items: [
@@ -631,7 +652,7 @@ describe('snapshot hardening (M-34)', () => {
         ],
       },
       1,
-      null,
+      async () => null,
     );
     expect(cleanedFeed.items.map(i => i.id)).toEqual(['clean-1']);
   });

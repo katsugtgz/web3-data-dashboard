@@ -333,3 +333,75 @@ describe('gambling / betting / casino hard filter', () => {
     expect(findGamblingFeedViolations({ items }).length).toBe(2);
   });
 });
+
+test('normal public URL variants reject encoded and hash-routed gambling without blocking testnet and forecasts', () => {
+  for (const url of [
+    'https://jup.ag/%70redictions',
+    'https://jup.ag/#/prediction/world-cup',
+    'https://jup.ag/#!/prediction/world-cup',
+    'https://t.me/s/Polymarket/123',
+  ]) expect(isGamblingTaskUrl(url)).toBe(true);
+  for (const url of [
+    'https://test.giwater.finance/gacha',
+    'https://jup.ag/#/lend/earn',
+    'https://docs.example.net/posts#predictions',
+    'https://docs.example.net/faucet?campaign=free',
+  ]) expect(isGamblingTaskUrl(url)).toBe(false);
+});
+
+test('public provenance fields do not send clients to gambling sources', () => {
+  const clean = makeFeedItem({id:'faucet',project:'Safe faucet'});
+  expect(isGamblingFeedItem(clean)).toBe(false);
+  expect(isGamblingFeedItem({...clean,sources:[{...clean.sources[0],postUrl:'https://t.me/s/Polymarket/123'}]})).toBe(true);
+  expect(isGamblingCard(makeCard({n:'Safe-looking campaign', ogImage:'https://polymarket.com/share.png'}))).toBe(true);
+  expect(isGamblingCard(makeCard({n:'Network faucet', ogImage:'https://example.com/share.png'}))).toBe(false);
+});
+
+test('Jupiter paid random packs are filtered without blocking Jupiter Lend or test-only GIWATER', () => {
+  const base = makeCard({ n: 'Jupiter', url: 'https://jup.ag/' });
+  const lending = { ...base.tasks![0], url: 'https://jup.ag/lend/earn' };
+  const paidPack = { ...lending, title: 'Gacha', type: 'mint', url: 'https://jup.ag/?refId=example', cost: 25 };
+  const testPack = { ...paidPack, url: 'https://test.giwater.finance/gacha' };
+  expect(isGamblingTask(paidPack)).toBe(true);
+  expect(isGamblingTask({ ...paidPack, title: '  GACHA  ' })).toBe(true);
+  expect(isGamblingTask(testPack)).toBe(false);
+  expect(isGamblingTaskUrl('https://jup.ag/gacha/packs/ejup_poke_25')).toBe(true);
+  expect(isGamblingTaskUrl('https://jup.ag/gacha/packs/troll-community')).toBe(false);
+  const feed = {cards:[{...base,tasks:[lending,paidPack]}],tge:[],counts:{active:1,preToken:1},fetchedAt:1};
+  expect(filterGamblingAirdropFeed(feed).cards[0].tasks).toEqual([lending]);
+});
+
+test('replaces a selected paid Jupiter task without rewriting a retained best action', () => {
+  const referral = 'https://jup.ag/?refId=campaign';
+  const lending = { title: 'Jupiter Lend', type: 'liquidity', url: 'https://jup.ag/lend/earn', status: 'OPEN', cost: 1, timeMinutes: 5 };
+  const paidPack = { ...lending, title: 'Gacha', type: 'mint', url: referral, cost: 25 };
+  const mixed = makeCard({
+    n: 'Jupiter', url: referral, tasks: [paidPack, lending], costNum: 25,
+    best: { n: ' GACHA ', ty: ' Mint ', c: '$25', m: '3 min' },
+  });
+  const feed = { cards: [mixed], tge: [], counts: { active: 1, preToken: 1 }, fetchedAt: 1 };
+  const replaced = filterGamblingAirdropFeed(feed).cards[0];
+  expect(replaced).toMatchObject({
+    url: lending.url, costNum: 1, tasks: [lending], best: { n: 'Jupiter Lend', ty: 'liquidity', c: '$1', m: '5 min' },
+  });
+  const safeBest = { n: ' jupiter LEND ', ty: 'Liquidity', c: '$1', m: '5 min' };
+  const retained = filterGamblingAirdropFeed({ ...feed, cards: [{ ...mixed, best: safeBest, costNum: 1, url: lending.url }] }).cards[0];
+  expect(retained.best).toBe(safeBest);
+  expect(retained.costNum).toBe(1);
+  expect(retained.url).toBe(lending.url);
+
+  const freePack = { ...paidPack, cost: 0, url: 'https://jup.ag/gacha/packs/troll-community' };
+  const freeBest = { n: 'Gacha', ty: 'mint', c: 'Free', m: '3 min' };
+  const retainedFree = filterGamblingAirdropFeed({
+    ...feed,
+    cards: [{ ...mixed, best: freeBest, costNum: 0, url: freePack.url, tasks: [paidPack, freePack, lending] }],
+  }).cards[0];
+  expect(retainedFree.best).toBe(freeBest);
+  expect(retainedFree.url).toBe(freePack.url);
+  const replacedPaid = filterGamblingAirdropFeed({
+    ...feed, cards: [{ ...mixed, tasks: [paidPack, freePack, lending] }],
+  }).cards[0];
+  expect(replacedPaid.best.c).toBe('Free');
+  expect(replacedPaid.costNum).toBe(0);
+  expect(replacedPaid.url).toBe(freePack.url);
+});

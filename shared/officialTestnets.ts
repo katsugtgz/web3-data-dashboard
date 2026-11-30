@@ -66,6 +66,6 @@ export function withOfficialTestnets(feed: AirdropFeed): AirdropFeed {
   return {
     ...feed,
     cards: cards.map((card, idx) => card.r === idx + 1 ? card : { ...card, r: idx + 1 }),
-    counts: { active: cards.length, preToken: cards.filter(card => !card.b?.includes('token')).length },
+    counts: { active: cards.length, preToken: cards.filter(card => !card.opportunity && !card.b?.includes('token')).length },
   };
 }

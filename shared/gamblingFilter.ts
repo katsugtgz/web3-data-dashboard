@@ -315,6 +315,8 @@ const GAMBLING_HOST_COMPOUND_RE =
 const GAMBLING_URL_PATH_RE =
   /(?:^|\/)(?:casino|casinos|sportsbook|betting|bets|bet|poker|slots|roulette|blackjack|baccarat|lottery|lotto|wager|wagering|parlay|parlays|gamble|gambling|gamblefi|prediction|predictions|prediction-market|prediction-markets)(?:\/|$)/i;
 
+const TELEGRAM_HOSTS = new Set(['t.me', 'telegram.me']);
+
 const SOCIAL_OR_QUEST_HOSTS: ReadonlySet<string> = new Set([
   'x.com',
   'twitter.com',
@@ -415,16 +417,26 @@ export function isGamblingTaskUrl(rawUrl?: string | null): boolean {
   const parsed = parseUrlLenient(rawUrl);
   if (!parsed) return false;
 
-  const pathname = parsed.pathname;
-  if (GAMBLING_URL_PATH_RE.test(pathname)) return true;
+  // Apply the same classification to encoded segments and SPA hash routes.
+  // Ordinary document anchors and query values are not route paths.
+  const decodeRoute = (route: string) => route.split('/').map(segment => {
+    try { return decodeURIComponent(segment); } catch { return segment; }
+  }).join('/');
+  const pathname = decodeRoute(parsed.pathname);
+  const hashPath = parsed.hash.match(/^#!?(\/[^?]*)/)?.[1];
+  if (GAMBLING_URL_PATH_RE.test(pathname) || (hashPath && GAMBLING_URL_PATH_RE.test(decodeRoute(hashPath)))) return true;
 
   const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  // Verified real-USDC, randomized Jupiter pack with a USDC buyback. Do not
+  // treat all collectible packs (especially free and testnet packs) as bets.
+  if (host === 'jup.ag' && /^\/gacha\/packs\/ejup_poke_25\/?$/i.test(pathname)) return true;
   if (SOCIAL_OR_QUEST_HOSTS.has(host)) {
     const segments = pathname.split('/').filter(Boolean);
     const slug =
       (host === 'galxe.com' || host === 'app.galxe.com') && segments[0]?.toLowerCase() === 'quest'
         ? segments[1]
-        : host === 'zealy.io' && segments[0]?.toLowerCase() === 'cw'
+        : (host === 'zealy.io' && segments[0]?.toLowerCase() === 'cw') ||
+            (TELEGRAM_HOSTS.has(host) && segments[0]?.toLowerCase() === 's')
           ? segments[1]
           : segments[0];
     if (slug) {
@@ -478,7 +490,14 @@ export function isGamblingProjectName(name?: string | null): boolean {
   return false;
 }
 
-export function isGamblingTask(task: Pick<CardTask, 'title' | 'type' | 'url'>): boolean {
+export function isGamblingSourceHandle(raw?: string | null): boolean {
+  if (!raw) return false;
+  const handle = raw.replace(/^[a-z]+:/i, '').replace(/^@/, '');
+  return isGamblingProjectName(handle) || isGamblingProjectName(handle.replaceAll('_', ' '));
+}
+
+export function isGamblingTask(task: Pick<CardTask, 'title' | 'type' | 'url'> & Partial<Pick<CardTask, 'cost'>>): boolean {
+  if ((task.cost ?? 0) > 0 && normalizeTaskSelection(task.title) === 'gacha' && extractHostname(task.url) === 'jup.ag') return true;
   if (task.type?.trim().toLowerCase() === 'predictions') return true;
   if (isGamblingTaskUrl(task.url)) return true;
   if (isGamblingText(task.title)) return true;
@@ -492,6 +511,8 @@ export function isGamblingTask(task: Pick<CardTask, 'title' | 'type' | 'url'>): 
 export function isGamblingCard(card: Card): boolean {
   if (isGamblingProjectName(card.n)) return true;
   if (isGamblingDomain(card.url)) return true;
+  if ([card.img, card.ogImage, card.opportunity?.officialUrl, card.opportunity?.evidenceUrl, card.opportunity?.sourcePost]
+    .some(isGamblingTaskUrl)) return true;
   if (card.best?.ty?.trim().toLowerCase() === 'predictions') return true;
   if (card.taskTypes && card.taskTypes.length > 0 && card.taskTypes.every(t => t.trim().toLowerCase() === 'predictions')) {
     return true;
@@ -507,6 +528,10 @@ export function isGamblingCard(card: Card): boolean {
   }
 
   return false;
+}
+
+function normalizeTaskSelection(value?: string | null): string {
+  return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 function isClosedTaskStatus(status?: string): boolean {
@@ -538,7 +563,18 @@ export function sanitizeAirdropCard(card: Card): Card | null {
     if (keptTasks.length === 0) return null;
 
     const tasksChanged = keptTasks.length !== origTasks.length;
-    const urlNeedsReplace = isGamblingTaskUrl(card.url);
+    const bestTitle = normalizeTaskSelection(card.best.n);
+    const bestType = normalizeTaskSelection(card.best.ty);
+    const matchesBest = (task: CardTask) =>
+      normalizeTaskSelection(task.title) === bestTitle && normalizeTaskSelection(task.type) === bestType;
+    // Some imported cards select a paid offer by title/type but link to the
+    // provider's generic referral URL. A safe offer can have the same title
+    // (e.g. a free pack), so use its cost to disambiguate a retained selection.
+    const selectedTaskRemoved = tasksChanged &&
+      origTasks.some(task => matchesBest(task) && isGamblingTask(task)) &&
+      !keptTasks.some(task => matchesBest(task) &&
+        (card.costNum == null ? formatTaskCost(task.cost) === card.best.c : task.cost === card.costNum));
+    const urlNeedsReplace = isGamblingTaskUrl(card.url) || selectedTaskRemoved;
     const bestNeedsReplace =
       card.best.ty.trim().toLowerCase() === 'predictions' ||
       isGamblingText(card.best.n) ||
@@ -603,9 +639,9 @@ export function sanitizeAirdropCard(card: Card): Card | null {
   return card;
 }
 
-export function isGamblingTge(tge: Pick<Tge, 'n' | 't' | 's' | 'url'>): boolean {
+export function isGamblingTge(tge: Pick<Tge, 'n' | 't' | 's' | 'url' | 'logo'>): boolean {
   if (isGamblingProjectName(tge.n)) return true;
-  if (isGamblingTaskUrl(tge.url)) return true;
+  if (isGamblingTaskUrl(tge.url) || isGamblingTaskUrl(tge.logo)) return true;
   if (isGamblingText(tge.n) || isGamblingText(tge.s)) return true;
   return false;
 }
@@ -626,7 +662,8 @@ export function isGamblingPost(input: GamblingPostInput): boolean {
 }
 
 export function isGamblingFeedItem(
-  item: Pick<FeedItem, 'project' | 'domain' | 'summary' | 'links' | 'ogTitle' | 'ogDescription' | 'steps'>,
+  item: Pick<FeedItem, 'project' | 'domain' | 'summary' | 'links' | 'ogTitle' | 'ogDescription' | 'steps'> &
+    Partial<Pick<FeedItem, 'sources' | 'logo' | 'ogImage'>>,
 ): boolean {
   const combinedText = [item.summary, item.ogTitle, item.ogDescription, ...(item.steps ?? [])]
     .filter(Boolean)
@@ -635,7 +672,7 @@ export function isGamblingFeedItem(
     project: item.project,
     domain: item.domain,
     text: combinedText,
-    urls: (item.links ?? []).map(l => l.url),
+    urls: [...(item.links ?? []).map(l => l.url), ...(item.sources ?? []).map(s => s.postUrl), item.logo, item.ogImage],
   });
 }
 
@@ -672,7 +709,7 @@ export function filterGamblingAirdropFeed(feed: AirdropFeed): AirdropFeed {
     tge: keptTge,
     counts: {
       active: rankedCards.length,
-      preToken: rankedCards.filter(c => !c.b?.includes('token')).length,
+      preToken: rankedCards.filter(c => !c.opportunity && !c.b?.includes('token')).length,
     },
     fetchedAt: feed.fetchedAt,
   };

@@ -1,3 +1,4 @@
+import { isPublicDropNoise } from '../../../shared/dropNoise';
 import type {
   AirdropFeed,
   FeedItem,
@@ -1817,7 +1818,7 @@ export async function queryFeed(
         };
       }
 
-      if (isGamblingFeedItem(item)) continue;
+      if (isGamblingFeedItem(item) || isPublicDropNoise(item)) continue;
 
       items.push(item);
       if (items.length >= limit) break;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { filterGamblingAirdropFeed } from '../../shared/gamblingFilter';
+import { earliestOpportunityCutoff, isOpportunityCardCurrent, pruneExpiredOpportunities, withOpportunities } from '../../shared/opportunities';
 import { withOfficialTestnets } from '../../shared/officialTestnets';
 import type { AirdropFeed, Card } from '../../shared/types';
 import { getJson } from '../lib/api';
@@ -27,12 +27,46 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void)
   const [poll] = useState(createPollLifecycle);
   const etagRef = useRef<string | null>(null);
   const hasLiveRef = useRef(false);
-  const cardsRef = useRef<Card[]>([]);
+  const feedRef = useRef<AirdropFeed | null>(null);
   const onCardsChangeRef = useRef(onCardsChange);
 
   useEffect(() => {
     onCardsChangeRef.current = onCardsChange;
   }, [onCardsChange]);
+
+  const publishFeed = useCallback((next: AirdropFeed) => {
+    feedRef.current = next;
+    setFeed(next);
+    onCardsChangeRef.current?.(next.cards);
+  }, []);
+
+  const nextExpiry = earliestOpportunityCutoff(feed?.cards ?? []);
+  useEffect(() => {
+    if (nextExpiry === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      const current = feedRef.current;
+      if (!current) return;
+      const now = Date.now();
+      const next = pruneExpiredOpportunities(current, now);
+      if (next !== current) {
+        publishFeed(next);
+      } else {
+        // A different response or a clock adjustment may move the next cutoff.
+        const cutoff = earliestOpportunityCutoff(next.cards);
+        if (cutoff !== undefined) {
+          timer = setTimeout(check, Math.min(Math.max(0, cutoff - now), 2_147_483_647));
+        }
+      }
+    };
+    timer = setTimeout(check, Math.min(Math.max(0, nextExpiry - Date.now()), 2_147_483_647));
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [nextExpiry, publishFeed]);
 
   const fetchNow = useCallback((mode: PollMode) => {
     if (mode !== 'background') setLoading(true);
@@ -51,11 +85,9 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void)
           }
           hasLiveRef.current = res.source === 'api';
           etagRef.current = res.etag;
-          const sanitized = withOfficialTestnets(filterGamblingAirdropFeed(res.body));
-          cardsRef.current = sanitized.cards;
-          setFeed(sanitized);
+          const sanitized = withOpportunities(withOfficialTestnets(res.body),[],Date.now());
+          publishFeed(sanitized);
           setIsLiveApi(res.source === 'api');
-          onCardsChangeRef.current?.(sanitized.cards);
         }
         poll.settle(true);
         setFailed(false);
@@ -67,7 +99,7 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void)
         setFailed(true);
         if (mode !== 'background') setLoading(false);
       });
-  }, [poll]);
+  }, [poll, publishFeed]);
 
   const fetchNowRef = useRef(fetchNow);
   useEffect(() => {
@@ -77,7 +109,10 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void)
   poll.useInterval(fetchNowRef, POLL_MS);
 
   const refresh = useCallback(() => fetchNow('manual'), [fetchNow]);
-  const getVisibleCards = useCallback(() => cardsRef.current, []);
+  const getVisibleCards = useCallback(() => {
+    const now = Date.now();
+    return (feedRef.current?.cards ?? []).filter(card => isOpportunityCardCurrent(card, now));
+  }, []);
 
   // A failed refresh must not keep the stale feed labelled "Live API";
   // consumers already render their failed branches off `failed`.

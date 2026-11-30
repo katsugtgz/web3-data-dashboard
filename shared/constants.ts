@@ -30,6 +30,7 @@ export const TYPES: string[] = [
   'Staking',
   'DePIN / Node',
   'Stock tokens',
+  'Other',
 ];
 
 export const CATEGORIES: string[] = [
@@ -56,7 +57,7 @@ export const TASK_TYPES = [
 
 export const TYPE_MAP: Record<string, string[]> = {
   Trading: ['trading', 'liquidity', 'check-wallet'],
-  'Token airdrop': ['mint', 'ambassador', 'game', 'bounty', 'social', 'role'],
+  'Token airdrop': ['claim', 'allocation', 'mint', 'ambassador', 'game', 'bounty', 'social', 'role'],
   Points: ['trading', 'liquidity', 'staking', 'mainnet', 'testnet', 'depin'],
   Whitelist: ['form'],
   NFT: ['mint'],
@@ -66,6 +67,7 @@ export const TYPE_MAP: Record<string, string[]> = {
   Staking: ['staking'],
   'DePIN / Node': ['depin'],
   'Stock tokens': [],
+  Other: ['verified-offer'],
 };
 
 export const TABS: Tab[] = [
