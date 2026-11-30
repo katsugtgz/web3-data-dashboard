@@ -25,9 +25,8 @@ type FeedPillProps = Pick<Props, 'cardCount' | 'fetchedAt' | 'failed' | 'isLiveA
 
 function compactStatus({ fetchedAt, failed, isLiveApi, isStale }: FeedPillProps, label: string) {
   if (!fetchedAt) return label;
-  if (failed) return 'Failed';
-  if (isStale) return 'Stale';
-  return isLiveApi ? 'Live' : 'Fallback';
+  const origin = isLiveApi ? 'Live' : 'Fallback';
+  return failed || isStale ? `${origin} stale` : origin;
 }
 
 function feedPillView(props: FeedPillProps) {

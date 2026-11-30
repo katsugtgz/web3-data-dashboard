@@ -36,13 +36,12 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 /**
  * Fallback-eligible failures: transport errors, deadlines, or a reachable
- * Worker answering 5xx (e.g. 503 while a cold deploy warms up). 4xx client
- * errors still throw.
+ * Worker answering 5xx or quota-like 429. All other 4xx still throw.
  */
 export function fallbackEligible(err: unknown): boolean {
   if (err instanceof TypeError) return true;
   if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) return true;
-  return err instanceof Error && /^HTTP 5\d\d$/.test(err.message);
+  return err instanceof Error && /^HTTP (?:429|5\d\d)$/.test(err.message);
 }
 
 export async function readPrefetched<T>(
@@ -123,7 +122,7 @@ export async function getJson<T>(
   try {
     return await fetchJson(`${apiPrefix}${cleanPath}`, 'api', headers, signal);
   } catch (err) {
-    // Transport failures, deadlines, and Worker 5xx qualify for offline fallback.
+    // Never retry the live request here; one static read can keep the panel usable.
     if (signal?.aborted || !fallbackEligible(err)) throw err;
     try {
       const fallback = await fetchJson<T>(snapshotUrl, 'snapshot', {}, signal);

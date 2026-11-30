@@ -1,0 +1,51 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { Card, FeedItem } from '../../shared/types';
+import type { FeedSort } from '../lib/feedFetch';
+import { useAirdropFeed } from './useAirdropFeed';
+import { getTabGroupMeta } from './useDashboardTabs';
+import { useFeed } from './useFeed';
+import { useMarkets } from './useMarkets';
+import { useSourcesHealth } from './useSourcesHealth';
+
+interface Input {
+  tab: string;
+  sort: FeedSort;
+  onItemsChange: (items: readonly FeedItem[]) => void;
+  onCardsChange: (cards: readonly Card[]) => void;
+}
+
+export function useActiveDashboardFeeds({ tab, sort, onItemsChange, onCardsChange }: Input) {
+  const marketActive = getTabGroupMeta(tab).group === 'MARKETS';
+  const drops = useFeed(sort, tab === 'drops', onItemsChange);
+  // Only enrich Drops with curated cross-links when its own visible data needs them.
+  const crossLinksNeeded = tab === 'drops' && drops.items.some(item => Boolean(item.radarId));
+  const hydrateRadarLinks = useAfterPaint(crossLinksNeeded);
+  const airdrops = useAirdropFeed(onCardsChange, tab === 'airdrops' || hydrateRadarLinks);
+  const market = useMarkets(marketActive);
+  const activeLoading = tab === 'drops' ? drops.loading : tab === 'airdrops' ? airdrops.loading : marketActive && market.loading;
+  // Footer provenance and source health are secondary to the requested panel.
+  const sourcesEnabled = useAfterPaint(!activeLoading, true);
+  const sourceHealth = useSourcesHealth(sourcesEnabled);
+  const refresh = useCallback(() => {
+    if (tab === 'drops') drops.refresh();
+    if (tab === 'airdrops') airdrops.refresh();
+    if (marketActive) market.refresh();
+    if (sourcesEnabled) sourceHealth.refresh();
+  }, [tab, marketActive, sourcesEnabled, drops, airdrops, market, sourceHealth]);
+
+  return { drops, airdrops, market, sourceHealth, activeLoading, refresh };
+}
+
+// Defer secondary requests until the browser has had a paint opportunity.
+function useAfterPaint(ready: boolean, keepEnabled = false): boolean {
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    if (!ready) {
+      if (!keepEnabled) setPainted(false);
+      return;
+    }
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setPainted(true)); });
+    return () => cancelAnimationFrame(frame);
+  }, [ready, keepEnabled]);
+  return (ready || keepEnabled) && painted;
+}

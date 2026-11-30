@@ -70,26 +70,33 @@ function useSortedFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (nextIt
             setLoading(false);
             return;
           }
-          hasLiveRef.current = res.source === 'api';
-          setIsLiveApi(hasLiveRef.current);
+          const isLiveResult = res.source === 'api';
           const known = knownIdsRef.current ?? new Set<string>();
           const cleanItems = filterGamblingFeedItems(res.body.items).filter(i=>!isPublicDropNoise(i));
           const cleanBody = cleanItems === res.body.items ? res.body : { ...res.body, items: cleanItems };
-          const update = reconcileFeedUpdate(itemsRef.current, known, cleanBody, mode);
-          if (!update.preserved) {
-            if (update.generatedAt !== null) {
-              setGeneratedAt(update.generatedAt);
-            }
-            knownIdsRef.current = update.knownIds;
-            itemsRef.current = update.items;
-            pendingItemsRef.current = update.pending ?? [];
-            setItems(update.items);
-            setPendingItems(update.pending ?? []);
-            onItemsChangeRef.current?.(update.items);
+          // Never label retained snapshot items as live, even during a partial
+          // cursor scan. The first complete live result replaces fallback data.
+          const updateMode = isLiveResult && !hasLiveRef.current ? 'initial' : mode;
+          const update = reconcileFeedUpdate(itemsRef.current, known, cleanBody, updateMode);
+          if (update.preserved) {
+            poll.settle(true);
+            setLoading(false);
+            return;
           }
+          hasLiveRef.current = isLiveResult;
+          setIsLiveApi(isLiveResult);
+          if (update.generatedAt !== null) {
+            setGeneratedAt(update.generatedAt);
+          }
+          knownIdsRef.current = update.knownIds;
+          itemsRef.current = update.items;
+          pendingItemsRef.current = update.pending ?? [];
+          setItems(update.items);
+          setPendingItems(update.pending ?? []);
+          onItemsChangeRef.current?.(update.items);
         }
         // An available fallback is usable, but its failed live refresh is not a success.
-        const liveFailed = res.status === 200 && res.source === 'snapshot' && 'liveFailed' in res && res.liveFailed === true;
+        const liveFailed = res.status === 200 && res.source === 'snapshot' && res.liveFailed === true;
         poll.settle(!liveFailed);
         setFailed(liveFailed);
         setLoading(false);

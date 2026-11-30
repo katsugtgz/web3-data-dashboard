@@ -9,16 +9,13 @@ import { DashboardHeader } from './components/DashboardHeader';
 import { AppSidebarNav, MainPanels } from './components/DashboardPanels';
 import { Toast } from './components/Toast';
 import { useAgentProfile } from './hooks/useAgentProfile';
-import { useAirdropFeed } from './hooks/useAirdropFeed';
+import { useActiveDashboardFeeds } from './hooks/useActiveDashboardFeeds';
 import { useAirdropFilters } from './hooks/useAirdropFilters';
 import { useCopyBriefController } from './hooks/useCopyBriefController';
 import { useDashboardDerived } from './hooks/useDashboardDerived';
 import { getTabGroupMeta, useDashboardTabs } from './hooks/useDashboardTabs';
 import { useDetailSelection, useDropsDetailSelection } from './hooks/useDetailSelection';
 import { useDropsFilterControls, useDropsFilters } from './hooks/useDropsFilters';
-import { useFeed } from './hooks/useFeed';
-import { useMarkets } from './hooks/useMarkets';
-import { useSourcesHealth } from './hooks/useSourcesHealth';
 import { useTheme } from './hooks/useTheme';
 import { isCardSaved, useWatchlist } from './hooks/useWatchlist';
 import { indexRadarCards } from './lib/feedDisplay';
@@ -57,25 +54,13 @@ export default function App() {
   }, []);
 
   const controls = useDropsFilterControls(tab === 'drops');
-  const marketActive = getTabGroupMeta(tab).group === 'MARKETS';
-  const drops = useFeed(controls.sort, tab === 'drops', handleFeedItemsChange);
-  // Only enrich Drops with curated cross-links when its own visible data needs them.
-  const crossLinksNeeded = tab === 'drops' && drops.items.some(item => Boolean(item.radarId));
-  const hydrateRadarLinks = useAfterPaint(crossLinksNeeded);
-  const airdrops = useAirdropFeed(handleAirdropCardsChange, tab === 'airdrops' || hydrateRadarLinks);
+  const { drops, airdrops, market, sourceHealth, activeLoading, refresh } = useActiveDashboardFeeds({
+    tab, sort: controls.sort, onItemsChange: handleFeedItemsChange, onCardsChange: handleAirdropCardsChange,
+  });
   const cards = airdrops.feed?.cards ?? EMPTY_CARDS;
   const radarIndex = useMemo(() => indexRadarCards(cards), [cards]);
-  const {
-    markets,
-    loading: marketsLoading,
-    failed: marketsFailed,
-    isLiveApi: marketsIsLiveApi,
-    refresh: refreshMarkets,
-  } = useMarkets(marketActive);
-  const activeLoading = tab === 'drops' ? drops.loading : tab === 'airdrops' ? airdrops.loading : marketActive && marketsLoading;
-  // Footer provenance and source health are secondary to the requested panel.
-  const sourcesEnabled = useAfterPaint(!activeLoading, true);
-  const { sources, loading: sourcesLoading, isLiveApi: sourcesIsLiveApi, failed: sourcesFailed, refresh: refreshSources } = useSourcesHealth(sourcesEnabled);
+  const { markets, loading: marketsLoading, failed: marketsFailed, isLiveApi: marketsIsLiveApi } = market;
+  const { sources, loading: sourcesLoading, failed: sourcesFailed, isLiveApi: sourcesIsLiveApi } = sourceHealth;
   const {
     saved,
     doneTasks,
@@ -148,13 +133,6 @@ export default function App() {
 
   const mainRef = useRef<HTMLElement>(null);
 
-  const handleRefresh = useCallback(() => {
-    if (tab === 'drops') drops.refresh();
-    if (tab === 'airdrops') airdrops.refresh();
-    if (marketActive) refreshMarkets();
-    if (sourcesEnabled) refreshSources();
-  }, [tab, marketActive, sourcesEnabled, drops, airdrops, refreshMarkets, refreshSources]);
-
   /** Radar cross-link: leave the drawer, switch to the Airdrops tab, and open the matched curated card. */
   const handleOpenRadar = useCallback(
     (card: Card) => {
@@ -221,7 +199,7 @@ export default function App() {
             isStale={headerStale}
             isMarketTab={isMarketTab}
             resolvedTheme={theme.resolved}
-            onRefresh={handleRefresh}
+            onRefresh={refresh}
             onOpenContribution={handleOpenContribution}
             onOpenProfile={copyFlow.openProfile}
             onToggleTheme={theme.toggle}
@@ -336,18 +314,4 @@ export default function App() {
       <Toast toast={toast} onDismiss={dismissToast} />
     </>
   );
-}
-
-// Defer secondary requests until the browser has had a paint opportunity.
-function useAfterPaint(ready: boolean, keepEnabled = false): boolean {
-  const [painted, setPainted] = useState(false);
-  useEffect(() => {
-    if (!ready) {
-      if (!keepEnabled) setPainted(false);
-      return;
-    }
-    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setPainted(true)); });
-    return () => cancelAnimationFrame(frame);
-  }, [ready, keepEnabled]);
-  return (ready || keepEnabled) && painted;
 }

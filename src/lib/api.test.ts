@@ -134,6 +134,18 @@ describe('getJson transport modes', () => {
     expect(expectOk(res).source).toBe('snapshot');
   });
 
+  test('quota-like 429 does not retry live; returns the labeled snapshot with its original timestamp', async () => {
+    const snapshot = { generatedAt: 1, items: [] };
+    const calls = stubFetch([
+      () => new Response('rate limited', { status: 429, headers: { 'Retry-After': '45' } }),
+      json(snapshot),
+    ]);
+    const result = await getJson('/feed.json?sort=new', '"old"', undefined, SAME_ORIGIN);
+    expect(result).toEqual({ status: 200, body: snapshot, etag: null, source: 'snapshot', liveFailed: true });
+    expect(calls.map(c => c.url)).toEqual(['/feed.json?sort=new', '/data/feed.json']);
+    expect(new Headers(calls[1].headers).has('If-None-Match')).toBe(false);
+  });
+
   test('same-origin mode still throws on 4xx without touching the snapshot', async () => {
     const calls = stubFetch([() => new Response('not found', { status: 404 })]);
 

@@ -1,26 +1,30 @@
 import type { Card } from '../../shared/types';
 import { participationFor } from '../../shared/participation';
 
-/** Same short decision facts beside the action across all three views. */
-export function ParticipationFacts({ card: c }: { card: Card }) {
-  const p = participationFor(c);
-  const fee =
-    p.fee.kind !== 'unknown' && Number.isFinite(p.fee.usd) && p.fee.usd >= 0
-      ? (p.fee.kind === 'estimate' ? 'Estimate: ' : p.fee.kind === 'official' ? 'Official: ' : 'Reported: ') +
+function formatFee(fee: ReturnType<typeof participationFor>['fee']) {
+  return fee.kind !== 'unknown' && Number.isFinite(fee.usd) && fee.usd >= 0
+      ? (fee.kind === 'estimate' ? 'Estimate: ' : fee.kind === 'official' ? 'Official: ' : 'Reported: ') +
         '$' +
-        p.fee.usd
+        fee.usd
       : 'Tidak diketahui';
+}
+
+function formatStatus(c: Card) {
   const status = c.tasks?.find((t) => t.title === c.best.n && t.type === c.best.ty)?.status?.trim();
-  const textStatus =
-    status?.toUpperCase() === 'OPEN'
+  return status?.toUpperCase() === 'OPEN'
       ? 'Open'
       : status?.toUpperCase() === 'CLOSED'
         ? 'Closed'
         : status || 'Not confirmed';
+}
+
+/** Same short decision facts beside the action across all three views. */
+export function ParticipationFacts({ card: c }: { card: Card }) {
+  const p = participationFor(c);
   return (
     <div className="participation-facts" aria-label="Participation facts">
       <span>
-        <b>Entry fee:</b> {fee}
+        <b>Entry fee:</b> {formatFee(p.fee)}
       </span>
       {p.gas && (
         <span>
@@ -46,7 +50,7 @@ export function ParticipationFacts({ card: c }: { card: Card }) {
         <b>Source:</b> {c.source || 'Unknown'}
       </span>
       <span>
-        <b>Status:</b> {textStatus}
+        <b>Status:</b> {formatStatus(c)}
       </span>
     </div>
   );

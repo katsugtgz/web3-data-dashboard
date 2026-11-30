@@ -25,9 +25,10 @@ test('Cards, compact and detail show identical decision facts for the historical
     1,
   ).cards[0];
   for (const view of [
-    <ProjectCard {...common} card={card} />,
-    <CompactProjectsTable {...common} saved={new Set()} cards={[card]} />,
+    <ProjectCard key="card" {...common} card={card} />,
+    <CompactProjectsTable key="compact" {...common} saved={new Set()} cards={[card]} />,
     <DetailDialog
+      key="detail"
       {...common}
       card={card}
       profile={DEFAULT_AGENT_PROFILE}
