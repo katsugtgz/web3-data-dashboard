@@ -23,15 +23,26 @@ interface Props {
 
 type FeedPillProps = Pick<Props, 'cardCount' | 'fetchedAt' | 'failed' | 'isLiveApi' | 'loading'> & { isStale: boolean };
 
-function FeedStatusPill({ cardCount, fetchedAt, failed, isLiveApi, isStale, loading }: FeedPillProps) {
+function compactStatus({ fetchedAt, failed, isLiveApi, isStale }: FeedPillProps, label: string) {
+  if (!fetchedAt) return label;
+  if (failed) return 'Failed';
+  if (isStale) return 'Stale';
+  return isLiveApi ? 'Live' : 'Fallback';
+}
+
+function feedPillView(props: FeedPillProps) {
+  const { cardCount, fetchedAt, failed, isLiveApi, isStale, loading } = props;
   const label = !fetchedAt && loading && !failed ? 'Syncing…' : describeStatus(fetchedAt, isLiveApi, isStale, failed);
   const age = fetchedAt ? formatRelativeTime(fetchedAt) : null;
   const title = age ? `${label} · ${cardCount} items · updated ${age}` : label;
   const warn = failed || isStale || (!fetchedAt && !loading);
-  const compact = failed && age ? 'Failed' : isStale && age ? 'Stale' : age ? (isLiveApi ? 'Live' : 'Fallback') : label;
+  return { age, title, warn, live: isLiveApi && age && !warn, compact: compactStatus(props, label) };
+}
 
+function FeedStatusPill(props: FeedPillProps) {
+  const { age, title, warn, live, compact } = feedPillView(props);
   return (
-    <div className={`feed-pill${isLiveApi && age && !warn ? ' is-live' : ''}${warn ? ' is-warn' : ''}`}
+    <div className={`feed-pill${live ? ' is-live' : ''}${warn ? ' is-warn' : ''}`}
       role="status" aria-live="polite" aria-label={title} title={title}>
       <span className="status-dot" aria-hidden="true" />
       <span aria-hidden="true">
