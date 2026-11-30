@@ -84,6 +84,15 @@ test('Pages Telegram fallback and public sanitization keep the original projects
   expect(posts.map(p => p.postUrl)).toContain('https://t.me/infomindao/42168');
   const oldParent = { project: 'RESEARCH', summary: 'AIRDROP RESEARCH PROJECT RESULTS BY WINGFO KRATON LIST AIRDROP', sources: [{ platform: 'telegram', postUrl: RECAP }] } as FeedItem;
   expect(isPublicDropNoise(oldParent)).toBe(true);
+  const rewrittenSummary = { ...oldParent, summary: 'A collection of project updates and activities.' };
+  expect(isPublicDropNoise(rewrittenSummary)).toBe(true);
+  expect(isPublicDropNoise({
+    ...rewrittenSummary,
+    sources: [...rewrittenSummary.sources, {
+      ...oldParent.sources[0],
+      postUrl: 'https://t.me/infomindao/42168',
+    }],
+  })).toBe(false);
   expect(isPublicDropNoise({
     ...oldParent, project: 'Research DAO', summary: 'Research DAO testnet faucet is open',
     sources: [{ ...oldParent.sources[0], postUrl: 'https://t.me/other_channel/42169' }],

@@ -43,6 +43,7 @@ const reviewedNoise = new Set([
   'https://t.me/knto_alpha/100',
   'https://t.me/uangdrop/46502',
   'https://t.me/airdropalphs/2768',
+  'https://t.me/infomindao/42169',
 ]);
 export function isPublicDropNoise(item: FeedItem): boolean {
   const sources = item.sources ?? [];
