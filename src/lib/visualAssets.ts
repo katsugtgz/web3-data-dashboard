@@ -2509,6 +2509,40 @@ const GENERIC_HOSTS = new Set([
   'questn.com',
 ]);
 
+// Hosts that extractRegistrableDomain accepts but whose favicon is a platform mark,
+// not the card project mark. Never used for the favicon candidate.
+// Matched on the registrable domain (last two labels), so foo.vercel.app hits vercel.app.
+const HOST_ICON_BLOCKED_DOMAINS = new Set([
+  // link shorteners
+  't.co', 'tinyurl.com', 'bit.ly', 'goo.gl', 'is.gd', 'cutt.ly', 'rb.gy', 'short.io', 'ow.ly', 'rebrand.ly',
+  'shorturl.at', 'wp.me', 's.id',
+  // exchanges and listing venues
+  'kraken.com', 'okx.com', 'bitget.com', 'binance.com', 'bybit.com', 'coinbase.com', 'kucoin.com', 'gate.io',
+  'htx.com', 'backpack.exchange', 'kalshi.com', 'bingx.com', 'mexc.com',
+  // aggregators, marketplaces, block explorers
+  'airdrops.io', 'opensea.io', 'pump.fun', 'coinmarketcap.com', 'etherscan.io', 'bscscan.com', 'arbiscan.io',
+  'basescan.org', 'polygonscan.com', 'solscan.io',
+  // news and analytics
+  'coindesk.com', 'cointelegraph.com', 'theblock.co', 'decrypt.co', 'messari.io', 'nansen.ai', 'dune.com',
+  // forms, quest platforms, link hubs, doc tenants
+  'typeform.com', 'youform.com', 'jotform.com', 'tally.so', 'airtable.com', 'google.com', 'superboard.xyz',
+  'rabbithole.gg', 'taskon.xyz', 'linktr.ee', 'bio.link', 'notion.site', 'gitbook.io',
+  'arkada.gg', 'absinthe.network', 'lnk.bio',
+  // shared hosting tenants (host default favicon)
+  'vercel.app', 'netlify.app', 'github.io', 'pages.dev', 'workers.dev', 'web.app', 'firebaseapp.com',
+  'onrender.com', 'herokuapp.com', 'framer.app', 'framer.website', 'webflow.io', 'carrd.co', 'super.site',
+  'glitch.me', 'deno.dev', 'r2.dev', 'githubusercontent.com', 'googleapis.com', 'amazonaws.com',
+  'blogspot.com', 'wordpress.com', 'eth.limo', 'ipfs.io', 'dweb.link', 'w3s.link', 'pinata.cloud',
+  // social networks missing from GENERIC_HOSTS
+  'instagram.com', 'tiktok.com', 'reddit.com', 'facebook.com', 'linkedin.com', 'bsky.app', 'warpcast.com',
+  'whatsapp.com', 'twitch.tv',
+]);
+
+const HOST_ICON_URL_PREFIX = 'https://www.google.com/s2/favicons?domain=';
+// Google answers unknown and dead domains with its own 16x16 globe as a valid PNG,
+// so the browser fires load, not error. Anything smaller than this counts as a failed load.
+const HOST_ICON_MIN_EDGE_PX = 32;
+
 const TWO_PART_SUFFIXES = new Set([
   'co.uk',
   'org.uk',
@@ -2596,6 +2630,18 @@ function fnv1aHash(value: string): number {
 export function advanceAvatarImageIndex(currentIndex: number, totalUrls: number): number {
   if (totalUrls <= 0) return 0;
   return Math.min(currentIndex + 1, totalUrls);
+}
+
+export function isHostIconPlaceholder(
+  url: string | null | undefined,
+  width: number,
+  height: number,
+): boolean {
+  return Boolean(
+    url &&
+      url.startsWith(HOST_ICON_URL_PREFIX) &&
+      (width < HOST_ICON_MIN_EDGE_PX || height < HOST_ICON_MIN_EDGE_PX),
+  );
 }
 
 export function sanitizeImageUrl(raw: string | null | undefined): string | null {
@@ -3103,6 +3149,14 @@ function buildVerifiedCdnUrls(input: ResolveEntityVisualInput): readonly string[
   return out;
 }
 
+// ponytail: last-resort favicon via Google public cache, 32 to 64 px source, no key.
+// Upgrade path: harvest apple-touch-icon URLs at ingest (server/enricher.ts) when quality matters.
+function buildHostIconUrl(input: ResolveEntityVisualInput): string | null {
+  const domain = extractRegistrableDomain(input.domain ?? input.url);
+  if (!domain || HOST_ICON_BLOCKED_DOMAINS.has(domain)) return null;
+  return `${HOST_ICON_URL_PREFIX}${domain}&sz=64`;
+}
+
 function pushUniqueSafeUrl(target: string[], candidate: string | null | undefined): void {
   const safe = sanitizeImageUrl(candidate);
   if (!safe || target.includes(safe)) return;
@@ -3134,6 +3188,11 @@ export function resolveEntityVisual(input: ResolveEntityVisualInput): ResolvedEn
   // 3. Verified CDN fallbacks (strictly gated on live HTTP 200 verification)
   for (const verifiedUrl of buildVerifiedCdnUrls(input)) {
     pushUniqueSafeUrl(imageUrls, verifiedUrl);
+  }
+
+  // 4. Project-site favicon from a public cache, only when nothing above produced an image
+  if (imageUrls.length === 0) {
+    pushUniqueSafeUrl(imageUrls, buildHostIconUrl(input));
   }
 
   // Inline crypto visual resolution

@@ -55,11 +55,40 @@ export function DashboardFooter({
             failed={sourcesFailed}
           />
         </div>
-        <p className="footer-disclaimer">
-          <strong>Independent aggregator.</strong> Web3 Radar is not affiliated with, sponsored by, or endorsed by
-          any featured project. Project names, logos, and trademarks belong to their respective owners and are shown
-          for identification and informational purposes only. Not financial advice.
-        </p>
+        <section className="footer-disclaimer" aria-labelledby="footer-disclaimer-title">
+          <h2 id="footer-disclaimer-title" className="footer-disclaimer-title">
+            Legal disclaimer
+          </h2>
+          <ul className="footer-disclaimer-list" role="list">
+            <li>
+              <strong>Independent aggregator.</strong> Web3 Radar is not affiliated with, sponsored by, or endorsed by
+              any featured project. Project names, logos, and trademarks belong to their respective owners and are
+              shown for identification and informational purposes only.
+            </li>
+            <li>
+              <strong>Icons and privacy.</strong> When a project supplies no logo, Web3 Radar shows that
+              project&apos;s own published favicon, loaded at runtime through a public favicon cache (Google). Your
+              browser sends the requested project domain names and your IP address to Google. When no trustworthy icon
+              exists, a generic emblem is shown instead.
+            </li>
+            <li>
+              <strong>Information only.</strong> Content on this site is not financial, investment, legal, or tax
+              advice and is not a recommendation to act. No airdrop, reward, or eligibility is guaranteed. Do your own
+              research.
+            </li>
+            <li>
+              <strong>No warranty.</strong> Data comes from third-party sources and may be inaccurate, incomplete, or
+              out of date. It is provided &quot;as is&quot; without warranty of any kind.
+            </li>
+            <li>
+              <strong>Your risk and third-party links.</strong> Airdrops, testnet tasks, and token claims can expose
+              you to loss, scams, and phishing. Never share a seed phrase or private key. Confirm every link through
+              the project&apos;s official channels before you connect a wallet or sign anything. Linked sites are
+              operated by third parties and are not controlled by Web3 Radar. To the maximum extent permitted by law,
+              the operator of this site is not liable for any loss resulting from your use of it.
+            </li>
+          </ul>
+        </section>
       </div>
     </footer>
   );

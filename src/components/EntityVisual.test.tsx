@@ -143,6 +143,20 @@ describe('EntityAvatar', () => {
     expect(advanceAvatarImageIndex(2, urls.length)).toBe(2);
     expect(advanceAvatarImageIndex(0, 0)).toBe(0);
   });
+
+  test('renders the cached project-site favicon as a lazy no-referrer img when only a project url exists', () => {
+    const html = renderToStaticMarkup(<EntityAvatar name="Tempo" url="https://tempo.xyz/airdrop" />);
+    expect(html).toContain('<img');
+    expect(html).toContain('src="https://www.google.com/s2/favicons?domain=tempo.xyz&amp;sz=64"');
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain('<svg');
+    expect(html.toLowerCase()).toContain('referrerpolicy="no-referrer"');
+
+    for (const url of ['https://x.com/tempo', 'https://t.co/abc', 'https://kraken.com/en-us/prices/x']) {
+      const platformHtml = renderToStaticMarkup(<EntityAvatar name="Tempo" url={url} />);
+      expect(platformHtml, url).not.toContain('<img');
+    }
+  });
 });
 
 describe('ChainBadge', () => {
