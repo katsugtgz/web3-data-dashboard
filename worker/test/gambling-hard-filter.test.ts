@@ -218,7 +218,7 @@ describe('gambling / betting / casino end-to-end hard filters', () => {
     const res = await worker.fetch(new Request('https://radar.test/airdrops.json'), { DB: db }, EXEC_CTX);
     expect(res.status).toBe(200);
     const body = (await res.json()) as AirdropFeed;
-    expect(body.cards.map(c => c.n)).toEqual(['Variational', 'GIWA']);
+    expect(body.cards.filter(c=>!c.opportunity).map(c => c.n)).toEqual(['Variational', 'GIWA']);
     expect(body.cards[1].source).toBe('GIWA Documentation');
     expect(body.cards[0].r).toBe(1);
     expect(body.tge.map(t => t.n)).toEqual(['Ritual']);

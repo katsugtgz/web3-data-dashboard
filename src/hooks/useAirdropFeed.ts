@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { filterGamblingAirdropFeed } from '../../shared/gamblingFilter';
+import { withOpportunities } from '../../shared/opportunities';
 import { withOfficialTestnets } from '../../shared/officialTestnets';
 import type { AirdropFeed, Card } from '../../shared/types';
 import { getJson } from '../lib/api';
@@ -51,7 +51,7 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void)
           }
           hasLiveRef.current = res.source === 'api';
           etagRef.current = res.etag;
-          const sanitized = withOfficialTestnets(filterGamblingAirdropFeed(res.body));
+          const sanitized = withOpportunities(withOfficialTestnets(res.body),[],Date.now());
           cardsRef.current = sanitized.cards;
           setFeed(sanitized);
           setIsLiveApi(res.source === 'api');

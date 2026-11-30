@@ -672,7 +672,7 @@ export function filterGamblingAirdropFeed(feed: AirdropFeed): AirdropFeed {
     tge: keptTge,
     counts: {
       active: rankedCards.length,
-      preToken: rankedCards.filter(c => !c.b?.includes('token')).length,
+      preToken: rankedCards.filter(c => !c.opportunity && !c.b?.includes('token')).length,
     },
     fetchedAt: feed.fetchedAt,
   };

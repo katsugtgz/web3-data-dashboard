@@ -1,3 +1,4 @@
+import { cardStatusLabel } from '../lib/labels';
 import type { Card } from '../../shared/types';
 import {
   cardLegacyStorageKey,
@@ -47,7 +48,7 @@ function CompactProjectRow({ card: c, saved, doneTasks, logoIndex, onToggleSaved
               {c.n}
             </button>
             <span className="compact-sub mono">
-              {resolvedTicker ?? (c.b.includes('token') ? 'Token live' : 'Pre-token')}
+              {resolvedTicker ?? (cardStatusLabel(c))}
               {doneCount > 0 ? ` · ${doneCount}/${tasks.length} done` : ''}
             </span>
           </div>

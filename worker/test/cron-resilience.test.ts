@@ -1,3 +1,4 @@
+import { withOpportunities } from '../../shared/opportunities';
 import { withOfficialTestnets } from '../../shared/officialTestnets';
 import { describe, expect, test } from 'bun:test';
 import type { Tge } from '../../shared/types';
@@ -2074,7 +2075,7 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
 
   test('enforces CORS Max-Age, 405 Allow, HEAD empty body + Content-Length + stream cancel, canonical cache keys, cold 304 warming, and Vary', async () => {
     const { db, queries } = createTestD1();
-    await upsertSnapshot(db, 'airdrops', withOfficialTestnets({ cards: [], tge: [], counts: { active: 0, preToken: 0 }, fetchedAt: NOW }), NOW);
+    await upsertSnapshot(db, 'airdrops', withOpportunities(withOfficialTestnets({ cards: [], tge: [], counts: { active: 0, preToken: 0 }, fetchedAt: NOW }),[],Date.now()), NOW);
 
     const pendingWaits: Promise<unknown>[] = [];
     const ctx = {
@@ -2143,7 +2144,7 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
       expect(cold304.status).toBe(304);
       expect(cold304.headers.get('Vary')).toBe('Accept-Encoding');
       expect(cold304.headers.get('Access-Control-Max-Age')).toBe('86400');
-      expect(store.has('https://radar.test/airdrops.json?__radar_public=2')).toBe(true);
+      expect(store.has('https://radar.test/airdrops.json?__radar_public=3')).toBe(true);
 
       // 5. Subsequent GET with different query param hits canonical cache key with 0 D1 queries & Vary: Accept-Encoding
       const beforeHit = queries.length;
@@ -2162,12 +2163,12 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
       expect(headHit.status).toBe(200);
       expect(await headHit.text()).toBe('');
       expect(Number(headHit.headers.get('Content-Length'))).toBe(new TextEncoder().encode(snapRow!.body).byteLength);
-      expect(cancelledKeys).toContain('https://radar.test/airdrops.json?__radar_public=2');
+      expect(cancelledKeys).toContain('https://radar.test/airdrops.json?__radar_public=3');
 
       // 7. /feed.json canonicalizes query params deterministically and ignores unknown params
       await worker.fetch(new Request('https://radar.test/feed.json?sort=new&limit=20&utm=spam'), { DB: db }, ctx);
       await Promise.all(pendingWaits.splice(0));
-      expect(store.has('https://radar.test/feed.json?limit=20&sort=new')).toBe(true);
+      expect(store.has('https://radar.test/feed.json?__radar_public=3&limit=20&sort=new')).toBe(true);
 
       const beforeFeedHit = queries.length;
       const feedHit = await worker.fetch(
@@ -2182,11 +2183,11 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
       // Default params collapse to bare /feed.json; limit<=0 clamps to 1
       await worker.fetch(new Request('https://radar.test/feed.json?limit=100&sort=score&risk=include&since=0&x=y'), { DB: db }, ctx);
       await Promise.all(pendingWaits.splice(0));
-      expect(store.has('https://radar.test/feed.json')).toBe(true);
+      expect(store.has('https://radar.test/feed.json?__radar_public=3')).toBe(true);
 
       await worker.fetch(new Request('https://radar.test/feed.json?limit=0'), { DB: db }, ctx);
       await Promise.all(pendingWaits.splice(0));
-      expect(store.has('https://radar.test/feed.json?limit=1')).toBe(true);
+      expect(store.has('https://radar.test/feed.json?__radar_public=3&limit=1')).toBe(true);
     } finally {
       if (hadCaches) g.caches = prevCaches;
       else delete g.caches;

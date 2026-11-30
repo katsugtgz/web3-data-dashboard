@@ -1,5 +1,7 @@
-import { MARKET_SECTIONS_ORDER } from '../../shared/constants';
 import { filterGamblingAirdropFeed } from '../../shared/gamblingFilter';
+import { readPublicCampaignObservations } from './sources/opportunities';
+import { withOpportunities } from '../../shared/opportunities';
+import { MARKET_SECTIONS_ORDER } from '../../shared/constants';
 import { withOfficialTestnets } from '../../shared/officialTestnets';
 import { filterPublicMarkets, isPublicSnapshot } from '../../shared/publicMarkets';
 import type {
@@ -795,13 +797,13 @@ export function buildCacheKey(requestUrl: string | URL): Request {
   const base = `${url.origin}${url.pathname}`;
   // Do not serve old cached public market content or a pre-checklist airdrop body.
   if (url.pathname === '/markets.json' || url.pathname === '/airdrops.json') {
-    return new Request(`${base}?__radar_public=2`, { method: 'GET' });
+    return new Request(`${base}?__radar_public=${url.pathname === '/airdrops.json' ? 3 : 2}`, { method: 'GET' });
   }
   if (url.pathname !== '/feed.json') {
     return new Request(base, { method: 'GET' });
   }
   const p = parseFeedParams(url);
-  const canonical = new URLSearchParams();
+  const canonical = new URLSearchParams({ __radar_public: '3' });
   if (p.cursor) canonical.set('cursor', p.cursor);
   if (p.limit !== 100) canonical.set('limit', String(p.limit));
   if (p.risk !== 'include') canonical.set('risk', p.risk);
@@ -909,17 +911,13 @@ export default {
         await handleCachedJson(request, ctx, cacheControl, async () => {
           const row = await readSnapshot(env.DB, 'airdrops');
           if (!row || !row.body || row.body === '{}') return null;
-          try {
-            const parsed = JSON.parse(row.body) as AirdropFeed;
-            const filtered = withOfficialTestnets(filterGamblingAirdropFeed(parsed));
-            if (filtered !== parsed) {
-              const body = JSON.stringify(filtered);
-              return { body, etag: await bodyEtag(body) };
-            }
-          } catch {
-            // Preserve existing malformed-body handling
-          }
-          return { body: row.body, etag: row.etag };
+          let parsed:AirdropFeed;
+          try { parsed=JSON.parse(row.body) as AirdropFeed; } catch { return null; }
+          if (!Array.isArray(parsed?.cards) || !Array.isArray(parsed.tge)) return null;
+          const observations=await readPublicCampaignObservations(env.DB);
+          const filtered=withOpportunities(withOfficialTestnets(parsed),observations,Date.now(),undefined,false);
+          const body=JSON.stringify(filtered);
+          return {body,etag:await bodyEtag(body)};
         }),
       );
     }

@@ -1,3 +1,5 @@
+import { withOpportunities } from '../shared/opportunities';
+import { isPublicDropNoise } from '../shared/dropNoise';
 import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { findGamblingAirdropViolations, findGamblingFeedViolations } from '../shared/gamblingFilter';
@@ -83,7 +85,7 @@ async function copyJsonFiles(srcDir: string, destDir: string, label: string): Pr
   return files;
 }
 
-export async function copyAndValidateSnapshots(srcDir: string, destDir: string): Promise<string[]> {
+export async function copyAndValidateSnapshots(srcDir: string, destDir: string, now=Date.now()): Promise<string[]> {
   const copied = await copyJsonFiles(srcDir, destDir, 'snapshot');
   await validatePagesDataDir(destDir);
   const airdropPath = join(destDir, 'airdrops.json');
@@ -91,9 +93,14 @@ export async function copyAndValidateSnapshots(srcDir: string, destDir: string):
   const airdrops = JSON.parse(await readFile(airdropPath, 'utf8')) as AirdropFeed;
   const markets = filterPublicMarkets(JSON.parse(await readFile(marketPath, 'utf8')) as MarketsResponse);
   if (markets.sections.length === 0) throw new Error('No supported market sections in Pages snapshot');
+  const feedPath = join(destDir, 'feed.json');
+  const feed = JSON.parse(await readFile(feedPath, 'utf8')) as FeedResponse;
+  const cleanItems = feed.items.filter(item => !isPublicDropNoise(item));
+  if (!cleanItems.length) throw new Error('No public Drops after opportunity filtering; refusing empty Pages snapshot');
   await Promise.all([
-    writeFile(airdropPath, JSON.stringify(withOfficialTestnets(airdrops))),
+    writeFile(airdropPath, JSON.stringify(withOpportunities(withOfficialTestnets(airdrops), [], now))),
     writeFile(marketPath, JSON.stringify(markets)),
+    ...(cleanItems.length === feed.items.length ? [] : [writeFile(feedPath, JSON.stringify({...feed, items: cleanItems}))]),
   ]);
   return copied;
 }

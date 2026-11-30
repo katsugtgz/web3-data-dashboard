@@ -18,6 +18,7 @@ export interface CardTask {
 }
 
 export interface Card {
+  opportunity?: import('./opportunities').Opportunity;
   r: number;
   n: string;
   /** Stable upstream project id (surf): unique storage key for watchlist/done-tasks. */
