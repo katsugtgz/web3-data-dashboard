@@ -35,6 +35,11 @@ let CFG = { ...DEFAULTS };
 try {
   CFG = { ...DEFAULTS, ...JSON.parse(await fs.readFile(path.join(HERE, "giwater.config.json"), "utf8")) };
 } catch {}
+// CLI overrides (plain node passes argv): --dry, --only=swap,claim
+const args = process.argv.slice(2).join(" ");
+if (/--dry/.test(args)) CFG.dry = true;
+const onlyArg = (args.match(/--only=([\w,]+)/) || [])[1];
+if (onlyArg) CFG.only = onlyArg.split(",").filter(Boolean);
 
 export const config = CFG;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
