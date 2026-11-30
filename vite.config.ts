@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
+import { originManifest } from './src/lib/originManifest';
 import react from '@vitejs/plugin-react';
 import { TABS } from './shared/constants';
 import { META_DIRECTORY } from './shared/metaPrograms.js';
@@ -94,7 +95,7 @@ export function devLocalhostCsp(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), prefetchStaticSnapshots(), exportMetaDirectory(), devLocalhostCsp()],
+  plugins: [react(), originManifest(), prefetchStaticSnapshots(), exportMetaDirectory(), devLocalhostCsp()],
   base: BASE,
   build: { target: 'esnext', outDir: 'dist' },
 });

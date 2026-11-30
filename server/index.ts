@@ -5,7 +5,7 @@ import { filterPublicMarkets, isPublicSnapshot } from '../shared/publicMarkets';
 import { filterGamblingAirdropFeed, filterGamblingFeedItems, isGamblingSourceHandle } from '../shared/gamblingFilter';
 import { isPublicDropNoise } from '../shared/dropNoise';
 import type { AirdropFeed, FeedResponse, MarketsResponse, SourceHealth } from '../shared/types';
-import { listSnapshotMeta, toHealthMap } from '../worker/src/lib/db';
+import { listSnapshotMeta, snapshotsReady, toHealthMap } from '../worker/src/lib/db';
 import { openDb, type RadarDb } from './db';
 import { createRadarScheduler, WARMUP_JOBS, type Scheduler } from './scheduler';
 
@@ -105,12 +105,13 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
   async function health(request: Request): Promise<Response> {
     const rows = (await listSnapshotMeta(deps.db)).filter(row => isPublicSnapshot(row.key));
     const scheduler = deps.scheduler?.status() ?? null;
+    const snapshots = toHealthMap(rows, deps.now?.() ?? Date.now());
     return json(
       {
         ok: rows.length > 0 && rows.every(r => r.ok === 1),
-        snapshots: toHealthMap(rows),
+        snapshots,
         uptimeSec: Math.max(0, Math.floor(((deps.now?.() ?? Date.now()) - startedAt) / 1000)),
-        ready: Boolean(scheduler?.jobs.heavy?.lastFinishedAt),
+        ready: snapshotsReady(snapshots),
         scheduler,
       },
       request,

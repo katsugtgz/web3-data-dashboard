@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { MarketSection, SourceHealth } from '../../shared/types';
 
-export const STALE_AGE_MS = 86_400_000;
+import { DROPS_MAX_AGE, freshness } from '../../shared/freshness';
+
+export const STALE_AGE_MS = DROPS_MAX_AGE;
 const HEADER_CLOCK_TICK_MS = 60_000;
 
 export interface DashboardHeaderDerivedInput {
@@ -38,7 +40,6 @@ export function deriveDashboardHeaderState(input: DashboardHeaderDerivedInput): 
   const {
     tab,
     marketSections,
-    marketsGeneratedAt = null,
     marketsFailed = false,
     marketsIsLiveApi = false,
     dropsCount,
@@ -53,12 +54,12 @@ export function deriveDashboardHeaderState(input: DashboardHeaderDerivedInput): 
   } = input;
 
   if (tab === 'drops') {
-    const stale = dropsGeneratedAt !== null && now - dropsGeneratedAt > STALE_AGE_MS;
+    const stale = freshness('drops', dropsGeneratedAt, dropsFailed, now) === 'stale';
     return {
       totalCount: dropsCount,
-      headerFetchedAt: dropsGeneratedAt,
+      headerFetchedAt: dropsGeneratedAt && dropsGeneratedAt > 0 && dropsGeneratedAt <= now ? dropsGeneratedAt : null,
       headerFailed: dropsFailed,
-      headerIsLiveApi: dropsIsLiveApi && !dropsFailed,
+      headerIsLiveApi: dropsIsLiveApi,
       headerStale: stale,
       isMarketTab: false,
     };
@@ -66,12 +67,12 @@ export function deriveDashboardHeaderState(input: DashboardHeaderDerivedInput): 
 
   if (tab === 'airdrops') {
     const fetchedAt = airdropsFetchedAt ?? null;
-    const stale = fetchedAt !== null && now - fetchedAt > STALE_AGE_MS;
+    const stale = freshness('airdrops', fetchedAt, airdropsFailed, now) === 'stale';
     return {
       totalCount: cardsCount,
-      headerFetchedAt: fetchedAt,
+      headerFetchedAt: fetchedAt && fetchedAt > 0 && fetchedAt <= now ? fetchedAt : null,
       headerFailed: airdropsFailed,
-      headerIsLiveApi: airdropsIsLiveApi && !airdropsFailed,
+      headerIsLiveApi: airdropsIsLiveApi,
       headerStale: stale,
       isMarketTab: false,
     };
@@ -89,15 +90,15 @@ export function deriveDashboardHeaderState(input: DashboardHeaderDerivedInput): 
   }
 
   const activeMarket = marketSections?.find(s => s.id === tab);
-  const fetchedAt = activeMarket?.fetchedAt ?? marketsGeneratedAt ?? null;
-  const stale =
-    Boolean(activeMarket?.stale) || (fetchedAt !== null && now - fetchedAt > STALE_AGE_MS);
+  const fetchedAt = activeMarket?.fetchedAt ?? null;
+  const failed = marketsFailed || activeMarket?.refreshFailed === true;
+  const stale = Boolean(activeMarket?.stale) || freshness('markets:' + tab, fetchedAt, failed, now) === 'stale';
 
   return {
     totalCount: activeMarket?.rows.length ?? 0,
-    headerFetchedAt: fetchedAt,
-    headerFailed: marketsFailed,
-    headerIsLiveApi: marketsIsLiveApi && !marketsFailed,
+    headerFetchedAt: fetchedAt && fetchedAt > 0 && fetchedAt <= now ? fetchedAt : null,
+    headerFailed: failed,
+    headerIsLiveApi: marketsIsLiveApi,
     headerStale: stale,
     isMarketTab: true,
   };

@@ -22,7 +22,7 @@ export function resolveApiPrefix(apiBase: string): string | null {
 }
 
 export type JsonFetchResult<T> =
-  | { status: 200; body: T; etag: string | null; source: 'api' | 'snapshot' }
+  | { status: 200; body: T; etag: string | null; source: 'api' | 'snapshot'; liveFailed?: true }
   | { status: 304 };
 
 declare global {
@@ -126,7 +126,8 @@ export async function getJson<T>(
     // Transport failures, deadlines, and Worker 5xx qualify for offline fallback.
     if (signal?.aborted || !fallbackEligible(err)) throw err;
     try {
-      return await fetchJson(snapshotUrl, 'snapshot', {}, signal);
+      const fallback = await fetchJson<T>(snapshotUrl, 'snapshot', {}, signal);
+      return fallback.status === 200 ? { ...fallback, liveFailed: true } : fallback;
     } catch (snapshotError) {
       if (signal?.aborted) throw snapshotError;
       throw new AggregateError([err, snapshotError], 'Worker and snapshot requests both failed', { cause: err });

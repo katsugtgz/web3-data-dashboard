@@ -119,7 +119,7 @@ describe('getJson transport modes', () => {
     const res = await getJson<typeof snapshot>('/feed.json', undefined, undefined, SAME_ORIGIN);
 
     expect(calls.map(c => c.url)).toEqual(['/feed.json', '/data/feed.json']);
-    expect(res).toEqual({ status: 200, body: snapshot, etag: null, source: 'snapshot' });
+    expect(res).toEqual({ status: 200, body: snapshot, etag: null, source: 'snapshot', liveFailed: true });
   });
 
   test('same-origin mode falls back to the snapshot on a 5xx response', async () => {

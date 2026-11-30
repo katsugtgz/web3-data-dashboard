@@ -80,6 +80,8 @@ export interface Counts {
 }
 
 export interface AirdropFeed {
+  /** Present when the origin retained the previous successful refresh. */
+  refreshFailed?: boolean;
   cards: Card[];
   tge: Tge[];
   counts: Counts;
@@ -118,6 +120,8 @@ export interface MarketSection {
   sourceUrl: string;
   fetchedAt: number;
   stale: boolean;
+  /** Optional for older Worker and Pages snapshots. */
+  refreshFailed?: boolean;
 }
 
 export interface MarketSector {
@@ -133,12 +137,15 @@ export interface MarketsResponse {
 }
 
 export interface HealthSnapshotStatus {
+  status?: import('./freshness').Freshness;
+  lastAttemptAt?: number | null;
   fetchedAt: number;
   ok: boolean;
   error?: string | null;
 }
 
 export interface HealthResponse {
+  ready?: boolean;
   ok: boolean;
   snapshots: Record<string, HealthSnapshotStatus>;
 }

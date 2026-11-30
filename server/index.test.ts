@@ -273,11 +273,17 @@ describe('/health', () => {
     expect(warm.scheduler.jobs.heavy).toMatchObject({ runs: 0 });
   });
 
-  test('is ready once the heavy ingest job has finished in this process', async () => {
-    const { handle, scheduler } = makeApp();
+  test('completed scheduler is not ready without fresh browser-facing snapshots', async () => {
+    const { handle, scheduler, db, advance } = makeApp();
     await scheduler.run(JOB.heavy);
     const health = await healthOf(await handle(new Request('http://radar.test/health')));
-    expect(health).toMatchObject({ ready: true, scheduler: { jobs: { heavy: { runs: 1, lastError: null } } } });
+    expect(health).toMatchObject({ ready: false, scheduler: { jobs: { heavy: { runs: 1, lastError: null } } } });
+    for (const key of ['airdrops','markets:crypto','markets:trending','markets:defi','markets:yields','markets:github']) {
+      await upsertSnapshot(db.d1,key,{ fixture:true },T0);
+    }
+    expect((await healthOf(await handle(new Request('http://radar.test/health')))).ready).toBe(true);
+    advance(91*60000);
+    expect((await healthOf(await handle(new Request('http://radar.test/health')))).ready).toBe(false);
   });
 
   test('HEAD returns headers only', async () => {

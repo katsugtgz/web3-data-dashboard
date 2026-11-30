@@ -1,3 +1,4 @@
+import { SNAPSHOT_COLUMNS, ON_SUCCESS, ON_FAILURE } from '../worker/src/lib/snapshotSql';
 import { rmSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -45,7 +46,9 @@ async function defaultFetchJson(url: string): Promise<unknown> {
 }
 
 async function defaultExecuteSqlFile(sqlPath: string): Promise<void> {
-  await Bun.$`npx wrangler d1 execute DB --remote --file ${sqlPath}`.cwd('worker');
+  // Wrangler may echo SQL fragments on failure. Do not forward stdout/stderr or the file.
+  const result = await Bun.$`npx wrangler d1 execute DB --remote --file ${sqlPath}`.cwd('worker').quiet().nothrow();
+  if (result.exitCode !== 0) throw new Error(`D1 execution failed (exit ${result.exitCode}); see statement byte counts above`);
 }
 
 function sqlQuote(str: string): string {
@@ -58,11 +61,7 @@ function formatErrorMessage(err: unknown): string {
 
 function buildErrorTelemetrySql(key: string, errMsg: string, nowMs: number): string {
   const safeNowMs = Number.isFinite(nowMs) ? Math.trunc(nowMs) : 0;
-  return `INSERT INTO snapshots (key, body, etag, fetched_at, ok, error) VALUES (${sqlQuote(key)}, '{}', '"empty"', 0, 0, ${sqlQuote(errMsg)})
-ON CONFLICT(key) DO UPDATE SET
-  ok = 0,
-  error = excluded.error
-WHERE ${safeNowMs} >= snapshots.fetched_at;`;
+  return `INSERT INTO snapshots ${SNAPSHOT_COLUMNS} VALUES (${sqlQuote(key)}, '{}', '"empty"', 0, 0, ${sqlQuote(errMsg)}, ${safeNowMs}) ${ON_FAILURE};`;
 }
 
 async function buildSuccessSql(key: string, section: unknown, nowMs: number): Promise<string> {
@@ -72,14 +71,7 @@ async function buildSuccessSql(key: string, section: unknown, nowMs: number): Pr
   // completion order != schedule order, so a delayed overlapping heavy run must
   // never regress a newer snapshot. `fetched_at` is fixed per run, so older run
   // loses, newer wins.
-  return `INSERT INTO snapshots (key, body, etag, fetched_at, ok, error) VALUES (${sqlQuote(key)}, ${sqlQuote(body)}, ${sqlQuote(etag)}, ${nowMs}, 1, NULL)
-ON CONFLICT(key) DO UPDATE SET
-  body = excluded.body,
-  etag = excluded.etag,
-  fetched_at = excluded.fetched_at,
-  ok = 1,
-  error = NULL
-WHERE excluded.fetched_at >= snapshots.fetched_at;`;
+  return `INSERT INTO snapshots ${SNAPSHOT_COLUMNS} VALUES (${sqlQuote(key)}, ${sqlQuote(body)}, ${sqlQuote(etag)}, ${nowMs}, 1, NULL, ${nowMs}) ${ON_SUCCESS};`;
 }
 
 type SectionSpec = {
@@ -141,14 +133,14 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
       }),
     ),
     includeSheets
-      ? fetchAsso(assoSheetUrl, nowMs).catch(err => {
-          console.warn('Optional ASSO7878 sheet fetch failed (continuing with other snapshots):', err);
+      ? fetchAsso(assoSheetUrl, nowMs).catch(() => {
+          console.warn('Optional ASSO7878 sheet fetch failed (continuing with other snapshots)');
           return null;
         })
       : Promise.resolve(null),
     includeSheets
-      ? fetchArndxt(arndxtSheetUrl, nowMs).catch(err => {
-          console.warn('Optional arndxt sheet fetch failed (continuing with other snapshots):', err);
+      ? fetchArndxt(arndxtSheetUrl, nowMs).catch(() => {
+          console.warn('Optional arndxt sheet fetch failed (continuing with other snapshots)');
           return null;
         })
       : Promise.resolve(null),
@@ -179,7 +171,7 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
       const errMsg = formatErrorMessage(outcome.reason);
       statements.push(buildErrorTelemetrySql(spec.key, errMsg, nowMs));
       failedKeys.push({ key: spec.key, error: errMsg });
-      summaryParts.push(`${spec.label}: FAILED (${errMsg})`);
+      summaryParts.push(`${spec.label}: FAILED`);
     }
   }
 
@@ -197,6 +189,9 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
   // a Worker/frontend response consumer reads the airdrops:dune snapshot body.
 
   log(`Heavy ingest summary — ${summaryParts.join(', ')}`);
+
+  // Measure the exact escaped SQL, not UTF-16 code units or unquoted JSON.
+  statements.forEach((sql, i) => log(`D1 statement ${i+1}: ${Buffer.byteLength(sql, 'utf8')} UTF-8 bytes`));
 
   if (dryRun) {
     log(
@@ -238,7 +233,7 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
   }
 
   if (failedKeys.length > 0) {
-    const detail = failedKeys.map(f => `${f.key}: ${f.error}`).join('; ');
+    const detail = failedKeys.map(f => f.key).join('; ');
     throw new Error(`Heavy ingest failed for ${failedKeys.length}/${SECTION_SPECS.length} section(s): ${detail}`);
   }
 

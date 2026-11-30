@@ -89,8 +89,9 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void,
           publishFeed(sanitized);
           setIsLiveApi(res.source === 'api');
         }
-        poll.settle(true);
-        setFailed(false);
+        const failedLive = res.status === 200 && res.liveFailed === true;
+        poll.settle(!failedLive);
+        setFailed(failedLive);
         if (mode !== 'background') setLoading(false);
       })
       .catch(() => {
@@ -114,7 +115,5 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void,
     return (feedRef.current?.cards ?? []).filter(card => isOpportunityCardCurrent(card, now));
   }, []);
 
-  // A failed refresh must not keep the stale feed labelled "Live API";
-  // consumers already render their failed branches off `failed`.
-  return { feed, loading, failed, isLiveApi: isLiveApi && !failed, refresh, getVisibleCards };
+  return { feed, loading, failed: failed || feed?.refreshFailed === true, isLiveApi, refresh, getVisibleCards };
 }

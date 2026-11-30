@@ -44,7 +44,7 @@ describe('deriveDashboardHeaderState', () => {
     });
   });
 
-  test('airdrops tab returns card count and marks stale when older than 24h', () => {
+  test('airdrops tab returns card count and marks stale for old data', () => {
     const res = deriveDashboardHeaderState({
       tab: 'airdrops',
       marketSections: [makeSection()],
@@ -92,7 +92,7 @@ describe('deriveDashboardHeaderState', () => {
     });
   });
 
-  test('market tab marks stale when section.stale is true OR age exceeds 24h', () => {
+  test('market tab marks stale when section.stale is true or the age exceeds the feed budget', () => {
     const flaggedStale = deriveDashboardHeaderState({
       tab: 'crypto',
       marketSections: [makeSection({ stale: true, fetchedAt: NOW - 1_000 })],
@@ -119,7 +119,7 @@ describe('deriveDashboardHeaderState', () => {
     expect(agedStale.totalCount).toBe(2);
   });
 
-  test('market tab falls back to 0 rows and marketsGeneratedAt when section not yet loaded', () => {
+  test('market tab does not borrow another section timestamp when section not yet loaded', () => {
     const res = deriveDashboardHeaderState({
       tab: 'yields',
       marketSections: null,
@@ -132,7 +132,7 @@ describe('deriveDashboardHeaderState', () => {
     });
     expect(res).toEqual({
       totalCount: 0,
-      headerFetchedAt: NOW - 5_000,
+      headerFetchedAt: null,
       headerFailed: false,
       headerIsLiveApi: false,
       headerStale: false,
@@ -140,7 +140,7 @@ describe('deriveDashboardHeaderState', () => {
     });
   });
 
-  test('derives headerFailed and headerIsLiveApi (live && !failed) across Drops, Airdrops, and Market tabs', () => {
+  test('derives headerFailed and retained data origin across Drops, Airdrops, and Market tabs', () => {
     const cryptoSection = makeSection({
       id: 'crypto',
       rows: [
@@ -171,8 +171,8 @@ describe('deriveDashboardHeaderState', () => {
       totalCount: 3,
       headerFetchedAt: NOW - 10_000,
       headerFailed: true,
-      headerIsLiveApi: false,
-      headerStale: false,
+      headerIsLiveApi: true,
+      headerStale: true,
       isMarketTab: true,
     });
 
@@ -198,8 +198,8 @@ describe('deriveDashboardHeaderState', () => {
       totalCount: 40,
       headerFetchedAt: NOW - 20_000,
       headerFailed: true,
-      headerIsLiveApi: false,
-      headerStale: false,
+      headerIsLiveApi: true,
+      headerStale: true,
       isMarketTab: false,
     });
 
@@ -218,8 +218,8 @@ describe('deriveDashboardHeaderState', () => {
       totalCount: 120,
       headerFetchedAt: NOW - 30_000,
       headerFailed: true,
-      headerIsLiveApi: false,
-      headerStale: false,
+      headerIsLiveApi: true,
+      headerStale: true,
       isMarketTab: false,
     });
   });

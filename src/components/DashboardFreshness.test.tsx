@@ -1,0 +1,39 @@
+// Legacy live origin, outage with an old Pages fallback, and recovery to a new live payload.
+// Use the real request and render code; no live service, wallet, or credentials.
+import { expect, test } from 'bun:test';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { getJson } from '../lib/api';
+import { deriveDashboardHeaderState } from '../hooks/useDashboardDerived';
+import { DashboardHeader } from './DashboardHeader';
+import type { MarketsResponse } from '../../shared/types';
+
+test('transport -> section timestamp -> visible header: live(stale), snapshot on timeout, live recovery', async () => {
+  const now = Date.now();
+  const snapshotAt = now - 10*86400_000;
+  const data = (fetchedAt: number) => ({ generatedAt: now,
+    sections:[{ id:'defi', rows:[], stale:false, fetchedAt }] });
+  const original = globalThis.fetch;
+  let step = 0;
+  const responses = [Response.json(data(now-5*86400_000)), null, Response.json(data(snapshotAt)), Response.json(data(now))];
+  globalThis.fetch = (async () => {
+    const res = responses[step++];
+    if (!res) throw new DOMException('deadline', 'TimeoutError');
+    return res;
+  }) as unknown as typeof fetch;
+  try {
+    const labels: string[] = [];
+    for (let i=0;i<3;i++) {
+      const result = await getJson<MarketsResponse>('/markets.json', null, undefined, { apiBase:'same-origin',snapshotBase:'/data' });
+      if (result.status!==200) throw Error('Expected a feed');
+      const h = deriveDashboardHeaderState({ tab:'defi', now, marketSections:result.body.sections, marketsIsLiveApi:result.source==='api',
+        marketsFailed:!!result.liveFailed, dropsCount:0, cardsCount:0, dropsGeneratedAt:null, airdropsFetchedAt:null });
+      const noop = () => {};
+      const html = renderToStaticMarkup(<DashboardHeader activeTabLabel="DeFi" activeSectionGroup="MARKETS" cardCount={h.totalCount}
+        fetchedAt={h.headerFetchedAt} loading={false} failed={h.headerFailed} isLiveApi={h.headerIsLiveApi}
+        isStale={h.headerStale} resolvedTheme="light" onRefresh={noop} onOpenContribution={noop} onOpenProfile={noop} onToggleTheme={noop}/>);
+      labels.push(html.match(/class="feed-pill-verbose">([^<]+)/)?.[1] ?? 'missing');
+    }
+    expect(labels).toEqual(['Live · Stale · 0 items · updated 5d ago','Fallback · Stale · Refresh failed · 0 items · updated 10d ago',
+      'Live · Fresh · 0 items · updated just now']);
+  } finally { globalThis.fetch = original; }
+});

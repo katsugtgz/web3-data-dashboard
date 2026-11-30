@@ -16,6 +16,7 @@ const MIGRATION_NAMES = [
   '0008_reconcile_cluster_last_seen.sql',
   '0009_rich_metadata.sql',
   '0010_campaign_observations.sql',
+  '0011_snapshot_attempt.sql',
 ];
 
 function readMigration(name: string): string {

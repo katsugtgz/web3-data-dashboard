@@ -34,8 +34,9 @@ export function useSourcesHealth(enabled = true) {
           setSources(res.body.filter(s => !isGamblingSourceHandle(s.handle)));
           setIsLiveApi(res.source === 'api');
         }
-        poll.settle(true);
-        setFailed(false);
+        const failedLive = res.status === 200 && res.liveFailed === true;
+        poll.settle(!failedLive);
+        setFailed(failedLive);
         setLoading(false);
       })
       .catch(() => {

@@ -1,0 +1,25 @@
+# Reading Radar freshness and readiness
+
+**A green build or a finished scheduler run does not prove fresh data.** A reachable live API can serve an old snapshot. The dashboard pill separates the origin of the displayed content (Live or Fallback), its freshness, its data timestamp/age, and whether a refresh failed. The bundled fallback carries its own timestamp. A timeout after successful live content retains that content and time; only a successful new payload replaces them. The Drops clock is content time (newest ingested post), not time the browser opened the page.
+
+## Read-only check for a published build
+
+From the checkout, pass the **dashboard URL including its base path**, not a guessed Worker URL:
+
+```sh
+bun scripts/check-browser-origin.mts https://katsugtgz.github.io/web3-data-dashboard/
+```
+
+This probes `radar-origin.json` emitted from the same resolved Vite configuration as the browser: external API, same-origin API, or static-only data. It reads the actual feed, airdrop, market and source responses. A response rejected by CORS, an unavailable feed or stale section is **not ready**, even if the static fallback can keep the UI usable. The registry is checked for availability, not for freshness of every individual source. A missing manifest on older deployments means **unverified**, not “ready.” Output is status only; exit 1 for non-readiness. No credentials, transactions, polling schedule, cutover, or deployment. Use a trusted dashboard URL.
+
+## Local /health
+
+`ok` remains the backwards-compatible aggregate **last refresh succeeded**, not a freshness claim. Per snapshot: `fetchedAt` is the last successful payload time (0 means never); `lastAttemptAt` is nullable for legacy rows; `status` is fresh/stale/unavailable. Failed-attempt details and origin liveness are not evidence that all feeds are current. `ready` requires fresh public market sections and the curated airdrop snapshot at that backend, independent of any scheduler run. Use the browser-origin check above for end-to-end readiness.
+
+Ages are evaluated against the data clock: 15 minutes for crypto/trending, 90 minutes for DeFi/yields/GitHub and heavy-ingest auxiliary snapshots, 6 hours for the curated Airdrops feed, 24 hours for the latest Drops content. Age beyond (not equal to) the budget is stale. A failed refresh of existing content is stale immediately; missing or invalid successful timestamps are unavailable. Legacy live payloads without refresh metadata still show their real origin and age.
+
+## Migration / rollback
+
+Migration `0011_snapshot_attempt.sql` adds a nullable column only. Do not infer historical attempts, reset successful timestamps, or rewrite/delete rows. Local Bun startup applies existing migration tooling. **If deploying to D1 later, apply the migration before deploying the new backend or manually invoking the new heavy-ingest SQL writer.** Merging the dashboard does not require a Worker deployment. Roll back application code without dropping the column. Legacy binaries can read/write the old columns; roll forward to resume attempt telemetry.
+
+Heavy-ingest prints the UTF-8 byte length of each complete escaped SQL statement before execution, including in dry-run. This diagnoses statement size; it does **not** claim to fix an oversize payload or split a write. No SQL or payload text is logged.
