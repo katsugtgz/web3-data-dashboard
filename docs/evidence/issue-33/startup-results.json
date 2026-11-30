@@ -4,7 +4,7 @@
     {
       "build": "base",
       "run": 1,
-      "firstCardMs": 4887,
+      "firstCardMs": 4910,
       "completedRequests": 14,
       "transferBytes": 1248216,
       "feedsBeforeCard": [
@@ -17,9 +17,9 @@
     {
       "build": "head",
       "run": 1,
-      "firstCardMs": 4104,
-      "completedRequests": 12,
-      "transferBytes": 740342,
+      "firstCardMs": 4194,
+      "completedRequests": 16,
+      "transferBytes": 746641,
       "feedsBeforeCard": [
         "/feed.json"
       ]
@@ -27,9 +27,9 @@
     {
       "build": "head",
       "run": 2,
-      "firstCardMs": 4108,
-      "completedRequests": 12,
-      "transferBytes": 740342,
+      "firstCardMs": 4198,
+      "completedRequests": 16,
+      "transferBytes": 746641,
       "feedsBeforeCard": [
         "/feed.json"
       ]
@@ -37,7 +37,20 @@
     {
       "build": "base",
       "run": 2,
-      "firstCardMs": 4889,
+      "firstCardMs": 4909,
+      "completedRequests": 14,
+      "transferBytes": 1248216,
+      "feedsBeforeCard": [
+        "/feed.json",
+        "/markets.json",
+        "/airdrops.json",
+        "/sources.json"
+      ]
+    },
+    {
+      "build": "base",
+      "run": 3,
+      "firstCardMs": 4916,
       "completedRequests": 14,
       "transferBytes": 1248216,
       "feedsBeforeCard": [
@@ -48,24 +61,11 @@
       ]
     },
     {
-      "build": "base",
-      "run": 3,
-      "firstCardMs": 4888,
-      "completedRequests": 14,
-      "transferBytes": 1248216,
-      "feedsBeforeCard": [
-        "/feed.json",
-        "/airdrops.json",
-        "/markets.json",
-        "/sources.json"
-      ]
-    },
-    {
       "build": "head",
       "run": 3,
-      "firstCardMs": 4120,
-      "completedRequests": 12,
-      "transferBytes": 740342,
+      "firstCardMs": 4198,
+      "completedRequests": 16,
+      "transferBytes": 746641,
       "feedsBeforeCard": [
         "/feed.json"
       ]
@@ -73,9 +73,9 @@
     {
       "build": "head",
       "run": 4,
-      "firstCardMs": 4117,
-      "completedRequests": 12,
-      "transferBytes": 740342,
+      "firstCardMs": 4189,
+      "completedRequests": 16,
+      "transferBytes": 746641,
       "feedsBeforeCard": [
         "/feed.json"
       ]
@@ -83,7 +83,7 @@
     {
       "build": "base",
       "run": 4,
-      "firstCardMs": 4885,
+      "firstCardMs": 4908,
       "completedRequests": 14,
       "transferBytes": 1248216,
       "feedsBeforeCard": [
@@ -96,22 +96,22 @@
     {
       "build": "base",
       "run": 5,
-      "firstCardMs": 4882,
+      "firstCardMs": 4913,
       "completedRequests": 14,
       "transferBytes": 1248216,
       "feedsBeforeCard": [
         "/feed.json",
-        "/airdrops.json",
         "/markets.json",
+        "/airdrops.json",
         "/sources.json"
       ]
     },
     {
       "build": "head",
       "run": 5,
-      "firstCardMs": 4128,
-      "completedRequests": 12,
-      "transferBytes": 740342,
+      "firstCardMs": 4193,
+      "completedRequests": 16,
+      "transferBytes": 746641,
       "feedsBeforeCard": [
         "/feed.json"
       ]

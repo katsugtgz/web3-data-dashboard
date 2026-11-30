@@ -10,7 +10,7 @@ From the checkout, pass the **dashboard URL including its base path**, not a gue
 bun scripts/check-browser-origin.mts https://katsugtgz.github.io/web3-data-dashboard/
 ```
 
-This probes `radar-origin.json` emitted from the same resolved Vite configuration as the browser: external API, same-origin API, or static-only data. It reads the actual feed, airdrop, market and source responses. A response rejected by CORS, an unavailable feed or stale section is **not ready**, even if the static fallback can keep the UI usable. The registry is checked for availability, not for freshness of every individual source. A missing manifest on older deployments means **unverified**, not “ready.” Output is status only; exit 1 for non-readiness. No credentials, transactions, polling schedule, cutover, or deployment. Use a trusted dashboard URL.
+This probes `radar-origin.json` emitted from the same resolved Vite configuration as the browser: external API, same-origin API, or static-only data. It reads the actual feed, airdrop, market and source responses. A response rejected by CORS, an unavailable feed or stale section is **not ready**, even if the static fallback can keep the UI usable. The registry is checked for availability, not for freshness of every individual source. A missing manifest on older deployments means **unverified**, not “ready.” Output is status only; exit 1 for non-readiness. No credentials, transactions, polling schedule, cutover, or deployment. See [Free tier behavior and budget measurements](ops-free-tier.md). Use a trusted dashboard URL.
 
 ## Local /health
 
