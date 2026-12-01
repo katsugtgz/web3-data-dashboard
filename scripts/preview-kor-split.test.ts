@@ -79,6 +79,9 @@ test('a singleton old cluster is omitted rather than resurfacing alongside the c
     db.exec("DELETE FROM posts WHERE id LIKE '%:113'");
     const preview = await previewKorSplit(db, when);
     expect(preview).toMatchObject({ status: 'previewed', legacyAfter: null, preservedNeighbors: 0 });
+    if (preview.status !== 'previewed' || !('to' in preview)) throw Error('expected staged replay');
+    expect(preview.publicSorts.score).toEqual([preview.to]);
+    expect(preview.publicSorts.new).toEqual([preview.to]);
   } finally {
     db.close();
   }
@@ -89,6 +92,9 @@ test('a preserved non-actionable neighbor can leave no public legacy card', asyn
     db.exec(`UPDATE posts SET text='Hello everyone', urls='[]' WHERE id LIKE '%:113'`);
     const preview = await previewKorSplit(db, when);
     expect(preview).toMatchObject({ status: 'previewed', legacyAfter: null, preservedNeighbors: 1 });
+    if (preview.status !== 'previewed' || !('to' in preview)) throw Error('expected staged replay');
+    expect(preview.publicSorts.score).toEqual([preview.to]);
+    expect(preview.publicSorts.new).toEqual([preview.to]);
   } finally {
     db.close();
   }
