@@ -57,29 +57,75 @@ async function taskSwap(page) {
     return choice;
   }, { sells: CFG.swapSellCandidates, min: CFG.swapMinSell });
   if (!picked) return { status: "FAIL", detail: "no sellable token in picker" };
-  await sleep(800);
-  if (!(await openPicker("buy"))) return { status: "FAIL", detail: "buy picker did not open" };
-  await sleep(1500);
-  const buySym = pick(CFG.swapBuyCandidates.filter((s) => s !== picked.sym));
-  const okBuy = await page.evaluate(({ sym }) => {
-    const p = sym[0] + sym;
+  // Dialog closes = selection accepted.
+  await page.waitForSelector('[role="dialog"]', { state: "detached", timeout: 8000 }).catch(() => {});
+  await sleep(500);
+  // Selection can be swallowed before React hydration completes; re-click until applied.
+  const sideToken = (side) => page.evaluate((s) => {
+    const inp = document.querySelector(`input[name="${s}-amount"]`);
+    let el = inp;
+    for (let i = 0; i < 5 && el; i++) {
+      el = el.parentElement;
+      const b = [...(el?.querySelectorAll("button[aria-label]") || [])].find((x) => {
+        const a = x.getAttribute("aria-label");
+        return a && a.length <= 8 && !/reverse/i.test(a);
+      });
+      if (b) return b.getAttribute("aria-label");
+    }
+    return null;
+  }, side);
+  const clickPickerItem = (sym) => page.evaluate(({ sym: y }) => {
+    const p = y[0] + y;
+    const pl = p.toLowerCase();
     const dlg = document.querySelector('[role="dialog"]');
     if (!dlg) return false;
     const btn = [...dlg.querySelectorAll("button")].find((b) => {
       const t = b.textContent.replace(/\s+/g, "");
-      return t.startsWith(p) && t.length > p.length + 2;
-    }) || [...dlg.querySelectorAll("button")].find((b) => b.textContent.replace(/\s+/g, "") === p);
+      return t.length > p.length + 2 && t.slice(0, p.length).toLowerCase() === pl;
+    }) || [...dlg.querySelectorAll("button")].find((b) => b.textContent.replace(/\s+/g, "").toLowerCase() === pl);
     if (!btn) return false;
     btn.click();
     return true;
-  }, { sym: buySym });
-  if (!okBuy) return { status: "FAIL", detail: `buy ${buySym} not in picker` };
+  }, { sym });
+  const sellWanted = picked.sym; // side buttons use the bare symbol as aria-label
+  for (let i = 0; i < 10 && await sideToken("sell") !== sellWanted; i++) {
+    if (!(await page.evaluate(() => !!document.querySelector('[role="dialog"]'))) && !(await openPicker("sell"))) break;
+    await page.waitForSelector('[role="dialog"]', { state: "visible", timeout: 5000 }).catch(() => {});
+    await sleep(600);
+    await clickPickerItem(picked.sym).catch(() => {});
+    await sleep(1200);
+  }
+  if (await sideToken("sell") !== sellWanted) return { status: "FAIL", detail: `sell ${picked.sym} did not apply` };
+  await sleep(300);
+  // Buy token: random candidate different from sell.
+  if (!(await openPicker("buy"))) return { status: "FAIL", detail: "buy picker did not open" };
+  await page.waitForSelector('[role="dialog"]', { state: "visible", timeout: 8000 }).catch(() => {});
   await sleep(800);
+  const buySym = pick(CFG.swapBuyCandidates.filter((s) => s !== picked.sym));
+  await clickPickerItem(buySym).catch(() => {});
+  await page.waitForSelector('[role="dialog"]', { state: "detached", timeout: 8000 }).catch(() => {});
+  await sleep(500);
+  const buyWanted = buySym;
+  for (let i = 0; i < 10 && await sideToken("buy") !== buyWanted; i++) {
+    if (!(await page.evaluate(() => !!document.querySelector('[role="dialog"]'))) && !(await openPicker("buy"))) break;
+    await page.waitForSelector('[role="dialog"]', { state: "visible", timeout: 5000 }).catch(() => {});
+    await sleep(600);
+    await clickPickerItem(buySym).catch(() => {});
+    await sleep(1200);
+  }
+  if (await sideToken("buy") !== buyWanted) return { status: "FAIL", detail: `buy ${buySym} did not apply` };
+  await sleep(300);
   const amount = (picked.bal * CFG.swapFraction).toFixed(6);
   if (DRY) return { status: "SKIP", detail: `dry: would swap ${amount} ${picked.sym} -> ${buySym}` };
   await page.fill('input[name="sell-amount"]', amount);
-  await sleep(1800);
-  const hasReview = await page.evaluate(() => [...document.querySelectorAll("form button")].some((b) => /review swap/i.test(b.textContent)));
+  // Quote can take seconds or get cleared by a re-render; poll, re-fill once mid-way.
+  let hasReview = false;
+  for (let i = 0; i < 12; i++) {
+    await sleep(1000);
+    hasReview = await page.evaluate(() => [...document.querySelectorAll("form button")].some((b) => /review swap/i.test(b.textContent)));
+    if (hasReview) break;
+    if (i === 5) await page.fill('input[name="sell-amount"]', amount).catch(() => {});
+  }
   if (!hasReview) {
     const hint = await page.evaluate(() => document.body.textContent.match(/(insufficient balance|too small|minimum|no route)[^.]*/i)?.[0] || "quote did not return");
     return { status: "FAIL", detail: `REVIEW SWAP absent for ${amount} ${picked.sym}->${buySym}: ${hint.trim().slice(0, 80)}` };
