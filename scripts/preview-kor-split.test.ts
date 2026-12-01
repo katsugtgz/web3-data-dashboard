@@ -99,6 +99,21 @@ test('a preserved non-actionable neighbor can leave no public legacy card', asyn
     db.close();
   }
 });
+test('historical replay refuses donor neighbors outside the as-of snapshot', async () => {
+  const db = fixture();
+  try {
+    for (const timestamp of [when + 1, 'invalid-timestamp']) {
+      db.query(`UPDATE posts SET posted_at=? WHERE id LIKE '%:113'`).run(timestamp);
+      const preview = await previewKorSplit(db, when);
+      expect(preview).toMatchObject({ status: 'skipped', reason: 'invalid-or-future-donor-timestamp' });
+      expect(db.query(`SELECT posted_at FROM posts WHERE id LIKE '%:113'`).get()).toEqual({
+        posted_at: timestamp,
+      });
+    }
+  } finally {
+    db.close();
+  }
+});
 test('missing, edited, disabled and expired sources do not produce a new card', async () => {
   for (const [sql, reason] of [
     ["DELETE FROM posts WHERE id LIKE '%:114'", 'missing-or-ambiguous-source'],

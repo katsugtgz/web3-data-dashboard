@@ -75,6 +75,8 @@ export async function previewKorSplit(source: Database, now: number) {
     rows.some((r) => r.enabled !== 1 || !Number.isFinite(r.trust) || !r.handle || !r.platform)
   )
     return skip('disabled-missing-source-or-over-budget');
+  if (rows.some((r) => !Number.isSafeInteger(r.posted_at) || r.posted_at <= 0 || r.posted_at > now))
+    return skip('invalid-or-future-donor-timestamp');
   const targetSource = rows.find((r) => r.id === ID);
   if (targetSource?.handle !== 'knto_alpha' || targetSource.platform !== 'telegram')
     return skip('source-identity-changed');

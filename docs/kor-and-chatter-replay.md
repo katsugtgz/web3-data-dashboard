@@ -54,3 +54,6 @@ it reports `expired-no-replay` instead of staging a new card. An optional ISO
 timestamp is for historical reproduction only, not for authorizing late replay.
 This is **not** a live data fix: deploying the code or merging the PR alone
 does not move any D1 row. Never use a synthetic fixture as a production patch.
+
+Historical previews also refuse invalid donor timestamps or any donor post
+later than the selected instant; they do not silently drop that evidence.
