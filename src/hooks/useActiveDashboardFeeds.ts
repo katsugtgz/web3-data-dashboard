@@ -18,11 +18,17 @@ export function useActiveDashboardFeeds({ tab, sort, onItemsChange, onCardsChang
   const marketActive = getTabGroupMeta(tab).group === 'MARKETS';
   const drops = useFeed(sort, tab === 'drops', onItemsChange);
   // Only enrich Drops with curated cross-links when its own visible data needs them.
+  // The Tracker merges both feeds, so it needs radar cards for its cross-links.
   const crossLinksNeeded = tab === 'drops' && drops.items.some(item => Boolean(item.radarId));
   const hydrateRadarLinks = useAfterPaint(crossLinksNeeded);
-  const airdrops = useAirdropFeed(onCardsChange, tab === 'airdrops' || hydrateRadarLinks);
+  const airdrops = useAirdropFeed(onCardsChange, tab === 'airdrops' || tab === 'tracker' || hydrateRadarLinks);
   const market = useMarkets(marketActive);
-  const activeLoading = tab === 'drops' ? drops.loading : tab === 'airdrops' ? airdrops.loading : marketActive && market.loading;
+  const activeLoading =
+    tab === 'drops'
+      ? drops.loading
+      : tab === 'airdrops' || tab === 'tracker'
+        ? airdrops.loading
+        : marketActive && market.loading;
   // Footer provenance and source health are secondary to the requested panel.
   const sourcesEnabled = useAfterPaint(!activeLoading, true);
   const sourceHealth = useSourcesHealth(sourcesEnabled);

@@ -73,6 +73,7 @@ export const TYPE_MAP: Record<string, string[]> = {
 export const TABS: Tab[] = [
   { id: 'drops', label: 'Drops' },
   { id: 'airdrops', label: 'Airdrops' },
+  { id: 'tracker', label: 'Tracker' },
   { id: 'meta', label: 'Meta' },
   { id: 'crypto', label: 'Crypto' },
   { id: 'defi', label: 'DeFi' },

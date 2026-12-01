@@ -26,6 +26,8 @@ import { FeedStepsPreview } from './FeedStepsPreview';
 import { DomainPill } from './DomainPill';
 import { OgPreview } from './OgPreview';
 import { RiskBadge } from './RiskBadge';
+import { TrackerStatusControl } from './TrackerStatusControl';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import { BriefBadge } from './BriefActions';
 import {
   AlertTriangleIcon,
@@ -55,6 +57,9 @@ interface Props {
   onDetails: (item: FeedItem) => void;
   onCopyBrief: (item: FeedItem) => void;
   onOpenRadar: (card: Card) => void;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 function buildSummaryPreview(text: string, limit: number): string {
@@ -218,6 +223,9 @@ export function FeedCard({
   onDetails,
   onCopyBrief,
   onOpenRadar,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: Props) {
   const [showSources, setShowSources] = useState(false);
   const isRisk = item.risk.level === 'risk';
@@ -287,6 +295,16 @@ export function FeedCard({
             </span>
           )}
           <RiskBadge level={item.risk.level} notes={riskNotes} />
+          {onTrackToggle && (
+            <TrackerStatusControl
+              entry={trackerEntry}
+              tracked={Boolean(trackerEntry)}
+              onToggleTrack={onTrackToggle}
+              onChangeStatus={status => onStatusChange?.(status)}
+              name={title}
+              variant="row"
+            />
+          )}
           {item.curated ? (
             <span className="feed-score-pill mono" title="Reviewed checklist from the official docs, not a tracked signal">
               Reviewed

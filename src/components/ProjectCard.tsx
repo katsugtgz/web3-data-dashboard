@@ -14,6 +14,8 @@ import { BADGE_LABEL } from '../lib/labels';
 import { extractTickerFallback, type ProjectLogoIndex } from '../lib/visualAssets';
 import { ChainBadge, CryptoTickerPill, EntityAvatar, PlatformBadge } from './EntityVisual';
 import { BriefBadge } from './BriefActions';
+import { TrackerStatusControl } from './TrackerStatusControl';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import { ProjectRichMeta } from './ProjectRichMeta';
 import {
   CheckCircle2Icon,
@@ -164,9 +166,22 @@ interface CardHeaderProps {
   saved: boolean;
   onToggleSaved: (key: string, legacyKey?: string) => void;
   onDetails: (card: Card) => void;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
-function CardHeader({ card: c, chains, logoIndex, saved, onToggleSaved, onDetails }: CardHeaderProps) {
+function CardHeader({
+  card: c,
+  chains,
+  logoIndex,
+  saved,
+  onToggleSaved,
+  onDetails,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
+}: CardHeaderProps) {
   const resolvedTicker = extractTickerFallback(c.n, c.t);
 
   return (
@@ -225,6 +240,15 @@ function CardHeader({ card: c, chains, logoIndex, saved, onToggleSaved, onDetail
         >
           <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
         </button>
+        {onTrackToggle && (
+          <TrackerStatusControl
+            entry={trackerEntry}
+            tracked={Boolean(trackerEntry)}
+            onToggleTrack={onTrackToggle}
+            onChangeStatus={status => onStatusChange?.(status)}
+            name={c.n}
+          />
+        )}
         <button
           type="button"
           className="iconbtn"
@@ -337,6 +361,9 @@ interface Props {
   onToggleSaved: (key: string, legacyKey?: string) => void;
   onDetails: (card: Card) => void;
   onCopyBrief: (card: Card) => void;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 export function ProjectCard({
@@ -348,6 +375,9 @@ export function ProjectCard({
   onToggleSaved,
   onDetails,
   onCopyBrief,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: Props) {
   const chains = c.chains?.length ? c.chains : c.chain ? [c.chain] : [];
 
@@ -369,6 +399,9 @@ export function ProjectCard({
         saved={saved}
         onToggleSaved={onToggleSaved}
         onDetails={onDetails}
+        trackerEntry={trackerEntry}
+        onTrackToggle={onTrackToggle}
+        onStatusChange={onStatusChange}
       />
 
       <ProjectChipRow tags={tags} riskLabel={c.riskLabel} />

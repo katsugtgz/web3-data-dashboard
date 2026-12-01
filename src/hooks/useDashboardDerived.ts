@@ -78,6 +78,18 @@ export function deriveDashboardHeaderState(input: DashboardHeaderDerivedInput): 
     };
   }
 
+  // The Tracker is local state; the header pill reports the tracked count instead.
+  if (tab === 'tracker') {
+    return {
+      totalCount: 0,
+      headerFetchedAt: null,
+      headerFailed: false,
+      headerIsLiveApi: false,
+      headerStale: false,
+      isMarketTab: false,
+    };
+  }
+
   if (tab === 'meta') {
     return {
       totalCount: 0,

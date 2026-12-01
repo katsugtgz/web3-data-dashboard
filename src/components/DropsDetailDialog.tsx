@@ -26,6 +26,8 @@ import {
   DropsDetailTimeline,
 } from './DropsDetailSections';
 import { ModalDrawer } from './ModalDrawer';
+import { TrackerStatusControl } from './TrackerStatusControl';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 
 const EMPTY_INDEX: ReadonlyMap<string, Card> = new Map();
 
@@ -41,6 +43,9 @@ interface Props {
   /** Switches to the Airdrops tab and opens the matched curated card. */
   onOpenRadar: (card: Card) => void;
   onClose: () => void;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 interface BodyProps {
@@ -52,6 +57,9 @@ interface BodyProps {
   onCopyBrief: (item: FeedItem) => void;
   onOpenRadar: (card: Card) => void;
   onDismiss: () => void;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 function DropsDetailBody({
@@ -63,6 +71,9 @@ function DropsDetailBody({
   onCopyBrief,
   onOpenRadar,
   onDismiss,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: BodyProps) {
   const [showBrief, setShowBrief] = useState(false);
   const title = formatProjectTitle(item.project);
@@ -96,6 +107,19 @@ function DropsDetailBody({
 
       <div className="dlg-scroll-body">
         <CopyStatusBanner status={copyStatus} />
+
+        {onTrackToggle && (
+          <div className="dlg-tracker-bar">
+            <TrackerStatusControl
+              entry={trackerEntry}
+              tracked={Boolean(trackerEntry)}
+              onToggleTrack={onTrackToggle}
+              onChangeStatus={status => onStatusChange?.(status)}
+              name={title}
+              variant="header"
+            />
+          </div>
+        )}
 
         <BriefActions<FeedItem>
           target={item}
@@ -143,6 +167,9 @@ export function DropsDetailDialog({
   onCopyBrief,
   onOpenRadar,
   onClose,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: Props) {
   return (
     <ModalDrawer id="drops-detail" labelledBy="drops-detail-title" open={item !== null} onClose={onClose}>
@@ -158,6 +185,9 @@ export function DropsDetailDialog({
             onCopyBrief={onCopyBrief}
             onOpenRadar={onOpenRadar}
             onDismiss={dismiss}
+            trackerEntry={trackerEntry}
+            onTrackToggle={onTrackToggle}
+            onStatusChange={onStatusChange}
           />
         )
       }

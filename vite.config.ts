@@ -20,7 +20,7 @@ function buildPrefetchScript(base: string): string {
     '    return fetch(url).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });',
     '  }',
     "  var tab = location.hash.slice(1).split('?')[0];",
-    `  var markets = ${JSON.stringify(TABS.filter(t => !['drops','airdrops','meta'].includes(t.id)).map(t => t.id))};`,
+    `  var markets = ${JSON.stringify(TABS.filter(t => !['drops','airdrops','meta','tracker'].includes(t.id)).map(t => t.id))};`,
     "  var key = tab === 'meta' ? null : tab === 'airdrops' ? 'airdrops' : markets.includes(tab) ? 'markets' : 'feed';",
     '  return key ? { [key]: load(u[key]) } : {};',
     `})(${JSON.stringify(urls)});`,

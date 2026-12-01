@@ -30,8 +30,9 @@ describe('computeNextTabIndex', () => {
     expect(computeNextTabIndex(IDS, 'drops', 'End')).toBe(IDS.length - 1);
   });
 
-  test('traverses Meta between Airdrops and Crypto in both navigation modes', () => {
-    expect(IDS[computeNextTabIndex(IDS, 'airdrops', 'ArrowDown', 'vertical')]).toBe('meta');
+  test('traverses Tracker then Meta between Airdrops and Crypto in both navigation modes', () => {
+    expect(IDS[computeNextTabIndex(IDS, 'airdrops', 'ArrowDown', 'vertical')]).toBe('tracker');
+    expect(IDS[computeNextTabIndex(IDS, 'tracker', 'ArrowDown', 'vertical')]).toBe('meta');
     expect(IDS[computeNextTabIndex(IDS, 'meta', 'ArrowRight', 'horizontal')]).toBe('crypto');
   });
 

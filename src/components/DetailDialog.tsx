@@ -34,6 +34,8 @@ import {
 import { ModalDrawer } from './ModalDrawer';
 import { OgPreview } from './OgPreview';
 import { BadgeChip } from './ProjectCard';
+import { TrackerStatusControl } from './TrackerStatusControl';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 
 function resolveCardChains(card: Card): string[] {
   if (card.chains?.length) return card.chains;
@@ -214,7 +216,7 @@ interface TaskRowProps {
 }
 
 function formatTaskCost(cost: number): string {
-  if (!Number.isFinite(cost) || cost < 0) return 'Tidak diketahui';
+  if (!Number.isFinite(cost) || cost < 0) return 'Unknown';
   return cost > 0 ? `$${cost}` : 'Free';
 }
 
@@ -406,6 +408,9 @@ interface BodyProps {
   onCopyBrief: (card: Card) => void;
   onDismiss: () => void;
   copyStatus: CopyStatus | null;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 function DetailDialogBody({
@@ -420,6 +425,9 @@ function DetailDialogBody({
   onCopyBrief,
   onDismiss,
   copyStatus,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: BodyProps) {
   const [showBrief, setShowBrief] = useState(false);
   const icon = card.img ?? '';
@@ -483,6 +491,16 @@ function DetailDialogBody({
               <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
               <span>{saved ? 'Saved' : 'Save'}</span>
             </button>
+            {onTrackToggle && (
+              <TrackerStatusControl
+                entry={trackerEntry}
+                tracked={Boolean(trackerEntry)}
+                onToggleTrack={onTrackToggle}
+                onChangeStatus={status => onStatusChange?.(status)}
+                name={card.n}
+                variant="header"
+              />
+            )}
             <button type="button" className="dlg-x" onClick={onDismiss} aria-label="Close details">
               <XIcon size={16} />
             </button>
@@ -583,6 +601,9 @@ interface Props {
   onCopyBrief: (card: Card) => void;
   onClose: () => void;
   copyStatus: CopyStatus | null;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 export function DetailDialog({
@@ -597,6 +618,9 @@ export function DetailDialog({
   onCopyBrief,
   onClose,
   copyStatus,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: Props) {
   return (
     <ModalDrawer id="detail" labelledBy="detail-title" open={card !== null} onClose={onClose}>
@@ -615,6 +639,9 @@ export function DetailDialog({
             onCopyBrief={onCopyBrief}
             onDismiss={dismiss}
             copyStatus={copyStatus}
+            trackerEntry={trackerEntry}
+            onTrackToggle={onTrackToggle}
+            onStatusChange={onStatusChange}
           />
         )
       }

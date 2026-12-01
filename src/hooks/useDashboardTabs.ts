@@ -9,7 +9,7 @@ export interface TabGroupMeta {
   group: NavGroup;
 }
 
-const RADAR_TAB_IDS = new Set(['drops', 'airdrops']);
+const RADAR_TAB_IDS = new Set(['drops', 'airdrops', 'tracker']);
 
 /** Maps a tab id to its display label and sidebar section group. */
 export function getTabGroupMeta(tabId: string): TabGroupMeta {
@@ -51,6 +51,7 @@ interface DashboardTabsInput {
     drops: RefObject<HTMLInputElement | null>;
     airdrops: RefObject<HTMLInputElement | null>;
     meta: RefObject<HTMLInputElement | null>;
+    tracker?: RefObject<HTMLInputElement | null>;
     markets?: RefObject<HTMLInputElement | null>;
   };
   /** "/" search focus is suppressed while a modal or the details dialog is up. */
@@ -159,6 +160,8 @@ export function useDashboardTabs({ searchRefs, isModalOpen }: DashboardTabsInput
       if (isEditable(e.target) || isEditable(document.activeElement)) return;
       const targetInput = tab === 'drops' || tab === 'airdrops' || tab === 'meta'
         ? searchRefs[tab].current
+        : tab === 'tracker'
+          ? (searchRefs.tracker?.current ?? null)
         : (searchRefs.markets?.current ?? document.querySelector<HTMLInputElement>(`#panel-${tab} input[type="search"]`));
       e.preventDefault();
       if (targetInput) {
