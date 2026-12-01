@@ -34,18 +34,21 @@ bun test scripts/preview-kor-split.test.ts worker/test/kor-chatter.test.ts
 ```
 
 The command opens the file **read-only**; it never opens a remote connection,
-writes SQL for production, or rewinds a Telegram cursor. It verifies the exact
-source, stored identity and reviewed text. It copies no more than 512 old
+writes SQL for production, or rewinds a Telegram cursor. It matches the exact source URL and stored identity, and checks the event
+and staking markers in the text. It does not require a byte-exact text hash. It copies no more than 512 old
 cluster members to temporary **memory**, rebuilds the legacy aggregate from
 the remaining neighbors while retaining their original source records, and
 runs the normal Worker ingestion and feed query on #114. Look for
 `status: previewed`, `originalPosts = preservedNeighbors + 1`, a single
 canonical card with the Gate announcement, staking requirement and original
-timestamp, and the canonical ID once in each public sort. If #113 is the
-newest remaining source it becomes the legacy card's newest evidence.
+timestamp, and the canonical ID once in each public sort. If #113 is the newest remaining source and the legacy aggregate still passes
+public filtering, it becomes that card's newest evidence. `legacyAfter`
+is the filtered public view and can be null even with preserved neighbors.
+The regression uses synthetic actionable and non-actionable #113 text,
+not the original #113 body.
 Only the affected slice is simulated (no unrelated rankings or live enrichment).
 
-The preview refuses an occupied destination, ambiguous/edited source,
+The preview refuses an occupied destination, ambiguous source or changed event/staking markers,
 disabled source or unexpected cluster. At or after 4 Dec 2026 14:00 UTC
 it reports `expired-no-replay` instead of staging a new card. An optional ISO
 timestamp is for historical reproduction only, not for authorizing late replay.

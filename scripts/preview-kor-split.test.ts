@@ -83,6 +83,16 @@ test('a singleton old cluster is omitted rather than resurfacing alongside the c
     db.close();
   }
 });
+test('a preserved non-actionable neighbor can leave no public legacy card', async () => {
+  const db = fixture();
+  try {
+    db.exec(`UPDATE posts SET text='Hello everyone', urls='[]' WHERE id LIKE '%:113'`);
+    const preview = await previewKorSplit(db, when);
+    expect(preview).toMatchObject({ status: 'previewed', legacyAfter: null, preservedNeighbors: 1 });
+  } finally {
+    db.close();
+  }
+});
 test('missing, edited, disabled and expired sources do not produce a new card', async () => {
   for (const [sql, reason] of [
     ["DELETE FROM posts WHERE id LIKE '%:114'", 'missing-or-ambiguous-source'],
