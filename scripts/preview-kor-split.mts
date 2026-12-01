@@ -37,7 +37,12 @@ interface Post {
 
 export async function previewKorSplit(source: Database, now: number) {
   if (!Number.isFinite(now)) throw new Error('Expected a valid as-of timestamp');
-  const base = { mode: 'offline-dry-run', asOf: new Date(now).toISOString(), writesToInput: 0 } as const;
+  const base = {
+    mode: 'offline-dry-run',
+    scope: 'isolated-slice-not-live-parity',
+    asOf: new Date(now).toISOString(),
+    writesToInput: 0,
+  } as const;
   const skip = (reason: string) => ({ ...base, status: 'skipped', reason });
   const canonical = await computeClusterId('korprotocol.io');
   const hits = source
@@ -70,11 +75,9 @@ export async function previewKorSplit(source: Database, now: number) {
     .query(`SELECT p.*,s.trust,s.lang,s.enabled,s.handle,s.platform FROM posts p
     LEFT JOIN sources s ON s.id=p.source_id WHERE cluster_id=? ORDER BY posted_at,id LIMIT ?`)
     .all(LEGACY, MAX_MEMBERS + 1) as Post[];
-  if (
-    rows.length > MAX_MEMBERS ||
-    rows.some((r) => r.enabled !== 1 || !Number.isFinite(r.trust) || !r.handle || !r.platform)
-  )
-    return skip('disabled-missing-source-or-over-budget');
+  if (rows.length > MAX_MEMBERS) return skip('too-many-donor-members');
+  if (rows.some((r) => r.enabled !== 1 || !Number.isFinite(r.trust) || !r.handle || !r.platform))
+    return skip('disabled-or-missing-source');
   if (rows.some((r) => !Number.isSafeInteger(r.posted_at) || r.posted_at <= 0 || r.posted_at > now))
     return skip('invalid-or-future-donor-timestamp');
   const targetSource = rows.find((r) => r.id === ID);

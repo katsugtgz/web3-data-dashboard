@@ -35,8 +35,9 @@ bun test scripts/preview-kor-split.test.ts worker/test/kor-chatter.test.ts
 
 The command opens the file **read-only**; it never opens a remote connection,
 writes SQL for production, or rewinds a Telegram cursor. It matches the exact source URL and stored identity, and checks the event
-and staking markers in the text. It does not require a byte-exact text hash. It copies no more than 512 old
-cluster members to temporary **memory**, rebuilds the legacy aggregate from
+and staking markers in the text. It does not require a byte-exact text hash. It reads up to 513 old
+cluster members (including a sentinel) and refuses more than 512 with
+`too-many-donor-members`. It stages at most 512 in temporary **memory**, rebuilds the legacy aggregate from
 the remaining neighbors while retaining their original source records, and
 runs the normal Worker ingestion and feed query on #114. Look for
 `status: previewed`, `originalPosts = preservedNeighbors + 1`, a single
@@ -46,7 +47,10 @@ public filtering, it becomes that card's newest evidence. `legacyAfter`
 is the filtered public view and can be null even with preserved neighbors.
 The regression uses synthetic actionable and non-actionable #113 text,
 not the original #113 body.
-Only the affected slice is simulated (no unrelated rankings or live enrichment).
+The output marks `scope: isolated-slice-not-live-parity`. The preview neither
+loads live known-domain, platform or Surf inputs nor ranks against unrelated
+cards. Safety verdicts, `verifiedDomain`, enrichment and rank may therefore
+differ from production.
 
 The preview refuses an occupied destination, ambiguous source or changed event/staking markers,
 disabled source or unexpected cluster. At or after 4 Dec 2026 14:00 UTC

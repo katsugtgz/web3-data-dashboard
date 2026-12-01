@@ -57,6 +57,7 @@ test('offline CLI preserves the SQLite file; both public sorts contain one corre
     const preview = JSON.parse(run.stdout.toString());
     expect(preview).toMatchObject({
       status: 'previewed',
+      scope: 'isolated-slice-not-live-parity',
       originalPosts: 2,
       preservedNeighbors: 1,
       writesToInput: 0,
@@ -99,6 +100,28 @@ test('a preserved non-actionable neighbor can leave no public legacy card', asyn
     db.close();
   }
 });
+test('member budget accepts 512 donor members and refuses the 513th', async () => {
+  const db = fixture();
+  try {
+    db.query(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+      INSERT INTO posts (id,source_id,cluster_id,post_url,posted_at,text,urls,created_at)
+      SELECT 'synthetic-' || i, 'telegram:knto_alpha', ?, 'https://t.me/knto_alpha/' || (1000+i),
+        1795930000000, 'Hello everyone', '[]', 1795930000000 FROM n`).run(510, LEGACY);
+    expect(await previewKorSplit(db, when)).toMatchObject({
+      status: 'previewed',
+      originalPosts: 512,
+      preservedNeighbors: 511,
+    });
+    db.exec(`INSERT INTO posts SELECT 'synthetic-extra',source_id,'https://t.me/knto_alpha/2000',
+      posted_at,text,urls,forwarded_from,cluster_id,created_at FROM posts WHERE id='synthetic-1'`);
+    expect(await previewKorSplit(db, when)).toMatchObject({
+      status: 'skipped',
+      reason: 'too-many-donor-members',
+    });
+  } finally {
+    db.close();
+  }
+});
 test('historical replay refuses donor neighbors outside the as-of snapshot', async () => {
   const db = fixture();
   try {
@@ -118,7 +141,7 @@ test('missing, edited, disabled and expired sources do not produce a new card', 
   for (const [sql, reason] of [
     ["DELETE FROM posts WHERE id LIKE '%:114'", 'missing-or-ambiguous-source'],
     ["UPDATE posts SET text='Different offer' WHERE id LIKE '%:114'", 'unreviewed-or-future-source'],
-    ['UPDATE sources SET enabled=0', 'disabled-missing-source-or-over-budget'],
+    ['UPDATE sources SET enabled=0', 'disabled-or-missing-source'],
     ["UPDATE posts SET cluster_id='unrelated' WHERE id LIKE '%:114'", 'unexpected-source-cluster'],
   ]) {
     const db = fixture();
