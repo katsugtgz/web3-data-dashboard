@@ -76,9 +76,13 @@ const MAX_FUTURE_SKEW_MS = 15 * 60_000;
  * with the rest of the mirror tokens used to throw away every drop link, because the
  * RSS description carries the shortlink as plain text, not as expanded anchor text.
  * Keep the slug and canonicalise it back to `https://t.co/<slug>`; a later step
- * resolves it to the real destination.
+ * resolves it to the real destination. Only a host in the mirror set qualifies:
+ * `/t.co/<slug>` on any other site is that site's own content, not a shortlink.
  */
-const MIRROR_TCO_RE = /https?:\/\/[^\s<>"'`/]+\/t\.co\/([A-Za-z0-9_-]{5,})/gi;
+const MIRROR_TCO_SOURCE = String.raw`https?:\/\/([^\s<>"'\x60/]+)\/t\.co\/([A-Za-z0-9_-]{5,})`;
+const MIRROR_TCO_RE = new RegExp(MIRROR_TCO_SOURCE, 'gi');
+/** Same pattern, non-global, for a single `String#match` capture lookup. */
+const MIRROR_TCO_TEST_RE = new RegExp(MIRROR_TCO_SOURCE, 'i');
 const CANONICAL_TCO_RE = /^https:\/\/t\.co\/[A-Za-z0-9_-]{5,}$/;
 
 export function parseNextDataTimeline(html: string, handle: string, nowMs = Date.now()): ParsedXPost[] {
@@ -307,8 +311,13 @@ export function parseXRssTimeline(
 
   // Canonicalise mirror-rewritten t.co links BEFORE any mirror stripping, otherwise
   // `stripMirrorTokens` deletes every drop link in the timeline as a mirror token.
+  // The host must be a known mirror; `/t.co/<slug>` elsewhere is ordinary content.
   const canonicaliseTco = (input: string): string =>
-    input ? input.replace(MIRROR_TCO_RE, (_m, slug: string) => `https://t.co/${slug}`) : input;
+    input
+      ? input.replace(MIRROR_TCO_RE, (match: string, host: string, slug: string) =>
+          isMirrorHost(host) ? `https://t.co/${slug}` : match,
+        )
+      : input;
 
   const stripMirrorTokens = (input: string): string => {
     if (!input) return input;
@@ -361,9 +370,9 @@ export function parseXRssTimeline(
     const hrefs: string[] = [];
     const rawIpHrefs: string[] = [];
     for (const m of rawDesc.matchAll(/href\s*=\s*["']([^"'\s>]+)["']/gi)) {
-      const tco = m[1].match(MIRROR_TCO_RE)?.[0]?.match(/\/t\.co\/([A-Za-z0-9_-]{5,})/i);
-      if (tco) {
-        hrefs.push(`https://t.co/${tco[1]}`);
+      const tco = m[1].match(MIRROR_TCO_TEST_RE);
+      if (tco && isMirrorHost(tco[1])) {
+        hrefs.push(`https://t.co/${tco[2]}`);
         continue;
       }
       const rawHref = decodeHtmlEntities(m[1]).trim();
@@ -408,8 +417,8 @@ export function parseXRssTimeline(
     // before fetchXTimelineBestEffort resolves it to the real destination.
     const tcoHrefs: string[] = [];
     for (const m of rawDesc.matchAll(/href\s*=\s*["']([^"'\s>]+)["']/gi)) {
-      const slug = m[1].match(/\/t\.co\/([A-Za-z0-9_-]{5,})/i)?.[1];
-      if (slug) tcoHrefs.push(`https://t.co/${slug}`);
+      const tco = m[1].match(MIRROR_TCO_TEST_RE);
+      if (tco && isMirrorHost(tco[1])) tcoHrefs.push(`https://t.co/${tco[2]}`);
     }
     const allRawIpUrls = (
       !cleanedDesc && plainDesc
@@ -455,7 +464,17 @@ function handleHash(handle: string): number {
 
 const TCO_RESOLVE_TIMEOUT_MS = 3_000;
 const TCO_MAX_PER_POST = 3;
+/** Subrequests a whole `pollXBatch` run may spend resolving t.co links. */
 const TCO_MAX_PER_POLL = 8;
+
+/** Remaining t.co resolutions for a poll run, shared across every source in the batch. */
+export interface TcoResolveBudget {
+  remaining: number;
+}
+
+const TCO_URL_RE = /^https:\/\/t\.co\//i;
+/** How long an unresolved drop may hold the cursor back before the poll gives up on it. */
+const TCO_RETRY_WINDOW_MS = 2 * 3_600_000;
 
 /**
  * Resolves `https://t.co/<slug>` to its real destination. t.co answers either a
@@ -489,33 +508,61 @@ async function resolveTcoLink(shortUrl: string): Promise<string | null> {
 
 /**
  * Replaces t.co shortlinks with their destinations, bounded so one poll cannot
- * exhaust the Worker subrequest budget. Failures leave the shortlink untouched.
+ * exhaust the Worker subrequest budget. Pass a shared `budget` to bound a whole
+ * batch rather than each source, and a `retry` set to learn which posts still
+ * carry a shortlink this poll did not resolve (no budget left, or the resolution
+ * failed) so the caller can revisit them instead of skipping past them.
+ * Failures leave the shortlink untouched.
  */
 export async function resolveTcoUrlsInPosts(
   posts: ParsedXPost[],
   maxResolves = TCO_MAX_PER_POLL,
+  budget?: TcoResolveBudget,
+  retry?: Set<ParsedXPost>,
 ): Promise<ParsedXPost[]> {
+  const limit = Math.max(0, Math.min(maxResolves, budget?.remaining ?? Number.POSITIVE_INFINITY));
   const pending: { post: ParsedXPost; index: number; url: string }[] = [];
+  const attempts = new Map<ParsedXPost, number>();
+  const candidates = new Map<ParsedXPost, number>();
   for (const post of posts) {
     const seen = new Set<string>();
-    post.urls.forEach((url, index) => {
-      if (!/^https:\/\/t\.co\//i.test(url) || seen.has(url)) return;
+    for (let index = 0; index < post.urls.length && seen.size < TCO_MAX_PER_POST; index++) {
+      const url = post.urls[index];
+      if (!TCO_URL_RE.test(url) || seen.has(url)) continue;
       seen.add(url);
-      if (seen.size > TCO_MAX_PER_POST) return;
-      if (pending.length >= maxResolves) return;
+      candidates.set(post, seen.size);
+      if (pending.length >= limit) continue;
       pending.push({ post, index, url });
-    });
-    if (pending.length >= maxResolves) break;
+      attempts.set(post, (attempts.get(post) ?? 0) + 1);
+    }
   }
-  if (pending.length === 0) return posts;
+  // Claim the shared budget synchronously, before the first await, so concurrent
+  // sources cannot each read the same full allowance.
+  if (budget) budget.remaining = Math.max(0, budget.remaining - pending.length);
 
-  const resolved = await Promise.all(pending.map(p => resolveTcoLink(p.url)));
+  const resolved = pending.length > 0 ? await Promise.all(pending.map(p => resolveTcoLink(p.url))) : [];
+  const touched = new Set<ParsedXPost>();
+  const succeeded = new Map<ParsedXPost, number>();
   for (let i = 0; i < pending.length; i++) {
     const target = resolved[i];
     if (!target) continue;
     const { post, index, url } = pending[i];
-    if (post.urls[index] === url) post.urls[index] = target;
-    if (!post.urls.includes(target)) post.urls = [...new Set(post.urls)];
+    succeeded.set(post, (succeeded.get(post) ?? 0) + 1);
+    if (post.urls[index] !== url) continue;
+    post.urls[index] = target;
+    touched.add(post);
+  }
+  // A replacement can land on a URL the post already lists (two shortlinks to the
+  // same destination), so dedupe every rewritten array, not just unseen targets.
+  for (const post of touched) post.urls = [...new Set(post.urls)];
+
+  if (retry) {
+    for (const post of posts) {
+      const tried = attempts.get(post) ?? 0;
+      const wanted = candidates.get(post) ?? 0;
+      // Some shortlinks were never claimed (budget ran out) or a claimed one failed.
+      if (tried < wanted || (succeeded.get(post) ?? 0) < tried) retry.add(post);
+    }
   }
   return posts;
 }
@@ -654,6 +701,7 @@ async function pollSingleXSource(
   platformDomains: Set<string> | undefined,
   nowMs: number,
   fetcher: (handle: string, nowMs?: number) => Promise<ParsedXPost[]>,
+  tcoBudget?: TcoResolveBudget,
 ): Promise<{ insertedPosts: number; degraded: boolean; ingestedResults: IngestPostResult[] }> {
   const cutoffMs = nowMs - FOURTEEN_DAYS_MS;
   const maxAllowedTs = nowMs + MAX_FUTURE_SKEW_MS;
@@ -679,12 +727,42 @@ async function pollSingleXSource(
     };
 
     // Nitter RSS only carries the t.co shortlink, and parseDropPost needs the real
-    // destination to identify a project domain. Resolve before parsing, bounded per
-    // poll so the Worker subrequest budget survives a large backlog.
-    await resolveTcoUrlsInPosts(newPosts);
+    // destination to identify a project domain. Resolution is CPU-cheap to triage but
+    // a network subrequest each, so spend the shared budget on posts that already look
+    // like drops first; the rest only get whatever allowance is left.
+    const preResolved = newPosts.map(p => ({ post: p, parsed: parseDropPost(p.text, p.urls, sourceParseCtx) }));
+    const candidatePosts = preResolved.filter(r => r.parsed.isRelevantDrop).map(r => r.post);
+    const otherPosts = preResolved.filter(r => !r.parsed.isRelevantDrop).map(r => r.post);
+    const unresolved = new Set<ParsedXPost>();
+    await resolveTcoUrlsInPosts(candidatePosts, TCO_MAX_PER_POLL, tcoBudget, unresolved);
+    await resolveTcoUrlsInPosts(otherPosts, TCO_MAX_PER_POLL, tcoBudget);
+
+    const orderedPosts = [...newPosts].sort((a, b) => compareSnowflakeIds(a.idStr, b.idStr));
+
+    // A drop candidate whose shortlink is still unresolved has never been seen before:
+    // hold the cursor at it so the next poll retries the link instead of skipping the
+    // drop forever. Two bounds keep the hold finite. The post is ingested anyway when it
+    // classifies as a drop, so an existing row no longer needs the hold. And a post that
+    // never classifies (its only signal was behind the shortlink) gives up after the
+    // retry window, so the cursor can never stall permanently.
+    let holdId: string | null = null;
+    if (unresolved.size > 0) {
+      // Look the candidates up by primary key rather than scanning a source's posts.
+      const postIds = [...unresolved].map(p => `x:${src.handle}:${p.idStr}`);
+      const rows = await db
+        .prepare(`SELECT id FROM posts WHERE id IN (${postIds.map((_, i) => `?${i + 1}`).join(',')})`)
+        .bind(...postIds)
+        .all<{ id: string }>();
+      const ingested = new Set((rows.results ?? []).map(r => r.id));
+      for (const p of orderedPosts) {
+        if (!unresolved.has(p)) continue;
+        if (ingested.has(`x:${src.handle}:${p.idStr}`)) continue;
+        if (nowMs - p.postedAt >= TCO_RETRY_WINDOW_MS) continue;
+        holdId ??= p.idStr;
+      }
+    }
 
     let capped = false;
-    const orderedPosts = [...newPosts].sort((a, b) => compareSnowflakeIds(a.idStr, b.idStr));
     for (const p of orderedPosts) {
       const parsed = parseDropPost(p.text, p.urls, sourceParseCtx);
       if (parsed.isRelevantDrop) {
@@ -713,12 +791,15 @@ async function pollSingleXSource(
         );
         ingestedResults.push(res);
       }
+      if (holdId && compareSnowflakeIds(p.idStr, holdId) >= 0) continue;
       if (!committedId || compareSnowflakeIds(p.idStr, committedId) > 0) {
         committedId = p.idStr;
       }
     }
 
-    const finalSeen = capped
+    // While holding for an unresolved drop, the cursor must not fall forward to
+    // maxSeen: only the posts below the hold point count as processed.
+    const finalSeen = capped || holdId
       ? committedId
       : committedId && (!maxSeen || compareSnowflakeIds(committedId, maxSeen) > 0)
         ? committedId
@@ -819,6 +900,9 @@ export async function pollXBatch(
   }
   const surfIndex = buildSurfIndex(surfFeed);
   const parseCtx: ParseContext = { knownDomains: projectDomains };
+  // One shared allowance for the whole run: three sources at eight each would blow
+  // the documented per-poll subrequest bound.
+  const tcoBudget: TcoResolveBudget = { remaining: TCO_MAX_PER_POLL };
 
   const outcomes = (
     await Promise.all(
@@ -833,6 +917,7 @@ export async function pollXBatch(
             platformDomains,
             nowMs,
             effectiveFetcher,
+            tcoBudget,
           );
         } catch (err) {
           console.error(`x-poll-error:${src.id}`, err);
