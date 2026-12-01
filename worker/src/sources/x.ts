@@ -71,6 +71,16 @@ function extractTweetEntityUrls(entities?: NextTweetEntityUrl[]): string[] {
 
 const MAX_FUTURE_SKEW_MS = 15 * 60_000;
 
+/**
+ * Nitter rewrites outbound `t.co` links to `<mirror>/t.co/<slug>`. Stripping those
+ * with the rest of the mirror tokens used to throw away every drop link, because the
+ * RSS description carries the shortlink as plain text, not as expanded anchor text.
+ * Keep the slug and canonicalise it back to `https://t.co/<slug>`; a later step
+ * resolves it to the real destination.
+ */
+const MIRROR_TCO_RE = /https?:\/\/[^\s<>"'`/]+\/t\.co\/([A-Za-z0-9_-]{5,})/gi;
+const CANONICAL_TCO_RE = /^https:\/\/t\.co\/[A-Za-z0-9_-]{5,}$/;
+
 export function parseNextDataTimeline(html: string, handle: string, nowMs = Date.now()): ParsedXPost[] {
   const m = html.match(/<script\b[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
   if (!m) return [];
@@ -295,9 +305,16 @@ export function parseXRssTimeline(
     }
   };
 
+  // Canonicalise mirror-rewritten t.co links BEFORE any mirror stripping, otherwise
+  // `stripMirrorTokens` deletes every drop link in the timeline as a mirror token.
+  const canonicaliseTco = (input: string): string =>
+    input ? input.replace(MIRROR_TCO_RE, (_m, slug: string) => `https://t.co/${slug}`) : input;
+
   const stripMirrorTokens = (input: string): string => {
-    if (!input || mirrorHostsLower.size === 0) return input;
-    const stripped = input.replace(
+    if (!input) return input;
+    const canonicalised = canonicaliseTco(input);
+    if (mirrorHostsLower.size === 0) return canonicalised;
+    const stripped = canonicalised.replace(
       /https?:\/\/[^\s<>"'`]+|(?<![:/@.\w=-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})(?::\d{1,5})?(?:[/?][^\s<>"'`]*|(?![a-z0-9_-]|\.[a-z0-9]|:[a-z0-9]))/gi,
       token => {
         const candidate = token.replace(/[),.;!?\]}>]+$/g, '');
@@ -343,8 +360,14 @@ export function parseXRssTimeline(
     const rawDesc = decodeHtmlEntities(getTag('description'));
     const hrefs: string[] = [];
     const rawIpHrefs: string[] = [];
-    for (const m of rawDesc.matchAll(/href\s*=\s*["'](https?:\/\/[^"'\s>]+)["']/gi)) {
+    for (const m of rawDesc.matchAll(/href\s*=\s*["']([^"'\s>]+)["']/gi)) {
+      const tco = m[1].match(MIRROR_TCO_RE)?.[0]?.match(/\/t\.co\/([A-Za-z0-9_-]{5,})/i);
+      if (tco) {
+        hrefs.push(`https://t.co/${tco[1]}`);
+        continue;
+      }
       const rawHref = decodeHtmlEntities(m[1]).trim();
+      if (!/^https?:\/\//i.test(rawHref)) continue;
       try {
         const parsedHref = new URL(rawHref);
         const host = parsedHref.hostname.toLowerCase();
@@ -381,13 +404,22 @@ export function parseXRssTimeline(
     const text = (cleanedDesc || cleanedTitle).trim();
     if (!text) continue;
 
+    // Recover t.co shortlinks the mirror rewrote, so the post still carries a link
+    // before fetchXTimelineBestEffort resolves it to the real destination.
+    const tcoHrefs: string[] = [];
+    for (const m of rawDesc.matchAll(/href\s*=\s*["']([^"'\s>]+)["']/gi)) {
+      const slug = m[1].match(/\/t\.co\/([A-Za-z0-9_-]{5,})/i)?.[1];
+      if (slug) tcoHrefs.push(`https://t.co/${slug}`);
+    }
     const allRawIpUrls = (
       !cleanedDesc && plainDesc
         ? [...new Set([...rawIpUrls, ...extractSuspiciousRawIpUrls(rawTitle)])]
         : rawIpUrls
     ).filter(u => !isMirrorUrl(u));
-    const cleanUrls = extractUrls(text, hrefs).filter(u => !isMirrorUrl(u));
-    const urls = [...cleanUrls, ...allRawIpUrls];
+    const cleanUrls = [...hrefs, ...extractUrls(text, tcoHrefs)].filter(
+      u => !isMirrorUrl(u) || CANONICAL_TCO_RE.test(u),
+    );
+    const urls = [...new Set([...cleanUrls, ...allRawIpUrls])];
 
     out.push({
       idStr,
@@ -401,6 +433,139 @@ export function parseXRssTimeline(
   return out;
 }
 
+/**
+ * Public Nitter instances that still serve RSS without an account. Probed 2026-12-01:
+ * all four answer 200 from a residential IP; `xitter.cf` and `nitter.cf` are fastest.
+ * Order matters only as a tie-break; the starting index is derived from the handle so
+ * one instance does not absorb every poll of a batch.
+ */
+export const DEFAULT_X_MIRROR_BASES = [
+  'https://xitter.cf',
+  'https://nitter.cf',
+  'https://nitter.gq',
+  'https://teapawt.org',
+] as const;
+
+/** Stable non-negative hash so instance choice is spread but reproducible per handle. */
+function handleHash(handle: string): number {
+  let h = 0;
+  for (let i = 0; i < handle.length; i++) h = (h * 31 + handle.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
+const TCO_RESOLVE_TIMEOUT_MS = 3_000;
+const TCO_MAX_PER_POST = 3;
+const TCO_MAX_PER_POLL = 8;
+
+/**
+ * Resolves `https://t.co/<slug>` to its real destination. t.co answers either a
+ * redirect (Location header) or a 200 body whose only useful content is a
+ * `<meta http-equiv="refresh" content="0;URL=...">`. Resolved links replace the
+ * shortlink in place; anything that fails stays a shortlink rather than being
+ * dropped, so the post keeps its link.
+ */
+async function resolveTcoLink(shortUrl: string): Promise<string | null> {
+  try {
+    const res = await fetch(shortUrl, {
+      headers: { 'User-Agent': USER_AGENT },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TCO_RESOLVE_TIMEOUT_MS),
+    });
+    const location = res.headers.get('location');
+    if (location) {
+      await res.body?.cancel();
+      const target = cleanUrl(location);
+      return target && !/^https:\/\/t\.co\//i.test(target) ? target : null;
+    }
+    const body = (await res.text()).slice(0, 4096);
+    const meta = body.match(/URL=([^"'\s>]+)/i)?.[1];
+    if (!meta) return null;
+    const target = cleanUrl(decodeHtmlEntities(meta));
+    return target && !/^https:\/\/t\.co\//i.test(target) ? target : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Replaces t.co shortlinks with their destinations, bounded so one poll cannot
+ * exhaust the Worker subrequest budget. Failures leave the shortlink untouched.
+ */
+export async function resolveTcoUrlsInPosts(
+  posts: ParsedXPost[],
+  maxResolves = TCO_MAX_PER_POLL,
+): Promise<ParsedXPost[]> {
+  const pending: { post: ParsedXPost; index: number; url: string }[] = [];
+  for (const post of posts) {
+    const seen = new Set<string>();
+    post.urls.forEach((url, index) => {
+      if (!/^https:\/\/t\.co\//i.test(url) || seen.has(url)) return;
+      seen.add(url);
+      if (seen.size > TCO_MAX_PER_POST) return;
+      if (pending.length >= maxResolves) return;
+      pending.push({ post, index, url });
+    });
+    if (pending.length >= maxResolves) break;
+  }
+  if (pending.length === 0) return posts;
+
+  const resolved = await Promise.all(pending.map(p => resolveTcoLink(p.url)));
+  for (let i = 0; i < pending.length; i++) {
+    const target = resolved[i];
+    if (!target) continue;
+    const { post, index, url } = pending[i];
+    if (post.urls[index] === url) post.urls[index] = target;
+    if (!post.urls.includes(target)) post.urls = [...new Set(post.urls)];
+  }
+  return posts;
+}
+
+/** Fetches one mirror's RSS with manual redirect validation and mirror-host filtering. */
+async function fetchMirrorTimeline(
+  base: string,
+  handle: string,
+  nowMs: number,
+): Promise<{ posts: ParsedXPost[]; hosts: string[] } | null> {
+  const mirror = parseSafeMirrorBase(base);
+  if (!mirror) return null;
+  let currentUrl = `${mirror.base}/${encodeURIComponent(handle)}/rss`;
+  const mirrorHosts: string[] = [mirror.host];
+  let res: Response | null = null;
+  for (let hop = 0; hop <= MAX_MIRROR_REDIRECTS; hop++) {
+    const candidate = await fetch(currentUrl, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml,application/xml,text/xml,*/*' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS),
+    });
+    if (candidate.status >= 300 && candidate.status < 400) {
+      const location = candidate.headers.get('location');
+      await candidate.body?.cancel();
+      if (!location || hop === MAX_MIRROR_REDIRECTS) return null;
+      const nextTarget = parseSafeMirrorRedirectUrl(location, currentUrl, mirror.localOrigin);
+      if (!nextTarget) return null;
+      mirrorHosts.push(nextTarget.host);
+      currentUrl = nextTarget.url;
+      continue;
+    }
+    res = candidate;
+    break;
+  }
+  if (!res?.ok) {
+    await res?.body?.cancel();
+    return null;
+  }
+  const body = await res.text();
+  if (res.url) {
+    try {
+      const finalHost = new URL(res.url).hostname.toLowerCase();
+      if (finalHost) mirrorHosts.push(finalHost);
+    } catch {
+      // Ignore unparseable res.url
+    }
+  }
+  return { posts: parseXRssTimeline(body, handle, mirrorHosts, nowMs), hosts: mirrorHosts };
+}
+
 export async function fetchXTimelineBestEffort(
   handle: string,
   rssMirrorBaseOrNowMs?: string | number,
@@ -410,56 +575,26 @@ export async function fetchXTimelineBestEffort(
   const nowMs =
     typeof rssMirrorBaseOrNowMs === 'number' ? rssMirrorBaseOrNowMs : (nowMsArg ?? Date.now());
   const cutoffMs = nowMs - FOURTEEN_DAYS_MS;
-  const mirror = parseSafeMirrorBase(rssMirrorBase);
+
+  // A configured mirror wins and is tried alone: an operator who set one wants that
+  // host contacted, not a public instance. With none configured, rotate the public
+  // pool so a batch of handles spreads across instances instead of stacking on one.
+  const bases = rssMirrorBase?.trim()
+    ? [rssMirrorBase.trim()]
+    : [0, 1, 2, 3]
+        .map(i => DEFAULT_X_MIRROR_BASES[(handleHash(handle) + i) % DEFAULT_X_MIRROR_BASES.length])
+        .filter((b, i, arr) => arr.indexOf(b) === i);
+
   let staleMirrorPosts: ParsedXPost[] | null = null;
-  if (mirror) {
+  for (const base of bases) {
     try {
-      let currentUrl = `${mirror.base}/${encodeURIComponent(handle)}/rss`;
-      const mirrorHosts: string[] = [mirror.host];
-      let res: Response | null = null;
-      for (let hop = 0; hop <= MAX_MIRROR_REDIRECTS; hop++) {
-        const candidate = await fetch(currentUrl, {
-          headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml,application/xml,text/xml,*/*' },
-          redirect: 'manual',
-          signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS),
-        });
-        if (candidate.status >= 300 && candidate.status < 400) {
-          const location = candidate.headers.get('location');
-          await candidate.body?.cancel();
-          if (!location || hop === MAX_MIRROR_REDIRECTS) {
-            res = null;
-            break;
-          }
-          const nextTarget = parseSafeMirrorRedirectUrl(location, currentUrl, mirror.localOrigin);
-          if (!nextTarget) {
-            res = null;
-            break;
-          }
-          mirrorHosts.push(nextTarget.host);
-          currentUrl = nextTarget.url;
-          continue;
-        }
-        res = candidate;
-        break;
-      }
-      if (res?.ok) {
-        const body = await res.text();
-        if (res.url) {
-          try {
-            const finalHost = new URL(res.url).hostname.toLowerCase();
-            if (finalHost) mirrorHosts.push(finalHost);
-          } catch {
-            // Ignore unparseable res.url
-          }
-        }
-        const parsed = parseXRssTimeline(body, handle, mirrorHosts, nowMs);
-        if (parsed.some(p => p.postedAt >= cutoffMs)) return parsed;
-        if (parsed.length > 0) staleMirrorPosts = parsed;
-      } else if (res) {
-        await res.body?.cancel();
-      }
+      const result = await fetchMirrorTimeline(base, handle, nowMs);
+      if (!result || result.posts.length === 0) continue;
+      const fresh = result.posts.some(p => p.postedAt >= cutoffMs);
+      if (fresh) return result.posts.filter(p => p.postedAt >= cutoffMs);
+      if (!staleMirrorPosts) staleMirrorPosts = result.posts;
     } catch {
-      // Optional RSS mirror unavailable; fall through to syndication
+      // Mirror unavailable; try the next instance.
     }
   }
 
@@ -542,6 +677,11 @@ async function pollSingleXSource(
       surfByDomain: surfIndex.byDomain,
       surfByTicker: surfIndex.byTicker,
     };
+
+    // Nitter RSS only carries the t.co shortlink, and parseDropPost needs the real
+    // destination to identify a project domain. Resolve before parsing, bounded per
+    // poll so the Worker subrequest budget survives a large backlog.
+    await resolveTcoUrlsInPosts(newPosts);
 
     let capped = false;
     const orderedPosts = [...newPosts].sort((a, b) => compareSnowflakeIds(a.idStr, b.idStr));

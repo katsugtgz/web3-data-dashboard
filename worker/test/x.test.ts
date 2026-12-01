@@ -3,11 +3,13 @@ import { createTestD1 } from './helpers';
 import { parseDropPost } from '../src/normalize/parse';
 import {
   computeXBackoff,
+  DEFAULT_X_MIRROR_BASES,
   fetchXTimelineBestEffort,
   parseCdnSyndication,
   parseNextDataTimeline,
   parseXRssTimeline,
   pollXBatch,
+  resolveTcoUrlsInPosts,
 } from '../src/sources/x';
 
 function createSqliteD1(): D1Database {
@@ -206,10 +208,16 @@ describe('X best-effort syndication parser & backoff', () => {
       expect(withMirror[0].postUrl).toBe('https://x.com/DefiIgnas/status/212500001');
       expect(withMirror[0].urls).toContain('https://monad.xyz/quest');
 
-      // Without mirror: never touches dead cdn.syndication.twimg.com
+      // Without a configured mirror the public Nitter pool is tried, then syndication;
+      // the dead cdn.syndication.twimg.com endpoint is never contacted.
       requested.length = 0;
       await expect(fetchXTimelineBestEffort('DefiIgnas')).rejects.toThrow();
-      expect(requested).toEqual(['https://syndication.twitter.com/srv/timeline-profile/screen-name/DefiIgnas']);
+      expect(requested.at(-1)).toBe('https://syndication.twitter.com/srv/timeline-profile/screen-name/DefiIgnas');
+      expect(
+        requested.filter(u => !u.startsWith('https://syndication.twitter.com')),
+      ).toEqual(
+        expect.arrayContaining(['https://xitter.cf/DefiIgnas/rss']),
+      );
       expect(requested.some(u => u.includes('cdn.syndication.twimg.com'))).toBe(false);
     } finally {
       globalThis.fetch = prevFetch;
@@ -294,6 +302,105 @@ describe('X best-effort syndication parser & backoff', () => {
           expect(p.text).not.toMatch(/rsshub|127\.0\.0\.1|localhost/);
         }
       }
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('keeps mirror-rewritten t.co links as canonical shortlinks instead of stripping them as mirror tokens', () => {
+    const now = Date.parse('2026-12-01T12:00:00Z');
+    const xml = `<?xml version="1.0"?><rss version="2.0"><channel>
+      <item>
+        <title>DropsTab API 40% off</title>
+        <link>https://xitter.cf/Dropstab_com/status/2127412294443208758</link>
+        <pubDate>Mon, 30 Nov 2026 14:39:51 GMT</pubDate>
+        <description><![CDATA[
+          <p>Yearly plans, until December 7<br>
+          https://xitter.cf/t.co/aICvrt18fo</p>
+          <a href="https://xitter.cf/t.co/aICvrt18fo">link</a>
+        ]]></description>
+      </item>
+    </channel></rss>`;
+
+    const posts = parseXRssTimeline(xml, 'Dropstab_com', 'xitter.cf', now);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].text).not.toContain('xitter.cf');
+    expect(posts[0].urls).toContain('https://t.co/aICvrt18fo');
+  });
+
+  test('resolveTcoUrlsInPosts rewrites shortlinks to the real destination and leaves failures alone', async () => {
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      // Redirect-style resolution.
+      if (url === 'https://t.co/redir1') {
+        return new Response(null, { status: 301, headers: { Location: 'https://dropstab.com/products/api' } });
+      }
+      // Body-style resolution (t.co serves a meta refresh with no Location header).
+      if (url === 'https://t.co/bodyok') {
+        return new Response(
+          '<head><noscript><META http-equiv="refresh" content="0;URL=https://monad.xyz/quest?ref=1"></noscript></head>',
+          { status: 200 },
+        );
+      }
+      // Unresolvable: stays a shortlink, never dropped.
+      return new Response('', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    try {
+      const posts = [
+        {
+          idStr: '1',
+          postUrl: 'https://x.com/a/status/1',
+          postedAt: Date.parse('2026-12-01T00:00:00Z'),
+          text: 'one',
+          urls: ['https://t.co/redir1', 'https://monad.io/other'],
+        },
+        {
+          idStr: '2',
+          postUrl: 'https://x.com/a/status/2',
+          postedAt: Date.parse('2026-12-01T00:00:00Z'),
+          text: 'two',
+          urls: ['https://t.co/bodyok'],
+        },
+        {
+          idStr: '3',
+          postUrl: 'https://x.com/a/status/3',
+          postedAt: Date.parse('2026-12-01T00:00:00Z'),
+          text: 'three',
+          urls: ['https://t.co/notfound'],
+        },
+      ];
+
+      const out = await resolveTcoUrlsInPosts(posts, 10);
+      expect(out[0].urls).toEqual(['https://dropstab.com/products/api', 'https://monad.io/other']);
+      // cleanUrl strips the ?ref= tracking parameter, as it does for every other URL.
+      expect(out[1].urls).toEqual(['https://monad.xyz/quest']);
+      expect(out[2].urls).toEqual(['https://t.co/notfound']);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('resolveTcoUrlsInPosts stops at maxResolves so one poll cannot exhaust the subrequest budget', async () => {
+    const prevFetch = globalThis.fetch;
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return new Response(null, { status: 301, headers: { Location: 'https://example.com/x' } });
+    }) as unknown as typeof fetch;
+
+    try {
+      const posts = Array.from({ length: 10 }, (_, i) => ({
+        idStr: String(i),
+        postUrl: `https://x.com/a/status/${i}`,
+        postedAt: Date.parse('2026-12-01T00:00:00Z'),
+        text: `p${i}`,
+        urls: [`https://t.co/short${i}`],
+      }));
+
+      await resolveTcoUrlsInPosts(posts, 3);
+      expect(requested).toHaveLength(3);
     } finally {
       globalThis.fetch = prevFetch;
     }
@@ -696,9 +803,10 @@ describe('X best-effort syndication parser & backoff', () => {
       },
     })) as unknown as typeof fetch;
     try {
-      // Without mirror: only syndication endpoint is attempted (dead cdn.syndication skipped)
+      // Without a configured mirror every pool instance is tried, then syndication:
+      // each failed body is cancelled, no response is left half-read.
       await expect(fetchXTimelineBestEffort('DefiIgnas')).rejects.toThrow('X endpoints unavailable');
-      expect(cancelCount).toBe(1);
+      expect(cancelCount).toBe(DEFAULT_X_MIRROR_BASES.length + 1);
 
       // With mirror configured: both mirror and syndication !res.ok bodies are cancelled
       cancelCount = 0;
