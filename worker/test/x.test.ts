@@ -213,11 +213,13 @@ describe('X best-effort syndication parser & backoff', () => {
       requested.length = 0;
       await expect(fetchXTimelineBestEffort('DefiIgnas')).rejects.toThrow();
       expect(requested.at(-1)).toBe('https://syndication.twitter.com/srv/timeline-profile/screen-name/DefiIgnas');
+      // Every pool host is tried, not just the handle's starting instance.
       expect(
         requested.filter(u => !u.startsWith('https://syndication.twitter.com')),
-      ).toEqual(
-        expect.arrayContaining(['https://xitter.cf/DefiIgnas/rss']),
-      );
+      ).toHaveLength(DEFAULT_X_MIRROR_BASES.length);
+      expect(
+        new Set(requested.filter(u => !u.startsWith('https://syndication.twitter.com'))),
+      ).toEqual(new Set(DEFAULT_X_MIRROR_BASES.map(b => `${b}/DefiIgnas/rss`)));
       expect(requested.some(u => u.includes('cdn.syndication.twimg.com'))).toBe(false);
     } finally {
       globalThis.fetch = prevFetch;
@@ -404,6 +406,81 @@ describe('X best-effort syndication parser & backoff', () => {
     } finally {
       globalThis.fetch = prevFetch;
     }
+  });
+
+  test('resolveTcoUrlsInPosts shares one budget across a batch and reports unresolved posts', async () => {
+    const prevFetch = globalThis.fetch;
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return new Response(null, { status: 301, headers: { Location: 'https://example.com/x' } });
+    }) as unknown as typeof fetch;
+
+    try {
+      const make = (prefix: string, n: number) =>
+        Array.from({ length: n }, (_, i) => ({
+          idStr: `${prefix}${i}`,
+          postUrl: `https://x.com/a/status/${prefix}${i}`,
+          postedAt: Date.parse('2026-12-01T00:00:00Z'),
+          text: `p${prefix}${i}`,
+          urls: [`https://t.co/${prefix}short${i}`],
+        }));
+      const budget = { remaining: 8 };
+      const a = make('a', 5);
+      const b = make('b', 5);
+      await resolveTcoUrlsInPosts(a, 8, budget);
+      await resolveTcoUrlsInPosts(b, 8, budget);
+      // Shared allowance: 8 total, not 8 per call.
+      expect(requested).toHaveLength(8);
+      expect(budget.remaining).toBe(0);
+
+      // Posts that never got a resolution are reported so the caller can retry them.
+      const retry = new Set<typeof a[number]>();
+      const c = make('c', 2);
+      await resolveTcoUrlsInPosts(c, 8, { remaining: 0 }, retry);
+      expect([...retry]).toEqual(c);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('resolveTcoUrlsInPosts dedupes a rewritten array when two shortlinks share a destination', async () => {
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(null, { status: 301, headers: { Location: 'https://dropstab.com/api' } })) as unknown as typeof fetch;
+    try {
+      const post = {
+        idStr: '1',
+        postUrl: 'https://x.com/a/status/1',
+        postedAt: Date.parse('2026-12-01T00:00:00Z'),
+        text: 'one',
+        urls: ['https://t.co/one', 'https://t.co/two'],
+      };
+      await resolveTcoUrlsInPosts([post], 10);
+      expect(post.urls).toEqual(['https://dropstab.com/api']);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('parseXRssTimeline only rewrites /t.co/<slug> on mirror hosts', () => {
+    const now = Date.parse('2026-12-01T12:00:00Z');
+    const xml = `<?xml version="1.0"?><rss version="2.0"><channel>
+      <item>
+        <title>Non-mirror t.co path stays put</title>
+        <link>https://mirror.net/DefiIgnas/status/212500301</link>
+        <pubDate>Mon, 30 Nov 2026 14:39:51 GMT</pubDate>
+        <description><![CDATA[
+          <a href="https://example.com/t.co/AbC123">example</a>
+          <a href="https://mirror.net/t.co/aICvrt18fo">mirror</a>
+        ]]></description>
+      </item>
+    </channel></rss>`;
+    const posts = parseXRssTimeline(xml, 'DefiIgnas', 'mirror.net', now);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].urls).toContain('https://example.com/t.co/AbC123');
+    expect(posts[0].urls).toContain('https://t.co/aICvrt18fo');
+    expect(posts[0].urls).not.toContain('https://t.co/AbC123');
   });
 
   test('rejects metadata IPs, RFC1918, IPv6 loopback, .local, multi-label internal names, creds, query, hash and non-http schemes even when configured as the mirror base', async () => {
@@ -880,6 +957,87 @@ describe('X best-effort syndication parser & backoff', () => {
       .prepare(`SELECT last_seen_id, status, fail_count FROM sources WHERE id = 'x:DefiIgnas'`)
       .first<{ last_seen_id: string; status: string; fail_count: number }>();
     expect(row).toEqual({ last_seen_id: '18880001', status: 'degraded', fail_count: 1 });
+  });
+
+  test('pollXBatch holds the cursor on a drop whose t.co link failed, retries once, then commits past it', async () => {
+    const now = Date.parse('2026-11-24T12:00:00Z');
+    const db = createSqliteD1();
+    await db
+      .prepare(
+        `INSERT INTO sources (id, platform, handle, lang, trust, enabled, last_seen_id)
+         VALUES ('x:DefiIgnas', 'x', 'DefiIgnas', 'en', 0.85, 1, '18880000')`,
+      )
+      .run();
+
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('', { status: 404 })) as unknown as typeof fetch;
+    const fetcher = async (handle: string) => [
+      {
+        idStr: '18880009',
+        postUrl: `https://x.com/${handle}/status/18880009`,
+        postedAt: now - 60_000,
+        text: 'Fresh testnet airdrop live https://t.co/unresolvable1',
+        urls: ['https://t.co/unresolvable1'],
+      },
+    ];
+    const seen = () =>
+      db.prepare(`SELECT last_seen_id FROM sources WHERE id = 'x:DefiIgnas'`).first<{ last_seen_id: string }>();
+
+    try {
+      const first = await pollXBatch(db, 3, now, null, fetcher);
+      expect(first.insertedPosts).toBe(1);
+      // Unresolved drop: the cursor must not skip past it.
+      expect((await seen())?.last_seen_id).toBe('18880000');
+
+      await pollXBatch(db, 3, now + 60_000, null, fetcher);
+      // Already ingested once: the retry is bounded, so the cursor commits past it.
+      expect((await seen())?.last_seen_id).toBe('18880009');
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('pollXBatch spends the t.co allowance on drop candidates before non-drop posts', async () => {
+    const now = Date.parse('2026-11-24T12:00:00Z');
+    const db = createSqliteD1();
+    await db
+      .prepare(
+        `INSERT INTO sources (id, platform, handle, lang, trust, enabled, last_seen_id)
+         VALUES ('x:DefiIgnas', 'x', 'DefiIgnas', 'en', 0.85, 1, '18880000')`,
+      )
+      .run();
+
+    const prevFetch = globalThis.fetch;
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return new Response(null, { status: 301, headers: { Location: 'https://dropstab.com/api' } });
+    }) as unknown as typeof fetch;
+
+    // Nine non-drop posts sort below the single drop candidate; the per-poll bound of
+    // eight must still be spent on the drop's shortlink, not exhausted by the chatter.
+    const chatter = Array.from({ length: 9 }, (_, i) => ({
+      idStr: String(18880001 + i),
+      postUrl: `https://x.com/DefiIgnas/status/${18880001 + i}`,
+      postedAt: now - 120_000,
+      text: `Good morning everyone https://t.co/chatter${i}`,
+      urls: [`https://t.co/chatter${i}`],
+    }));
+    const drop = {
+      idStr: '18880099',
+      postUrl: 'https://x.com/DefiIgnas/status/18880099',
+      postedAt: now - 60_000,
+      text: 'DropsTab API testnet airdrop live https://t.co/drop1',
+      urls: ['https://t.co/drop1'],
+    };
+
+    try {
+      await pollXBatch(db, 3, now, null, async () => [...chatter, drop]);
+      expect(requested).toContain('https://t.co/drop1');
+      expect(requested).toHaveLength(8);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 
   test('parseXRssTimeline strips visible mirror URLs from description and fallback title while preserving non-mirror and raw-IP links', () => {
