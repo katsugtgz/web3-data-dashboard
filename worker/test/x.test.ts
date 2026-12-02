@@ -468,7 +468,7 @@ describe('X best-effort syndication parser & backoff', () => {
     }
   });
 
-  test('parseXRssTimeline only rewrites /t.co/<slug> on mirror hosts', () => {
+  test('parseXRssTimeline only rewrites /t.co/<slug> on mirror hosts, handles ports, and ignores embedded mirror URLs', () => {
     const now = Date.parse('2026-12-01T12:00:00Z');
     const xml = `<?xml version="1.0"?><rss version="2.0"><channel>
       <item>
@@ -477,6 +477,9 @@ describe('X best-effort syndication parser & backoff', () => {
         <pubDate>Mon, 30 Nov 2026 14:39:51 GMT</pubDate>
         <description><![CDATA[
           <a href="https://example.com/t.co/AbC123">example</a>
+          <a href="https://example.com/go?next=https://mirror.net/t.co/Embedded1">outer</a>
+          <a href="https://mirror.net:8443/t.co/PortHref1">mirror-port-href</a>
+          <p>Plain port link http://mirror.net:8080/t.co/PortText1</p>
           <a href="https://mirror.net/t.co/aICvrt18fo">mirror</a>
         ]]></description>
       </item>
@@ -484,8 +487,12 @@ describe('X best-effort syndication parser & backoff', () => {
     const posts = parseXRssTimeline(xml, 'DefiIgnas', 'mirror.net', now);
     expect(posts).toHaveLength(1);
     expect(posts[0].urls).toContain('https://example.com/t.co/AbC123');
+    expect(posts[0].urls).toContain('https://example.com/go?next=https://mirror.net/t.co/Embedded1');
     expect(posts[0].urls).toContain('https://t.co/aICvrt18fo');
+    expect(posts[0].urls).toContain('https://t.co/PortHref1');
+    expect(posts[0].urls).toContain('https://t.co/PortText1');
     expect(posts[0].urls).not.toContain('https://t.co/AbC123');
+    expect(posts[0].urls).not.toContain('https://t.co/Embedded1');
   });
 
   test('rejects metadata IPs, RFC1918, IPv6 loopback, .local, multi-label internal names, creds, query, hash and non-http schemes even when configured as the mirror base', async () => {
