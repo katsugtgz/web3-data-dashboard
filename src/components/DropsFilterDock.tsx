@@ -1,6 +1,12 @@
 import { useState, type RefObject } from 'react';
 import { TASK_TYPES } from '../../shared/constants';
-import { visibleChainOptions, type DropsFiltersState, type DropsSort } from '../hooks/useDropsFilters';
+import {
+  DROPS_SOURCE_OPTIONS,
+  visibleChainOptions,
+  type DropsFiltersState,
+  type DropsSort,
+  type DropsSourcePlatform,
+} from '../hooks/useDropsFilters';
 import { ChainBadge } from './EntityVisual';
 import { SearchIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from './Icons';
 
@@ -162,6 +168,20 @@ export function DropsFilterDock({ filters, searchRef }: Props) {
               ))}
             </div>
           </div>
+          <label className="sort-wrap drops-platform-wrap" htmlFor="drops-platform">
+            <span className="sr">Filter loaded drops by source platform</span>
+            <select
+              id="drops-platform"
+              className="select"
+              aria-describedby="drops-search-scope"
+              value={filters.sourcePlatform}
+              onChange={e => filters.setSourcePlatform(e.target.value as DropsSourcePlatform)}
+            >
+              {DROPS_SOURCE_OPTIONS.map(([value, label]) => (
+                <option key={value} value={value}>Platform: {label}</option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 

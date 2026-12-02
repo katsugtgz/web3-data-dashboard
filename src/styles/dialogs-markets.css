@@ -1430,6 +1430,11 @@ dialog#agent-profile-dialog .dlg-actions-bar {
   border-radius: var(--radius-inner);
 }
 
+.compact-x-source {
+  align-self: flex-start;
+  margin-top: 3px;
+}
+
 .compact-sub {
   overflow: hidden;
   text-overflow: ellipsis;

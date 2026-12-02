@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FeedItem, TaskType } from '../../shared/types';
+import type { FeedItem, FeedSourceRef, TaskType } from '../../shared/types';
 import { TASK_TYPES } from '../../shared/constants';
 import { isDropsQueryHash, safeReplaceHash } from './useDashboardTabs';
 
+import { hasFeedSourcePlatform } from '../lib/feedDisplay';
 import type { FeedSort } from '../lib/feedFetch';
 
 export type DropsSort = FeedSort;
@@ -43,22 +44,30 @@ export function visibleChainOptions(
   return pinned.length > 0 ? [...top, ...pinned] : top;
 }
 
+export const DROPS_SOURCE_OPTIONS = [
+  ['all', 'All'], ['x', 'X / Twitter'], ['telegram', 'Telegram'], ['feed', 'RSS / API'],
+  ['sheet', 'Sheets'], ['surf', 'Surf'],
+] as const satisfies readonly (readonly ['all' | FeedSourceRef['platform'], string])[];
+
+export type DropsSourcePlatform = (typeof DROPS_SOURCE_OPTIONS)[number][0];
+
 export interface ParsedHashParams {
   taskType: 'All' | TaskType;
   chain: string;
   hideRisk: boolean;
   minSources: number;
   sort: DropsSort;
+  sourcePlatform: DropsSourcePlatform;
   query: string;
 }
 
 const DEFAULT_FILTERS: ParsedHashParams = {
-  taskType: 'All', chain: 'All', hideRisk: true, minSources: 1, sort: 'score', query: '',
+  taskType: 'All', chain: 'All', hideRisk: true, minSources: 1, sort: 'score', sourcePlatform: 'all', query: '',
 };
 
 const VALID_TASK_TYPES = new Set<string>(TASK_TYPES);
 
-function readDropsHashParams(): ParsedHashParams {
+export function readDropsHashParams(): ParsedHashParams {
   const hash = window.location.hash.replace(/^#/, '');
   const qIdx = hash.indexOf('?');
   const tab = qIdx >= 0 ? hash.slice(0, qIdx) : hash;
@@ -70,8 +79,10 @@ function readDropsHashParams(): ParsedHashParams {
   const hideRisk = params.get('risk') !== 'show';
   const minSources = Math.min(3, Math.max(1, Number.parseInt(params.get('min') ?? '1', 10) || 1));
   const sort: DropsSort = params.get('sort') === 'new' ? 'new' : 'score';
+  const rawPlatform = params.get('platform');
+  const sourcePlatform = DROPS_SOURCE_OPTIONS.find(([value]) => value === rawPlatform)?.[0] ?? 'all';
   const query = params.get('q') ?? '';
-  return { taskType, chain, hideRisk, minSources, sort, query };
+  return { taskType, chain, hideRisk, minSources, sort, sourcePlatform, query };
 }
 
 export function writeDropsHashParams(state: ParsedHashParams): boolean {
@@ -83,6 +94,7 @@ export function writeDropsHashParams(state: ParsedHashParams): boolean {
   if (!state.hideRisk) params.set('risk', 'show');
   if (state.minSources > 1) params.set('min', String(state.minSources));
   if (state.sort !== 'score') params.set('sort', state.sort);
+  if (state.sourcePlatform !== 'all') params.set('platform', state.sourcePlatform);
   if (state.query.trim()) params.set('q', state.query.trim());
   const qs = params.toString();
   const nextHash = qs ? `#drops?${qs}` : '#drops';
@@ -182,17 +194,21 @@ export function useDropsFilterControls(isActive: boolean) {
     (nextSort: DropsSort) => updateFilters(prev => ({ ...prev, sort: nextSort })),
     [updateFilters],
   );
+  const setSourcePlatform = useCallback(
+    (sourcePlatform: DropsSourcePlatform) => updateFilters(prev => ({ ...prev, sourcePlatform })),
+    [updateFilters],
+  );
   const setQuery = useCallback(
     (nextQuery: string) => updateFilters(prev => ({ ...prev, query: nextQuery })),
     [updateFilters],
   );
   const resetFilters = useCallback(() => updateFilters(() => DEFAULT_FILTERS), [updateFilters]);
 
-  return { ...filters, limit, setLimit, setTaskType, setChain, toggleHideRisk, setMinSources, setSort, setQuery, resetFilters, flushHashSync };
+  return { ...filters, limit, setLimit, setTaskType, setChain, toggleHideRisk, setMinSources, setSort, setSourcePlatform, setQuery, resetFilters, flushHashSync };
 }
 
 export function useDropsFilters(items: FeedItem[], controls: ReturnType<typeof useDropsFilterControls>) {
-  const { taskType, chain, hideRisk, minSources, sort, query, limit, setLimit } = controls;
+  const { taskType, chain, hideRisk, minSources, sort, sourcePlatform, query, limit, setLimit } = controls;
   const chainOptions = useMemo(() => buildChainOptions(items, chain), [items, chain]);
   const curatedChains = useMemo(() => new Set(items.flatMap(it => (it.curated ? it.chains : []))), [items]);
 
@@ -201,6 +217,7 @@ export function useDropsFilters(items: FeedItem[], controls: ReturnType<typeof u
     const filtered = items.filter(it => {
       if (hideRisk && it.risk.level === 'risk') return false;
       if (it.sourceCount < minSources) return false;
+      if (sourcePlatform !== 'all' && !hasFeedSourcePlatform(it.sources, sourcePlatform)) return false;
       if (taskType !== 'All' && !it.taskTypes.includes(taskType)) return false;
       if (chain !== 'All' && !it.chains.includes(chain)) return false;
       if (!q) return true;
@@ -216,12 +233,13 @@ export function useDropsFilters(items: FeedItem[], controls: ReturnType<typeof u
       if (sort === 'new') return b.lastSeen - a.lastSeen || b.score - a.score;
       return b.score - a.score || b.lastSeen - a.lastSeen;
     });
-  }, [items, hideRisk, minSources, taskType, chain, query, sort]);
+  }, [items, hideRisk, minSources, taskType, chain, sourcePlatform, query, sort]);
 
   const rendered = useMemo(() => visible.slice(0, limit), [visible, limit]);
   const remaining = Math.max(0, visible.length - rendered.length);
   const hasAnyFilter =
-    taskType !== 'All' || chain !== 'All' || !hideRisk || minSources > 1 || sort !== 'score' || query.trim() !== '';
+    taskType !== 'All' || chain !== 'All' || !hideRisk || minSources > 1 || sort !== 'score' ||
+    sourcePlatform !== 'all' || query.trim() !== '';
 
   return {
     chainOptions,
