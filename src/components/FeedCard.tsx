@@ -5,6 +5,7 @@ import {
   cleanFeedSteps,
   cleanLinkLabel,
   dedupeFeedSources,
+  hasFeedSourcePlatform,
   dedupeStrings,
   describeDeadline,
   filterUncoveredSummaryBullets,
@@ -278,6 +279,7 @@ export function FeedCard({
                 </span>
               )}
               <DomainPill verified={item.verifiedDomain} domain={item.domain} />
+              {hasFeedSourcePlatform(item.sources, 'x') && <PlatformBadge source="x" label="X source" size={11} />}
               {item.summarySource === 'ai' && (
                 <span className="ai-tag">
                   <SparklesIcon size={11} />

@@ -1,3 +1,4 @@
+import { observedDropIdentity } from './dropIdentity';
 import { DIGEST_RE } from '../../../shared/dropNoise';
 import { observedCampaigns } from '../../../shared/opportunities';
 import type { TaskType } from '../../../shared/types';
@@ -125,6 +126,7 @@ export interface RichDropMeta {
 }
 
 export interface ParsedDrop extends RichDropMeta {
+  eventId?: string;
   urls: string[];
   rawIpUrls?: string[];
   projectDomain?: string;
@@ -145,6 +147,7 @@ export interface SurfMatch {
 }
 
 export interface ParseContext {
+  postedAt?: number;
   postUrl?: string;
   knownDomains?: Map<string, string>;
   surfByDomain?: Map<string, SurfMatch>;
@@ -469,9 +472,11 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
   const wrapperTextMatch = !projectDomain && wrapperHint ? matchDomainNameInText(wrapperHint, text) : undefined;
   const structuredName = !projectDomain ? extractStructuredProjectName(text) : undefined;
 
+  const identity = !DIGEST_RE.test(text) ? observedDropIdentity(text, ctx.postedAt, projectDomain) : undefined;
   const rawProject =
     campaign?.title ||
     launchpool?.project ||
+    identity?.project ||
     surfMatch?.name ||
     (projectDomain && ctx.knownDomains?.get(projectDomain)) ||
     domainTextMatch ||
@@ -527,6 +532,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     summary,
     isNonLatinSource: isNonLatin,
     isRelevantDrop: relevance.isDrop,
+    ...(identity?.eventId && relevance.isDrop ? {eventId: identity.eventId} : {}),
     // Only relevant drops carry structured metadata; noise is never persisted.
     ...(relevance.isDrop
       ? launchpool

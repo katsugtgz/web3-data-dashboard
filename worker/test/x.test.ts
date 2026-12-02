@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createTestD1 } from './helpers';
 import { parseDropPost } from '../src/normalize/parse';
+import { queryFeed } from '../src/normalize/cluster';
+import { VAR_REGISTRATION_ID } from '../src/normalize/dropIdentity';
 import {
   computeXBackoff,
   DEFAULT_X_MIRROR_BASES,
@@ -345,6 +347,11 @@ describe('X best-effort syndication parser & backoff', () => {
           { status: 200 },
         );
       }
+      // Non-2xx error page: ignore even if its body contains a URL= meta refresh,
+      // and cancel the response body instead of reading it.
+      if (url === 'https://t.co/errpage') {
+        return new Response('<meta http-equiv="refresh" content="0;URL=https://error.example/trap">', { status: 404 });
+      }
       // Unresolvable: stays a shortlink, never dropped.
       return new Response('', { status: 404 });
     }) as unknown as typeof fetch;
@@ -370,7 +377,7 @@ describe('X best-effort syndication parser & backoff', () => {
           postUrl: 'https://x.com/a/status/3',
           postedAt: Date.parse('2026-12-01T00:00:00Z'),
           text: 'three',
-          urls: ['https://t.co/notfound'],
+          urls: ['https://t.co/notfound', 'https://t.co/errpage'],
         },
       ];
 
@@ -378,7 +385,7 @@ describe('X best-effort syndication parser & backoff', () => {
       expect(out[0].urls).toEqual(['https://dropstab.com/products/api', 'https://monad.io/other']);
       // cleanUrl strips the ?ref= tracking parameter, as it does for every other URL.
       expect(out[1].urls).toEqual(['https://monad.xyz/quest']);
-      expect(out[2].urls).toEqual(['https://t.co/notfound']);
+      expect(out[2].urls).toEqual(['https://t.co/notfound', 'https://t.co/errpage']);
     } finally {
       globalThis.fetch = prevFetch;
     }
@@ -463,7 +470,7 @@ describe('X best-effort syndication parser & backoff', () => {
     }
   });
 
-  test('parseXRssTimeline only rewrites /t.co/<slug> on mirror hosts', () => {
+  test('parseXRssTimeline only rewrites /t.co/<slug> on mirror hosts, handles ports, and ignores embedded mirror URLs', () => {
     const now = Date.parse('2026-12-01T12:00:00Z');
     const xml = `<?xml version="1.0"?><rss version="2.0"><channel>
       <item>
@@ -472,6 +479,9 @@ describe('X best-effort syndication parser & backoff', () => {
         <pubDate>Mon, 30 Nov 2026 14:39:51 GMT</pubDate>
         <description><![CDATA[
           <a href="https://example.com/t.co/AbC123">example</a>
+          <a href="https://example.com/go?next=https://mirror.net/t.co/Embedded1">outer</a>
+          <a href="https://mirror.net:8443/t.co/PortHref1">mirror-port-href</a>
+          <p>Plain port link http://mirror.net:8080/t.co/PortText1</p>
           <a href="https://mirror.net/t.co/aICvrt18fo">mirror</a>
         ]]></description>
       </item>
@@ -479,8 +489,12 @@ describe('X best-effort syndication parser & backoff', () => {
     const posts = parseXRssTimeline(xml, 'DefiIgnas', 'mirror.net', now);
     expect(posts).toHaveLength(1);
     expect(posts[0].urls).toContain('https://example.com/t.co/AbC123');
+    expect(posts[0].urls).toContain('https://example.com/go?next=https://mirror.net/t.co/Embedded1');
     expect(posts[0].urls).toContain('https://t.co/aICvrt18fo');
+    expect(posts[0].urls).toContain('https://t.co/PortHref1');
+    expect(posts[0].urls).toContain('https://t.co/PortText1');
     expect(posts[0].urls).not.toContain('https://t.co/AbC123');
+    expect(posts[0].urls).not.toContain('https://t.co/Embedded1');
   });
 
   test('rejects metadata IPs, RFC1918, IPv6 loopback, .local, multi-label internal names, creds, query, hash and non-http schemes even when configured as the mirror base', async () => {
@@ -1302,4 +1316,41 @@ describe('X best-effort syndication parser & backoff', () => {
       Array.from({ length: 15 }, (_, i) => `x:MultiPoll:${19100001 + i}`),
     );
   });
+});
+
+test('pollXBatch attributes a dated Variational registration tweet to the event and preserves the source post', async () => {
+  const { db, sqlite } = createTestD1();
+  const handle = 'MingoAirdrop';
+  const idStr = '2127841198052147624';
+  const postUrl = `https://x.com/${handle}/status/${idStr}`;
+  const postedAt = Date.parse('2026-12-01T19:04:09.650Z');
+  try {
+    await db.prepare(
+      `INSERT INTO sources (id, platform, handle, lang, trust, enabled)
+       VALUES (?1, 'x', ?2, 'en', 0.85, 1)`,
+    ).bind(`x:${handle}`, handle).run();
+    const result = await pollXBatch(db, 1, postedAt + 60_000, null, async requestedHandle => {
+      expect(requestedHandle).toBe(handle);
+      return parseCdnSyndication(JSON.stringify({
+        entries: [{
+          id_str: idStr,
+          created_at: '2026-12-01T19:04:09.650Z',
+          full_text: 'You can now sign Variational Terms & Conditions. The VAR Airdrop Program Terms and Conditions are now live in the Omni app.',
+        }],
+      }), requestedHandle);
+    });
+    expect(result.insertedPosts).toBe(1);
+    expect(result.degraded).toBe(0);
+    expect(result.ingestedResults[0]).toMatchObject({
+      clusterId: VAR_REGISTRATION_ID,
+      parsed: { project: 'Variational', eventId: VAR_REGISTRATION_ID, isRelevantDrop: true },
+    });
+    const [item] = (await queryFeed(db, new Set())).items;
+    expect(item).toMatchObject({
+      id: VAR_REGISTRATION_ID, project: 'Variational', firstSeen: postedAt, lastSeen: postedAt, sourceCount: 1,
+      sources: [{ platform: 'x', handle, postUrl, postedAt }],
+    });
+  } finally {
+    sqlite.close();
+  }
 });

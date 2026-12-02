@@ -546,7 +546,7 @@ async function ingestTelegramSourcePosts(
         continue;
       }
       try {
-        const parsed = parseDropPost(post.text, post.urls, {...sourceParseCtx,postUrl:post.postUrl});
+        const parsed = parseDropPost(post.text, post.urls, {...sourceParseCtx,postUrl:post.postUrl,postedAt:post.postedAt});
         await recordCampaignPost(db, src.id, post);
         if (parsed.isRelevantDrop) {
           const res = await ingestPostIntoCluster(

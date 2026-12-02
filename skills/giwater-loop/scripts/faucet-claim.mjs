@@ -40,7 +40,9 @@ try {
     }
     out = claimed
       ? { task: "faucet", status: "OK", detail: "claimed, cooldown re-armed" }
-      : { task: "faucet", status: "AMBIG", detail: `clicked but cooldown did not re-arm in ${(CFG.stepWaitMs || 90000) / 1000}s` };
+      : toastErr
+        ? { task: "faucet", status: "FAIL", detail: "server rejected: " + toastErr.slice(0, 140) }
+        : { task: "faucet", status: "AMBIG", detail: `clicked but cooldown did not re-arm in ${(CFG.stepWaitMs || 90000) / 1000}s` };
   } else {
     out = { task: "faucet", status: "FAIL", detail: "claim button not found: " + (st.text || "page has neither cooldown nor claim button") };
   }

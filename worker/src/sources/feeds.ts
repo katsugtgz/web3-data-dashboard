@@ -1824,7 +1824,7 @@ async function pollSingleFeedSource(
     };
 
     const relevantPosts = freshPosts
-      .map(post => ({ post, parsed: parseDropPost(post.text, post.urls, sourceParseCtx) }))
+      .map(post => ({ post, parsed: parseDropPost(post.text, post.urls, { ...sourceParseCtx, postedAt: post.postedAt, postUrl: post.postUrl }) }))
       .filter(entry => entry.parsed.isRelevantDrop)
       .slice(0, MAX_POSTS_PER_POLL);
 

@@ -79,10 +79,9 @@ const MAX_FUTURE_SKEW_MS = 15 * 60_000;
  * resolves it to the real destination. Only a host in the mirror set qualifies:
  * `/t.co/<slug>` on any other site is that site's own content, not a shortlink.
  */
-const MIRROR_TCO_SOURCE = String.raw`https?:\/\/([^\s<>"'\x60/]+)\/t\.co\/([A-Za-z0-9_-]{5,})`;
+const MIRROR_TCO_SOURCE = String.raw`(?<![:/@.\w=-])https?:\/\/([^\s<>"'\x60/:]+)(?::\d{1,5})?\/t\.co\/([A-Za-z0-9_-]{5,})`;
 const MIRROR_TCO_RE = new RegExp(MIRROR_TCO_SOURCE, 'gi');
-/** Same pattern, non-global, for a single `String#match` capture lookup. */
-const MIRROR_TCO_TEST_RE = new RegExp(MIRROR_TCO_SOURCE, 'i');
+const MIRROR_TCO_PATH_RE = /^\/t\.co\/([A-Za-z0-9_-]{5,})$/i;
 const CANONICAL_TCO_RE = /^https:\/\/t\.co\/[A-Za-z0-9_-]{5,}$/;
 
 export function parseNextDataTimeline(html: string, handle: string, nowMs = Date.now()): ParsedXPost[] {
@@ -368,18 +367,23 @@ export function parseXRssTimeline(
     const rawTitle = decodeHtmlEntities(getTag('title'));
     const rawDesc = decodeHtmlEntities(getTag('description'));
     const hrefs: string[] = [];
+    const tcoHrefs: string[] = [];
     const rawIpHrefs: string[] = [];
     for (const m of rawDesc.matchAll(/href\s*=\s*["']([^"'\s>]+)["']/gi)) {
-      const tco = m[1].match(MIRROR_TCO_TEST_RE);
-      if (tco && isMirrorHost(tco[1])) {
-        hrefs.push(`https://t.co/${tco[2]}`);
-        continue;
-      }
       const rawHref = decodeHtmlEntities(m[1]).trim();
       if (!/^https?:\/\//i.test(rawHref)) continue;
       try {
         const parsedHref = new URL(rawHref);
         const host = parsedHref.hostname.toLowerCase();
+        if (isMirrorHost(host)) {
+          const tcoPath = parsedHref.pathname.match(MIRROR_TCO_PATH_RE);
+          if (tcoPath) {
+            const canonical = `https://t.co/${tcoPath[1]}`;
+            hrefs.push(canonical);
+            tcoHrefs.push(canonical);
+            continue;
+          }
+        }
         if (isRawIpHost(host)) {
           if (!BENIGN_DNS_IPS.has(host)) {
             rawIpHrefs.push(parsedHref.toString());
@@ -413,13 +417,6 @@ export function parseXRssTimeline(
     const text = (cleanedDesc || cleanedTitle).trim();
     if (!text) continue;
 
-    // Recover t.co shortlinks the mirror rewrote, so the post still carries a link
-    // before fetchXTimelineBestEffort resolves it to the real destination.
-    const tcoHrefs: string[] = [];
-    for (const m of rawDesc.matchAll(/href\s*=\s*["']([^"'\s>]+)["']/gi)) {
-      const tco = m[1].match(MIRROR_TCO_TEST_RE);
-      if (tco && isMirrorHost(tco[1])) tcoHrefs.push(`https://t.co/${tco[2]}`);
-    }
     const allRawIpUrls = (
       !cleanedDesc && plainDesc
         ? [...new Set([...rawIpUrls, ...extractSuspiciousRawIpUrls(rawTitle)])]
@@ -490,11 +487,16 @@ async function resolveTcoLink(shortUrl: string): Promise<string | null> {
       redirect: 'manual',
       signal: AbortSignal.timeout(TCO_RESOLVE_TIMEOUT_MS),
     });
-    const location = res.headers.get('location');
-    if (location) {
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
       await res.body?.cancel();
+      if (!location) return null;
       const target = cleanUrl(location);
       return target && !/^https:\/\/t\.co\//i.test(target) ? target : null;
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      return null;
     }
     const body = (await res.text()).slice(0, 4096);
     const meta = body.match(/URL=([^"'\s>]+)/i)?.[1];
@@ -730,7 +732,7 @@ async function pollSingleXSource(
     // destination to identify a project domain. Resolution is CPU-cheap to triage but
     // a network subrequest each, so spend the shared budget on posts that already look
     // like drops first; the rest only get whatever allowance is left.
-    const preResolved = newPosts.map(p => ({ post: p, parsed: parseDropPost(p.text, p.urls, sourceParseCtx) }));
+    const preResolved = newPosts.map(p => ({ post: p, parsed: parseDropPost(p.text, p.urls, { ...sourceParseCtx, postedAt: p.postedAt, postUrl: p.postUrl }) }));
     const candidatePosts = preResolved.filter(r => r.parsed.isRelevantDrop).map(r => r.post);
     const otherPosts = preResolved.filter(r => !r.parsed.isRelevantDrop).map(r => r.post);
     const unresolved = new Set<ParsedXPost>();
@@ -764,7 +766,7 @@ async function pollSingleXSource(
 
     let capped = false;
     for (const p of orderedPosts) {
-      const parsed = parseDropPost(p.text, p.urls, sourceParseCtx);
+      const parsed = parseDropPost(p.text, p.urls, { ...sourceParseCtx, postedAt: p.postedAt, postUrl: p.postUrl });
       if (parsed.isRelevantDrop) {
         if (ingestedResults.length >= MAX_POSTS_PER_POLL) {
           capped = true;

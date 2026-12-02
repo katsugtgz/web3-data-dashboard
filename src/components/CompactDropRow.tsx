@@ -3,6 +3,7 @@ import {
   buildFeedMeta,
   cleanFeedSteps,
   dedupeFeedSources,
+  hasFeedSourcePlatform,
   dedupeStrings,
   formatProjectTitle,
   formatRiskReasons,
@@ -11,7 +12,7 @@ import {
   type FeedMetaId,
 } from '../lib/feedDisplay';
 import { resolveEntityVisual, type ProjectLogoIndex } from '../lib/visualAssets';
-import { ChainBadge, EntityAvatar } from './EntityVisual';
+import { ChainBadge, EntityAvatar, PlatformBadge } from './EntityVisual';
 import { DomainPill } from './DomainPill';
 import { RiskBadge } from './RiskBadge';
 import { describeBrief } from '../lib/agentBrief';
@@ -73,6 +74,9 @@ function CompactDropRow({ item, logoIndex, radarIndex, onDetails, onCopyBrief, o
               {visual.resolvedTicker ?? 'Pre-token'}
               {item.domain ? ` · ${item.domain}` : ''}
             </span>
+            {hasFeedSourcePlatform(item.sources, 'x') && (
+              <PlatformBadge source="x" label="X source" size={11} className="compact-x-source" />
+            )}
           </div>
         </div>
       </th>

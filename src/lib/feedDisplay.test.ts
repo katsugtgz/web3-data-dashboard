@@ -14,6 +14,7 @@ import {
   formatRiskReasons,
   formatSourceHandle,
   formatSourcesSummary,
+  hasFeedSourcePlatform,
   indexRadarCards,
   matchRadarCard,
   prepareFeedLinks,
@@ -83,6 +84,29 @@ describe('dedupeFeedSources', () => {
         postedAt: 1500,
       },
     ]);
+  });
+});
+
+describe('source-platform provenance', () => {
+  const twitterUrl = 'https://x.com/project_x/status/42';
+  const telegram = { platform: 'telegram', handle: 'alpha_ch', postUrl: 'https://t.me/alpha_ch/101', postedAt: 1000 } as const;
+  const twitter = { platform: 'x', handle: 'project_x', postUrl: twitterUrl, postedAt: 2000 } as const;
+
+  test('an X action link is not X provenance, even if it links to an actual post', () => {
+    const item = makeItem({ sources: [telegram], links: [{ url: twitterUrl, known: false }] });
+    expect(hasFeedSourcePlatform(item.sources, 'x')).toBe(false);
+    expect(hasFeedSourcePlatform(item.sources, 'telegram')).toBe(true);
+  });
+
+  test('keeps mixed provenance and X-only reports without requiring an X action link', () => {
+    const mixed = makeItem({ sources: [telegram, twitter] });
+    const onlyX = makeItem({ sources: [twitter] });
+    expect(hasFeedSourcePlatform(mixed.sources, 'x')).toBe(true);
+    expect(hasFeedSourcePlatform(mixed.sources, 'telegram')).toBe(true);
+    expect(hasFeedSourcePlatform(onlyX.sources, 'x')).toBe(true);
+    expect(hasFeedSourcePlatform(onlyX.sources, 'telegram')).toBe(false);
+    expect(hasFeedSourcePlatform([], 'x')).toBe(false);
+    expect(hasFeedSourcePlatform([{ ...twitter, postUrl: 'javascript:alert(1)' }], 'x')).toBe(false);
   });
 });
 

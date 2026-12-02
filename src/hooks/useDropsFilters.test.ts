@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { FeedItem } from '../../shared/types';
 import {
   buildChainOptions,
+  readDropsHashParams,
   tryCommitPendingDropsHash,
   visibleChainOptions,
   writeDropsHashParams,
@@ -60,6 +61,7 @@ const FILTERED: ParsedHashParams = {
   hideRisk: true,
   minSources: 1,
   sort: 'score',
+  sourcePlatform: 'all',
   query: 'mega',
 };
 
@@ -119,5 +121,24 @@ describe('Drops chain strip', () => {
     ]);
     // A pinned chain inside the top window is not repeated.
     expect(visibleChainOptions(options, false, name => name === 'Chain 1', 8)).toEqual(options.slice(0, 8));
+  });
+});
+
+describe('Drops source platform', () => {
+  test('preserves a valid platform in the shareable hash and removes it on reset', () => {
+    withMockBrowserHash('#drops', (getHash) => {
+      expect(writeDropsHashParams({ ...FILTERED, sourcePlatform: 'x' })).toBe(true);
+      expect(getHash()).toContain('platform=x');
+      expect(readDropsHashParams().sourcePlatform).toBe('x');
+      expect(writeDropsHashParams(FILTERED)).toBe(true);
+      expect(getHash()).not.toContain('platform=');
+      expect(readDropsHashParams().sourcePlatform).toBe('all');
+    });
+  });
+
+  test('ignores unrecognized platform values', () => {
+    withMockBrowserHash('#drops?platform=reddit', () => {
+      expect(readDropsHashParams().sourcePlatform).toBe('all');
+    });
   });
 });
