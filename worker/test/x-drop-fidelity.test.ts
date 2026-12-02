@@ -40,7 +40,26 @@ test('one registration, four observed URLs; distinct campaigns never join its cl
     expect((await ingest(['example','3',registration[0][2]],Date.parse('2028-01-01'))).clusterId).not.toBe(ids[0]);
     expect(parseDropPost(registration[0][2], ['https://unrelated.example/claim'], {postedAt: now}).eventId).toBeUndefined();
     expect(parseDropPost('Variational Season 2: '+registration[0][2], [], {postedAt: now}).eventId).toBeUndefined();
+    // This does not authorize moving existing D1 rows. Replays retain an
+    // existing post's cluster even if its new parser verdict has an event ID.
+    const legacy = await ingest(['archive','999','Old $VAR airdrop points: farm points.']);
+    const replay = await ingest(['archive','999',registration[0][2]]);
+    expect(replay.parsed.eventId).toBe(ids[0]);
+    expect(replay.clusterId).toBe(legacy.clusterId);
+    expect(replay.clusterId).not.toBe(ids[0]);
     const calendar = 'Winter TGE calendar December @variational_io: $VAR in Q4. 32% of supply goes to points holders. @predictdotfun: $PREDICT pushed back. @WireNetwork: $WIRE TGE + mainnet moved to December';
     expect(parseDropPost(calendar).isRelevantDrop).toBe(false);
   } finally { sqlite.close(); }
+});
+
+test('an unrelated issuer cannot borrow a reviewed project identity', () => {
+  const ctx = {postedAt: now};
+  expect(parseDropPost('Our Example airdrop registration terms and conditions are live, unlike Variational.', [], ctx).eventId).toBeUndefined();
+  expect(parseDropPost('Variational did not open airdrop registration or publish terms and conditions.', [], ctx).eventId).toBeUndefined();
+  expect(parseDropPost('Example campaign with $QYRO rewards, alongside QyroLabs.', ['https://example.com/claim'], ctx).project).not.toBe('Qyro Labs');
+});
+test('drop safety retains genuine CJK drops, non-swap offers and direct quests', () => {
+  expect(parseDropPost('Tokenized stocks swap offer: \u7a7a\u6295', ['https://example.com']).isRelevantDrop).toBe(true);
+  expect(parseDropPost('Tokenized equities market share data: 30-day free trial for new users', ['https://example.com']).isRelevantDrop).toBe(true);
+  expect(parseDropPost('TGE calendar: $AAA and $BBB. Start the testnet quest.', ['https://example.com/quest']).isRelevantDrop).toBe(true);
 });

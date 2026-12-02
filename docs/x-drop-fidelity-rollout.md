@@ -1,0 +1,4 @@
+# X drop identity rollout
+The new classifier and event cluster apply to fresh ingestion. Existing post IDs keep their stored cluster ID on replay, and already-published snapshots are not retroactively changed. Replaying a cursor is neither a safe nor sufficient historical repair.
+
+To clean up preexisting aliases, first stage a read-only exact-post audit. Match the Qyro entry, market chatter, and Variational registration by recorded post IDs, text, and URLs; report any unrelated siblings and any reviewed registration cluster already present. Then separately review a dry-run reconciliation that recomputes affected clusters, moves only exact registration members, preserves provenance and unrelated siblings, and allows rollback. Only after approval and staging verification, apply using a bounded batch and verify both production feed sort orders plus a refreshed snapshot. Do not rewrite an entire project or treat calendar entries as registration sources.
