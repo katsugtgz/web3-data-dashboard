@@ -13,7 +13,7 @@ import type {
 import { isGamblingFeedItem, isGamblingPost } from '../../../shared/gamblingFilter';
 import { VAR_REGISTRATION_ID } from './dropIdentity';
 import { sha1Hex } from '../lib/hash';
-import { safeHttpsUrl } from '../lib/url';
+import { parseSafeHttpUrl, safeHttpsUrl } from '../lib/url';
 import {
   evaluateSafety,
   getTrustedSurfCardDomain,
@@ -54,6 +54,8 @@ const SEVEN_DAYS_MS = 7 * 86_400_000;
 const FEED_BATCH_SIZE = 100;
 const FEED_MAX_BATCHES = 5;
 const MAX_CLUSTER_URLS = 32;
+const MAX_FEED_SOURCE_REFS = 10;
+const FEED_SOURCE_PLATFORMS = new Set<FeedSourceRef['platform']>(['telegram', 'x', 'surf', 'sheet', 'feed']);
 
 const fallbackQueues = new WeakMap<D1Database, Map<string, Promise<void>>>();
 
@@ -1283,8 +1285,15 @@ interface LegacyPostRow {
   urls: string;
 }
 
+interface RankedSourceRef {
+  order: number;
+  ref: FeedSourceRef;
+}
+
 interface ClusterPostAgg {
-  sources: FeedSourceRef[];
+  sources: RankedSourceRef[];
+  /** Newest usable reference per platform, including older minority platforms. */
+  sourcePlatformRefs: Map<FeedSourceRef['platform'], RankedSourceRef>;
   /** Emitted postUrls per platform:handle — one newest + one previous, so
    * provenance survives when one handle posts repeatedly into one cluster. */
   sourceUrlCounts: Map<string, number>;
@@ -1296,6 +1305,19 @@ interface ClusterPostAgg {
   oldestPostUrls: string[];
   seenProjectUrls: Set<string>;
   seenPlatformUrls: Set<string>;
+}
+
+function publicSourceRefs(data?: ClusterPostAgg): FeedSourceRef[] {
+  if (!data) return [];
+  const representatives = [...data.sourcePlatformRefs.values()];
+  if (representatives.every(source => data.sources.includes(source))) {
+    return data.sources.map(source => source.ref);
+  }
+  const reserved = new Set(representatives);
+  const remaining = MAX_FEED_SOURCE_REFS - representatives.length;
+  return [...representatives, ...data.sources.filter(source => !reserved.has(source)).slice(0, remaining)]
+    .sort((a, b) => a.order - b.order)
+    .map(source => source.ref);
 }
 
 function parseJsonArray<T>(raw: string): T[] {
@@ -1614,11 +1636,12 @@ export async function queryFeed(
     ]);
 
     const postsByCluster = new Map<string, ClusterPostAgg>();
-    for (const row of postRows.results ?? []) {
+    for (const [order, row] of (postRows.results ?? []).entries()) {
       let entry = postsByCluster.get(row.cluster_id);
       if (!entry) {
         entry = {
           sources: [],
+          sourcePlatformRefs: new Map(),
           sourceUrlCounts: new Map(),
           distinctSourceIds: new Set(),
           minPostedAt: row.posted_at,
@@ -1639,20 +1662,22 @@ export async function queryFeed(
 
       const platform = row.platform ?? 'telegram';
       const handle = row.handle ?? 'unknown';
-      const sourceKey = `${platform}:${handle.toLowerCase()}`;
-      // Keep the newest postUrl per handle plus one previous one, so the feed
-      // card's provenance still points at a real post when a handle posts
-      // repeatedly into the same cluster (dedupe stays bounded per handle).
-      const seenCount = entry.sourceUrlCounts.get(sourceKey) ?? 0;
-      if (seenCount < 2) {
-        entry.sourceUrlCounts.set(sourceKey, seenCount + 1);
-        if (entry.sources.length < 10) {
-          entry.sources.push({
-            platform,
-            handle,
-            postUrl: row.post_url,
-            postedAt: row.posted_at,
-          });
+      // Keep the newest two usable posts per handle, with one representative
+      // for each enabled platform. Both are bounded in memory and taken from
+      // the same query; no extra D1 reads or higher reference cap are needed.
+      const firstForPlatform = FEED_SOURCE_PLATFORMS.has(platform) && !entry.sourcePlatformRefs.has(platform);
+      if (firstForPlatform || entry.sources.length < MAX_FEED_SOURCE_REFS) {
+        const sourceKey = `${platform}:${handle.toLowerCase()}`;
+        const seenCount = entry.sourceUrlCounts.get(sourceKey) ?? 0;
+        const safeUrl = seenCount < 2 ? parseSafeHttpUrl(row.post_url, { allowBareDomain: true }) : null;
+        if (safeUrl?.hostname.includes('.')) {
+          entry.sourceUrlCounts.set(sourceKey, seenCount + 1);
+          const source: RankedSourceRef = {
+            order,
+            ref: { platform, handle, postUrl: row.post_url, postedAt: row.posted_at },
+          };
+          if (firstForPlatform) entry.sourcePlatformRefs.set(platform, source);
+          if (entry.sources.length < MAX_FEED_SOURCE_REFS) entry.sources.push(source);
         }
       }
 
@@ -1740,7 +1765,7 @@ export async function queryFeed(
         if (!anyPostDrop && !matchesSummary) continue;
       }
 
-      const sourceHandles = new Set((postData?.sources ?? []).map(s => s.handle.toLowerCase()));
+      const sourceHandles = new Set((postData?.sources ?? []).map(s => s.ref.handle.toLowerCase()));
       const cleanDomain = domLower && !isPlatformDomain(domLower) ? domLower : undefined;
 
       const selectedUrls = selectFeedLinks(rawUrls, {
@@ -1774,7 +1799,7 @@ export async function queryFeed(
         summary,
         summarySource: c.summary_source,
         links,
-        sources: postData?.sources ?? [],
+        sources: publicSourceRefs(postData),
         sourceCount: postData ? postData.distinctSourceIds.size : c.source_count,
         score: c.score,
         risk: reconciledRisk,
