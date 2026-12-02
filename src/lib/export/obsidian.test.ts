@@ -209,6 +209,20 @@ describe('buildProjectMarkdown injection', () => {
     expect(md).toContain('- [ ] [end\\\\](https://alpha.test/two)');
   });
 
+  test('link destinations percent-encode parentheses in task and project URLs', () => {
+    const md = buildProjectMarkdown(
+      row({
+        url: 'https://alpha.test/docs_(v1)',
+        tasks: [
+          task({ title: 'Wiki', url: 'https://alpha.test/a)![x](https://img.test/p.png)' }),
+        ],
+      }),
+      DASH,
+    );
+    expect(md).toContain('- URL: [https://alpha.test/docs_(v1)](https://alpha.test/docs_%28v1%29)');
+    expect(md).toContain('- [ ] [Wiki](https://alpha.test/a%29![x]%28https://img.test/p.png%29)');
+  });
+
   test('note lines that begin with a list marker, quote, heading or fence are escaped', () => {
     const md = buildProjectMarkdown(row({ notes: '- [ ] fake\n> quote\n# Heading\n```\nplain' }), DASH);
     expect(md).toContain('## Notes\n\\- [ ] fake\n\\> quote\n\\# Heading\n\\```\nplain');
@@ -236,6 +250,13 @@ describe('buildProjectMarkdown injection', () => {
       '---',
       '___',
       '===',
+      '[1]: https://example.com',
+      '<div>raw</div>',
+      '<!-- comment -->',
+      '</p>',
+      '<?xml?>',
+      'a < b',
+      '[inline] text',
     ].join('\n');
     const expected = [
       '1\\. Join Discord',
@@ -258,6 +279,13 @@ describe('buildProjectMarkdown injection', () => {
       '\\---',
       '\\___',
       '\\===',
+      '\\[1]: https://example.com',
+      '\\<div>raw</div>',
+      '\\<!-- comment -->',
+      '\\</p>',
+      '\\<?xml?>',
+      'a < b',
+      '[inline] text',
     ].join('\n');
     const md = buildProjectMarkdown(row({ notes }), DASH);
     expect(md).toContain(`## Notes\n${expected}\n`);
@@ -299,7 +327,7 @@ describe('buildObsidianMarkdown', () => {
 });
 
 describe('untracked rows in the vault', () => {
-  const ghost = () => row({ tracked: false, status: null, statusLabel: '', priorityLabel: '' });
+  const ghost = () => row({ tracked: false, statusLabel: '', priorityLabel: '' });
 
   test('frontmatter status is blank and no status tag is written', () => {
     const md = buildProjectMarkdown(ghost(), '00-Airdrop-Tracker');

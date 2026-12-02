@@ -634,6 +634,11 @@
 
 /* Mobile Refinements (390x844 balanced rows, zero wrapping orphans) */
 @media (max-width: 640px) {
+  /* Reserve space for the async timestamp and X-status suffix so the filter dock stays steady on mobile. */
+  #panel-drops .section-head .note {
+    min-height: 4.5em;
+  }
+
   .dock-primary {
     flex-direction: column;
     align-items: stretch;

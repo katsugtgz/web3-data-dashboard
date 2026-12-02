@@ -1,7 +1,7 @@
 const ORDERED_LIST_RE = /^(\s*\d+)([.)])(?=\s|$)/;
 const THEMATIC_BREAK_RE = /^(\s*)([-*_])(?=(?:\s*\2){2,}\s*$)/;
 const SETEXT_UNDERLINE_RE = /^(\s*)([-=])(?=\2*\s*$)/;
-const BLOCK_MARKER_RE = /^(\s*)([-*+](?=\s|$)|#{1,6}(?=\s|$)|>|`{3,}|~{3,})/;
+const BLOCK_MARKER_RE = /^(\s*)(\[[^\]]*\]:|<(?=[A-Za-z!/?])|[-*+](?=\s|$)|#{1,6}(?=\s|$)|>|`{3,}|~{3,})/;
 
 /**
  * Escapes a leading Markdown block marker so a note line stays a paragraph
@@ -18,4 +18,9 @@ export function escapeMarkdownMarker(line: string): string {
 /** Escapes backslashes and brackets so link text cannot break `[text](url)`. */
 export function escapeMarkdownLinkText(text: string): string {
   return text.replace(/[\\[\]]/g, '\\$&');
+}
+
+/** Percent-encodes parentheses so a URL cannot close `[text](url)` early. */
+export function escapeMarkdownLinkUrl(url: string): string {
+  return url.replace(/\(/g, '%28').replace(/\)/g, '%29');
 }

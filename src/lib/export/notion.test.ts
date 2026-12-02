@@ -207,6 +207,9 @@ describe('buildNotionMarkdown', () => {
       '---',
       '___',
       '===',
+      '[1]: https://example.com',
+      '<div>raw</div>',
+      'a < b',
     ].join('\n');
     const expected = [
       '> 1\\. Join Discord',
@@ -229,8 +232,18 @@ describe('buildNotionMarkdown', () => {
       '> \\---',
       '> \\___',
       '> \\===',
+      '> \\[1]: https://example.com',
+      '> \\<div>raw</div>',
+      '> a < b',
     ].join('\n');
     const md = buildNotionMarkdown(dataset([row({ notes })]));
     expect(md).toContain(expected);
+  });
+
+  test('task link destinations percent-encode parentheses', () => {
+    const md = buildNotionMarkdown(
+      dataset([row({ tasks: [task({ title: 'Docs', url: 'https://example.com/a)_(b)' })] })]),
+    );
+    expect(md).toContain('- [ ] Docs [link](https://example.com/a%29_%28b%29)');
   });
 });

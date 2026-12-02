@@ -122,7 +122,7 @@ export default function App() {
     };
   }, [reconcileDetailCards, reconcileWatchlistCards]);
 
-  const airdropFilters = useAirdropFilters(cards, saved, TYPE_MAP);
+  const airdropFilters = useAirdropFilters(visitedTabs.has('airdrops') ? cards : EMPTY_CARDS, saved, TYPE_MAP);
   const dropsFilters = useDropsFilters(drops.items, controls);
   const { flushHashSync } = dropsFilters;
 

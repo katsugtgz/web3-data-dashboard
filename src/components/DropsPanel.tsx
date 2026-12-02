@@ -327,7 +327,7 @@ export function DropsPanel({
         )}
       </div>
 
-      <DropsFilterDock filters={filters} searchRef={searchRef} />
+      <DropsFilterDock filters={filters} searchRef={searchRef} loading={loading && totalCount === 0} />
 
       <div className="results-bar">
         <p className="note" role="status" id="drops-search-scope">

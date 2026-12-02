@@ -1,5 +1,5 @@
 import { TRACKER_STATUSES, TRACKER_STATUS_LABEL, type TrackerStatus } from '../trackerTypes';
-import { escapeMarkdownMarker } from './markdown';
+import { escapeMarkdownLinkUrl, escapeMarkdownMarker } from './markdown';
 import { sanitizeSpreadsheetCell, type ExportDataset, type ExportRow, type ExportTask } from './model';
 
 /** Column order tuned for Notion's Import -> CSV auto-mapping. */
@@ -117,7 +117,7 @@ function taskLine(task: ExportTask): string {
   // A flattened title cannot start a second checkbox line.
   let line = `${marker} ${flat(task.title)}`;
   if (task.closed) line += ' (closed)';
-  if (task.url) line += ` [link](${task.url})`;
+  if (task.url) line += ` [link](${escapeMarkdownLinkUrl(task.url)})`;
   return line;
 }
 

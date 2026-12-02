@@ -67,8 +67,8 @@ function prefetchStaticSnapshots(): Plugin {
       return [
         {
           tag: 'script',
-          attrs: { src: `${resolvedBase}prefetch-static.js` },
-          injectTo: 'head',
+          attrs: { src: `${resolvedBase}prefetch-static.js`, async: true },
+          injectTo: 'head-prepend',
         },
       ];
     },

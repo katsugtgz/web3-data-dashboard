@@ -1,5 +1,5 @@
 import { TRACKER_STATUS_LABEL, type TrackerStatus } from '../trackerTypes';
-import { escapeMarkdownLinkText, escapeMarkdownMarker } from './markdown';
+import { escapeMarkdownLinkText, escapeMarkdownLinkUrl, escapeMarkdownMarker } from './markdown';
 import type { ExportDataset, ExportRow, ExportTask } from './model';
 import { safeSlug } from './model';
 import { buildZip, utf8, type ZipEntry } from './zip';
@@ -27,8 +27,8 @@ function progressText(row: ExportRow): string {
 function taskLine(task: ExportTask): string {
   const box = task.done ? '- [x]' : '- [ ]';
   const title = flat(task.title);
-  // Backslashes and brackets in link text are escaped so the title cannot close the link early.
-  const text = task.url ? `[${escapeMarkdownLinkText(title)}](${task.url})` : title;
+  // Backslashes, brackets in link text, and parentheses in destinations are escaped so neither can close the link early.
+  const text = task.url ? `[${escapeMarkdownLinkText(title)}](${escapeMarkdownLinkUrl(task.url)})` : title;
   return `${box} ${text}${task.closed ? ' (closed)' : ''}`;
 }
 
@@ -89,7 +89,7 @@ export function buildProjectMarkdown(row: ExportRow, dashboardName: string): str
   meta.push(`- Progress: ${progressText(row)}`);
   if (row.chains) meta.push(`- Chains: ${flat(row.chains)}`);
   if (row.deadline) meta.push(`- Deadline: ${flat(row.deadline)}`);
-  if (row.url) meta.push(`- URL: [${row.url}](${row.url})`);
+  if (row.url) meta.push(`- URL: [${escapeMarkdownLinkText(row.url)}](${escapeMarkdownLinkUrl(row.url)})`);
   meta.push(`- Risk: ${row.risk}`);
   if (updated) meta.push(`- Updated: ${updated}`);
   lines.push(...meta);

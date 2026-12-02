@@ -16,12 +16,23 @@ const MAX_VISIBLE_CHAINS = 8;
 interface Props {
   filters: DropsFiltersState;
   searchRef: RefObject<HTMLInputElement | null>;
+  loading?: boolean;
 }
 
-function DropsChainStrip({ filters }: { filters: DropsFiltersState }) {
+function DropsChainStrip({ filters, loading = false }: { filters: DropsFiltersState; loading?: boolean }) {
   const [showAllChains, setShowAllChains] = useState(false);
 
-  if (filters.chainOptions.length === 0) return null;
+  if (filters.chainOptions.length === 0) {
+    // Keep the chain row's height reserved while the initial feed loads to avoid shifting results below.
+    if (!loading) return null;
+    return (
+      <div className="chipline chain-strip" role="group" aria-label="Filter by chain">
+        <button type="button" className="chip" aria-pressed="true" disabled>
+          All chains
+        </button>
+      </div>
+    );
+  }
 
   const hasOverflow = filters.chainOptions.length > MAX_VISIBLE_CHAINS;
   // A chain past the top window stays one click away while active or curated.
@@ -70,7 +81,7 @@ function DropsChainStrip({ filters }: { filters: DropsFiltersState }) {
   );
 }
 
-export function DropsFilterDock({ filters, searchRef }: Props) {
+export function DropsFilterDock({ filters, searchRef, loading = false }: Props) {
   const showingRisk = !filters.hideRisk;
 
   return (
@@ -207,7 +218,7 @@ export function DropsFilterDock({ filters, searchRef }: Props) {
         ))}
       </div>
 
-      <DropsChainStrip filters={filters} />
+      <DropsChainStrip filters={filters} loading={loading} />
     </div>
   );
 }

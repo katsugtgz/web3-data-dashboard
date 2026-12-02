@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DEFAULT_AGENT_PROFILE } from '../hooks/useAgentProfile';
 import { AppDialogs } from './AppDialogs';
 import { ExportHost } from './ExportHost';
+import { createHookHarness } from './hookTestHarness';
 
 const noop = () => {};
 const emptyIndex = { byName: new Map(), byDomain: new Map(), byTicker: new Map() };
@@ -61,46 +62,18 @@ function renderDialogs(over: Partial<DialogProps> = {}): string {
 
 /** Runs AppDialogs' top-level hooks directly to inspect timer gating and ExportHost props. */
 function inspectDialogs(over: Partial<DialogProps> = {}) {
-  const internals = (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
-  const slots: unknown[] = [];
-  let cursor = 0;
-  let effectFn: (() => void | (() => void)) | null = null;
-
-  const same = (a: readonly unknown[], b: readonly unknown[]) =>
-    a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
-  const dispatcher = {
-    useEffectEvent: (fn: unknown) => fn,
-    useEffect(fn: () => void | (() => void)) {
-      effectFn = fn;
-    },
-    useMemo(fn: () => unknown, deps: readonly unknown[]) {
-      const i = cursor++;
-      const prev = slots[i] as { deps: readonly unknown[]; value: unknown } | undefined;
-      if (!prev || !same(prev.deps, deps)) slots[i] = { deps, value: fn() };
-      return (slots[i] as { value: unknown }).value;
-    },
-  };
+  const harness = createHookHarness();
 
   const renderOnce = (nextOver: Partial<DialogProps> = over) => {
-    cursor = 0;
-    effectFn = null;
-    const prev = internals.H;
-    internals.H = dispatcher;
-    let tree: React.ReactElement<{ children: React.ReactElement[] }>;
-    try {
-      tree = AppDialogs(makeProps(nextOver)) as React.ReactElement<{ children: React.ReactElement[] }>;
-    } finally {
-      internals.H = prev;
-    }
-    const children = React.Children.toArray(tree.props.children) as React.ReactElement<Record<string, unknown>>[];
+    const { result, cleanupsRegistered } = harness.renderWithEffectInfo(
+      () => AppDialogs(makeProps(nextOver)) as React.ReactElement<{ children: React.ReactElement[] }>,
+    );
+    const children = React.Children.toArray(result.props.children) as React.ReactElement<Record<string, unknown>>[];
     const exportHost = children.find(el => el.type === ExportHost);
-    const cleanup = effectFn ? (effectFn as () => void | (() => void))() : undefined;
-    const timerArmed = typeof cleanup === 'function';
-    if (typeof cleanup === 'function') cleanup();
-    return { exportHostProps: exportHost?.props ?? {}, timerArmed };
+    return { exportHostProps: exportHost?.props ?? {}, timerArmed: cleanupsRegistered > 0 };
   };
 
-  return { renderOnce };
+  return { renderOnce, unmount: harness.unmount };
 }
 
 const banners = (html: string) => html.match(/class="toast-banner/g) ?? [];
@@ -158,5 +131,6 @@ describe('AppDialogs toast slot', () => {
     const afterClose = inspector.renderOnce({ exportOpen: false, exportToast, entries, exportHasCurrentView: false });
     expect(afterClose.timerArmed).toBe(true);
     expect(afterClose.exportHostProps.entries).toBe(whileOpen.exportHostProps.entries);
+    inspector.unmount();
   });
 });

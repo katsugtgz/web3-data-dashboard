@@ -44,6 +44,8 @@ const LEGACY_SAVED_KEY = 'icq:saved-projects';
 const LEGACY_TASKS_KEY = 'icq:done-tasks';
 // Set once the legacy keys were folded in, so the upgrade runs one time even across sessions.
 const LEGACY_DONE_KEY = 'radar.tracker.legacy-done';
+// Tombstones for legacy airdrop keys the user untracked while the upgrade stayed pending.
+const LEGACY_DISMISSED_KEY = 'radar.tracker.legacy-dismissed';
 
 function readStringSet(key: string): Set<string> {
   try {
@@ -68,8 +70,25 @@ function legacyUpgradePending(): boolean {
 function markLegacyUpgradeDone(): void {
   try {
     globalThis.localStorage?.setItem(LEGACY_DONE_KEY, '1');
+    globalThis.localStorage?.removeItem(LEGACY_DISMISSED_KEY);
   } catch {
     // Storage can be unavailable; the upgrade simply runs again next session.
+  }
+}
+
+function recordLegacyDismissed(keys: Iterable<string>): void {
+  if (!legacyUpgradePending()) return;
+  try {
+    const dismissed = readStringSet(LEGACY_DISMISSED_KEY);
+    let added = false;
+    for (const key of keys) {
+      if (!key.startsWith('airdrop:') || dismissed.has(key)) continue;
+      dismissed.add(key);
+      added = true;
+    }
+    if (added) globalThis.localStorage?.setItem(LEGACY_DISMISSED_KEY, JSON.stringify([...dismissed]));
+  } catch {
+    // Storage can be unavailable; best effort only.
   }
 }
 
@@ -126,6 +145,7 @@ export function mergeLegacyIntoStore(
   doneTasks: ReadonlySet<string>,
   cards: readonly Card[],
   now: number,
+  dismissed?: ReadonlySet<string>,
 ): { store: TrackerStoreV1; skipped: number } {
   const cardByKey = new Map<string, Card>();
   for (const card of cards) {
@@ -157,6 +177,9 @@ export function mergeLegacyIntoStore(
     const card = cardByKey.get(projectKey);
     const key = `airdrop:${card ? cardStorageKey(card) : projectKey}`;
     const existing = entries[key];
+    if (!existing && dismissed && (dismissed.has(key) || dismissed.has(`airdrop:${projectKey}`))) {
+      continue;
+    }
     if (!existing && size >= MAX_ENTRIES) {
       skippedKeys.add(key);
       continue;
@@ -300,8 +323,9 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
       markLegacyUpgradeDone();
       return;
     }
+    const dismissed = readStringSet(LEGACY_DISMISSED_KEY);
     const now = Date.now();
-    const preview = mergeLegacyIntoStore(storeRef.current, saved, doneTasks, cards, now);
+    const preview = mergeLegacyIntoStore(storeRef.current, saved, doneTasks, cards, now, dismissed);
     if (preview.skipped === 0) {
       markLegacyUpgradeDone();
     } else {
@@ -310,7 +334,7 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
       );
     }
     setState(prev => {
-      const merged = mergeLegacyIntoStore(prev.store, saved, doneTasks, cards, now);
+      const merged = mergeLegacyIntoStore(prev.store, saved, doneTasks, cards, now, dismissed);
       return merged.store === prev.store ? prev : { rev: prev.rev + 1, store: merged.store };
     });
   }, [cards]);
@@ -362,6 +386,7 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
   );
 
   const untrack = useCallback((key: string) => {
+    recordLegacyDismissed([key]);
     setState(prev => {
       if (!prev.store.entries[key]) return prev;
       const entries = { ...prev.store.entries };
@@ -397,11 +422,16 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
 
   const importBackup = useCallback((payload: BackupPayload, mode: 'merge' | 'replace'): number => {
     const result = mode === 'merge' ? mergeBackup(storeRef.current, payload) : entriesFromBackup(payload);
+    if (mode === 'replace') {
+      const removed = Object.keys(storeRef.current.entries).filter(k => !result.store.entries[k]);
+      recordLegacyDismissed(removed);
+    }
     setState(prev => ({ rev: prev.rev + 1, store: result.store }));
     return result.skipped;
   }, []);
 
   const clearAll = useCallback(() => {
+    recordLegacyDismissed(Object.keys(storeRef.current.entries));
     setState(prev => ({ rev: prev.rev + 1, store: { version: 1, entries: {} } }));
   }, []);
 
@@ -414,22 +444,36 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
     });
   }, [drops, radarIndex]);
 
-  // Refreshes catalog metadata for tracked items still present in the live feeds.
-  const snapshots = useMemo(() => {
-    const now = Date.now();
-    const map = new Map<string, TrackedSnapshot>();
-    for (const card of cards) map.set(`airdrop:${cardStorageKey(card)}`, snapshotFromCard(card, now));
-    for (const item of drops) map.set(`drop:${item.id}`, snapshotFromDrop(item, now));
-    return map;
-  }, [cards, drops]);
-
+  // Refreshes catalog metadata only for tracked entries still present in the live feeds.
   useEffect(() => {
-    if (snapshots.size === 0) return;
+    if (cards.length === 0 && drops.length === 0) return;
     setState(prev => {
+      const currentEntries = prev.store.entries;
+      const trackedKeys = Object.keys(currentEntries);
+      if (trackedKeys.length === 0) return prev;
+      const now = Date.now();
+      let cardByKey: Map<string, Card> | null = null;
+      let dropByKey: Map<string, FeedItem> | null = null;
       let changed = false;
-      const entries = { ...prev.store.entries };
-      for (const [key, entry] of Object.entries(prev.store.entries)) {
-        const snapshot = snapshots.get(key);
+      const entries = { ...currentEntries };
+      for (const key of trackedKeys) {
+        const entry = currentEntries[key];
+        let snapshot: TrackedSnapshot | null = null;
+        if (key.startsWith('airdrop:') && cards.length > 0) {
+          if (!cardByKey) {
+            cardByKey = new Map<string, Card>();
+            for (const card of cards) cardByKey.set(`airdrop:${cardStorageKey(card)}`, card);
+          }
+          const card = cardByKey.get(key);
+          if (card) snapshot = snapshotFromCard(card, now);
+        } else if (key.startsWith('drop:') && drops.length > 0) {
+          if (!dropByKey) {
+            dropByKey = new Map<string, FeedItem>();
+            for (const item of drops) dropByKey.set(`drop:${item.id}`, item);
+          }
+          const item = dropByKey.get(key);
+          if (item) snapshot = snapshotFromDrop(item, now);
+        }
         if (!snapshot) continue;
         const refreshed = refreshEntrySnapshot(entry, snapshot);
         if (refreshed !== entry) {
@@ -439,7 +483,7 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
       }
       return changed ? { rev: prev.rev + 1, store: { version: 1, entries } } : prev;
     });
-  }, [snapshots]);
+  }, [cards, drops]);
 
   return {
     entries: state.store.entries,

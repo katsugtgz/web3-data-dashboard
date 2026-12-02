@@ -1,9 +1,8 @@
-import * as React from 'react';
-import type { ReactNode } from 'react';
 import { describe, expect, mock, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as exportModel from '../lib/export/model';
 import { ExportModal, ReplaceConfirm, type ExportModalProps } from './ExportModal';
+import { createHookHarness, type RenderedElement } from './hookTestHarness';
 import { exportFailureToast, restoreToast } from '../lib/export/toasts';
 
 const noop = () => {};
@@ -37,161 +36,27 @@ mock.module('../lib/export/model', () => ({
   },
 }));
 
-type AnyProps = Record<string, any>;
-
-interface RenderedElement {
-  type: string;
-  props: AnyProps;
-  text: string;
-}
-
-function textOf(node: ReactNode): string {
-  if (typeof node === 'string' || typeof node === 'number') return String(node);
-  if (Array.isArray(node)) return node.map(textOf).join('');
-  if (React.isValidElement<AnyProps>(node)) return textOf(node.props.children);
-  return '';
-}
-
-/**
- * Minimal hook + effect runner for interactive ExportModal tests without a DOM.
- * Gives each rendered function component its own hook slot store, runs changed
- * effects after render, and wires element ref objects to focus-recording stubs.
- */
 function createInteractiveModal(props: ExportModalProps) {
-  const internals = (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
-  const stores = new Map<Function, unknown[]>();
-  const pendingEffects: { slots: unknown[]; index: number; fn: () => void | (() => void); deps?: readonly unknown[] }[] = [];
-  const focused: string[] = [];
-
-  const same = (a: readonly unknown[], b: readonly unknown[]) =>
-    a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
-
-  function renderComponent(comp: (p: AnyProps) => ReactNode, compProps: AnyProps): ReactNode {
-    let slots = stores.get(comp);
-    if (!slots) {
-      slots = [];
-      stores.set(comp, slots);
-    }
-    const targetSlots = slots;
-    let cursor = 0;
-    const memo = (fn: () => unknown, deps: readonly unknown[]) => {
-      const i = cursor++;
-      const prev = targetSlots[i] as { deps: readonly unknown[]; value: unknown } | undefined;
-      if (!prev || !same(prev.deps, deps)) targetSlots[i] = { deps, value: fn() };
-      return (targetSlots[i] as { value: unknown }).value;
-    };
-    const dispatcher = {
-      useState(init: unknown) {
-        const i = cursor++;
-        if (!(i in targetSlots)) targetSlots[i] = typeof init === 'function' ? (init as () => unknown)() : init;
-        return [
-          targetSlots[i],
-          (next: unknown) => {
-            targetSlots[i] = typeof next === 'function' ? (next as (v: unknown) => unknown)(targetSlots[i]) : next;
-          },
-        ];
-      },
-      useRef(init: unknown) {
-        const i = cursor++;
-        return (targetSlots[i] ??= { current: init });
-      },
-      useMemo: memo,
-      useCallback: (fn: unknown, deps: readonly unknown[]) => memo(() => fn, deps),
-      useEffect(fn: () => void | (() => void), deps?: readonly unknown[]) {
-        const i = cursor++;
-        const prev = targetSlots[i] as { deps?: readonly unknown[]; cleanup?: void | (() => void) } | undefined;
-        if (!prev || !deps || !prev.deps || !same(prev.deps, deps)) {
-          pendingEffects.push({ slots: targetSlots, index: i, fn, deps });
-        }
-      },
-    };
-    const prev = internals.H;
-    internals.H = dispatcher;
-    try {
-      return comp(compProps);
-    } finally {
-      internals.H = prev;
-    }
-  }
-
-  let activeRefs = new Set<{ current: unknown }>();
-  let mountedComps = new Set<Function>();
-  let elements: RenderedElement[] = [];
-
-  const collect = (
-    node: ReactNode,
-    nextRefs: Set<{ current: unknown }>,
-    nextComps: Set<Function>,
-    out: RenderedElement[],
-  ) => {
-    if (Array.isArray(node)) {
-      node.forEach(child => collect(child, nextRefs, nextComps, out));
-      return;
-    }
-    if (!React.isValidElement<AnyProps>(node)) return;
-    const { type, props: elProps } = node;
-    if (typeof type === 'function') {
-      if (type.name === 'ModalDrawer' && typeof elProps.children === 'function') {
-        collect(elProps.children(noop), nextRefs, nextComps, out);
-      } else if (type.name === 'CopyStatusBanner') {
-        return;
-      } else {
-        nextComps.add(type);
-        collect(renderComponent(type as (p: AnyProps) => ReactNode, elProps), nextRefs, nextComps, out);
-      }
-      return;
-    }
-    if (typeof type === 'string') {
-      const label = type === 'textarea' ? 'textarea' : textOf(elProps.children).trim();
-      out.push({ type, props: elProps, text: label });
-      if (elProps.ref && typeof elProps.ref === 'object' && 'current' in elProps.ref) {
-        const refObj = elProps.ref as { current: unknown };
-        nextRefs.add(refObj);
-        refObj.current = {
-          disabled: Boolean(elProps.disabled),
-          focus: () => {
-            focused.push(`${type}:${label}`);
-          },
-        };
-      }
-      collect(elProps.children, nextRefs, nextComps, out);
-      return;
-    }
-    collect(elProps.children, nextRefs, nextComps, out);
-  };
+  const harness = createHookHarness();
+  let lastFind: ((pred: (el: RenderedElement) => boolean) => RenderedElement) | null = null;
+  let lastElements: RenderedElement[] = [];
 
   const render = () => {
-    pendingEffects.length = 0;
-    const nextRefs = new Set<{ current: unknown }>();
-    const nextComps = new Set<Function>([ExportModal]);
-    const nextElements: RenderedElement[] = [];
-    const tree = renderComponent(ExportModal as (p: AnyProps) => ReactNode, props);
-    collect(tree, nextRefs, nextComps, nextElements);
-    for (const oldComp of mountedComps) {
-      if (!nextComps.has(oldComp)) stores.delete(oldComp);
-    }
-    mountedComps = nextComps;
-    for (const oldRef of activeRefs) {
-      if (!nextRefs.has(oldRef)) oldRef.current = null;
-    }
-    activeRefs = nextRefs;
-    elements = nextElements;
-    for (const effect of pendingEffects) {
-      const prevSlot = effect.slots[effect.index] as { cleanup?: void | (() => void) } | undefined;
-      prevSlot?.cleanup?.();
-      const cleanup = effect.fn();
-      effect.slots[effect.index] = { deps: effect.deps, cleanup };
-    }
-    return elements;
+    const out = harness.renderTree(ExportModal, props, {
+      unwrapRenderProp: ['ModalDrawer'],
+      skipComponents: ['CopyStatusBanner'],
+    });
+    lastElements = out.elements;
+    lastFind = out.find;
+    return lastElements;
   };
 
   const find = (pred: (el: RenderedElement) => boolean) => {
-    const found = elements.find(pred);
-    if (!found) throw new Error('expected element not found');
-    return found;
+    if (!lastFind) throw new Error('render() must be called before find()');
+    return lastFind(pred);
   };
 
-  return { render, find, focused };
+  return { render, find, focused: harness.focused, unmount: harness.unmount };
 }
 
 describe('export failure toast', () => {
@@ -269,6 +134,67 @@ describe('replace restore confirmation', () => {
     confirmFlow.find(el => el.type === 'button' && el.text === 'Replace everything').props.onClick();
     confirmFlow.render();
     expect(confirmFlow.focused).toEqual(['button:Cancel', 'textarea:textarea']);
+
+    const mergeFlow = createInteractiveModal({
+      open: true,
+      onClose: noop,
+      entries: [],
+      cards: [],
+      drops: [],
+      initialTab: 'backup',
+      toast: noop,
+      onExportBackup: () => emptyBackup,
+      onImportBackup: () => 0,
+    });
+    mergeFlow.render();
+    mergeFlow.find(el => el.type === 'textarea').props.onChange({ target: { value: validBackupJson } });
+    mergeFlow.render();
+    await mergeFlow.find(el => el.type === 'button' && el.text === 'Restore').props.onClick();
+    mergeFlow.render();
+    expect(mergeFlow.focused).toEqual(['textarea:textarea']);
+
+    cancelFlow.unmount();
+    confirmFlow.unmount();
+    mergeFlow.unmount();
+  });
+
+  test('preserves pasted backup JSON, restore mode, and pending replace confirmation across format tab switches', async () => {
+    const validBackupJson = JSON.stringify({
+      schema: 'web3-radar-tracker-v1',
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      entries: [],
+    });
+
+    const modal = createInteractiveModal({
+      open: true,
+      onClose: noop,
+      entries: [],
+      cards: [],
+      drops: [],
+      initialTab: 'backup',
+      toast: noop,
+      onExportBackup: () => emptyBackup,
+      onImportBackup: () => 0,
+    });
+    modal.render();
+    modal.find(el => el.type === 'textarea').props.onChange({ target: { value: validBackupJson } });
+    modal.render();
+    modal.find(el => el.type === 'button' && el.text === 'Replace').props.onClick();
+    modal.render();
+    await modal.find(el => el.type === 'button' && el.text === 'Restore').props.onClick();
+    modal.render();
+    expect(modal.find(el => el.type === 'button' && el.text === 'Replace everything')).toBeDefined();
+
+    // Switch away to CSV and back to Backup.
+    modal.find(el => el.type === 'button' && el.text === 'CSV').props.onClick();
+    modal.render();
+    modal.find(el => el.type === 'button' && el.text === 'Backup').props.onClick();
+    modal.render();
+
+    expect(modal.find(el => el.type === 'textarea').props.value).toBe(validBackupJson);
+    expect(modal.find(el => el.type === 'button' && el.text === 'Replace').props['aria-pressed']).toBe(true);
+    expect(modal.find(el => el.type === 'button' && el.text === 'Replace everything')).toBeDefined();
+    modal.unmount();
   });
 });
 

@@ -2861,7 +2861,12 @@ table.demo thead th:first-child {
   gap: 6px;
   width: 100%;
   min-width: 0;
+  min-height: 30px;
   margin-top: 6px;
+}
+
+.kpi-viz:has(.kpi-sparkline) {
+  min-height: 76px;
 }
 
 .kpi-sparkline {

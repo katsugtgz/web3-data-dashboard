@@ -85,20 +85,31 @@ export function ReplaceConfirm({ trackedCount, backupCount, onConfirm, onCancel 
   );
 }
 
+interface BackupDraft {
+  text: string;
+  mode: 'merge' | 'replace';
+  pending: BackupPayload | null;
+}
+
 interface BackupRestoreSectionProps {
   trackedCount: number;
+  draft: BackupDraft;
+  onChangeDraft: (updater: (prev: BackupDraft) => BackupDraft) => void;
   toast: (toast: ToastState) => void;
   onExportBackup: () => BackupPayload;
   onImportBackup: (payload: BackupPayload, mode: 'merge' | 'replace') => number;
 }
 
 /** Backup download and JSON restore tab, including replace confirmation and focus restoration. */
-function BackupRestoreSection({ trackedCount, toast, onExportBackup, onImportBackup }: BackupRestoreSectionProps) {
-  const [restoreText, setRestoreText] = useState('');
-  const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
-  // ponytail: replace asks for confirmation instead of snapshotting the store first;
-  // upgrade path: download the current backup automatically before a replace runs.
-  const [pendingBackup, setPendingBackup] = useState<BackupPayload | null>(null);
+function BackupRestoreSection({
+  trackedCount,
+  draft,
+  onChangeDraft,
+  toast,
+  onExportBackup,
+  onImportBackup,
+}: BackupRestoreSectionProps) {
+  const { text: restoreText, mode: restoreMode, pending: pendingBackup } = draft;
   const restoreBtnRef = useRef<HTMLButtonElement>(null);
   const restoreTextareaRef = useRef<HTMLTextAreaElement>(null);
   const restoreFocusRef = useRef<'button' | 'textarea' | null>(null);
@@ -123,11 +134,8 @@ function BackupRestoreSection({ trackedCount, toast, onExportBackup, onImportBac
 
   const commitRestore = (payload: BackupPayload) => {
     const skipped = onImportBackup(payload, restoreMode);
-    if (pendingBackup !== null || restoreMode === 'replace') {
-      restoreFocusRef.current = 'textarea';
-    }
-    setRestoreText('');
-    setPendingBackup(null);
+    restoreTextareaRef.current?.focus();
+    onChangeDraft(prev => ({ ...prev, text: '', pending: null }));
     toast(restoreToast(payload.entries.length, restoreMode, skipped));
   };
 
@@ -140,15 +148,14 @@ function BackupRestoreSection({ trackedCount, toast, onExportBackup, onImportBac
     }
     // Replace deletes the whole tracker, so it waits for an explicit confirmation.
     if (restoreMode === 'replace') {
-      setPendingBackup(parsed.payload);
+      onChangeDraft(prev => ({ ...prev, pending: parsed.payload }));
       return;
     }
     commitRestore(parsed.payload);
   };
 
   const selectRestoreMode = (mode: 'merge' | 'replace') => {
-    setRestoreMode(mode);
-    setPendingBackup(null);
+    onChangeDraft(prev => ({ ...prev, mode, pending: null }));
   };
 
   return (
@@ -165,8 +172,8 @@ function BackupRestoreSection({ trackedCount, toast, onExportBackup, onImportBac
           rows={4}
           placeholder="Paste the contents of a backup file"
           onChange={event => {
-            setRestoreText(event.target.value);
-            setPendingBackup(null);
+            const nextText = event.target.value;
+            onChangeDraft(prev => ({ ...prev, text: nextText, pending: null }));
           }}
         />
       </label>
@@ -185,7 +192,7 @@ function BackupRestoreSection({ trackedCount, toast, onExportBackup, onImportBac
           onConfirm={() => commitRestore(pendingBackup)}
           onCancel={() => {
             restoreFocusRef.current = 'button';
-            setPendingBackup(null);
+            onChangeDraft(prev => ({ ...prev, pending: null }));
           }}
         />
       ) : (
@@ -219,6 +226,10 @@ export function ExportModal({
   const [includeRisk, setIncludeRisk] = useState(false);
   const [tab, setTab] = useState<FormatTab>(initialTab);
   const [busy, setBusy] = useState(false);
+  // Kept in ExportModal so pasted JSON, mode, and a pending replace survive format tab switches.
+  // ponytail: replace asks for confirmation instead of snapshotting the store first;
+  // upgrade path: download the current backup automatically before a replace runs.
+  const [backupDraft, setBackupDraft] = useState<BackupDraft>({ text: '', mode: 'merge', pending: null });
 
   const effectiveScope: ExportScope = !hasCurrentView && scope === 'filtered' ? 'tracked' : scope;
 
@@ -415,6 +426,8 @@ export function ExportModal({
             {tab === 'backup' && (
               <BackupRestoreSection
                 trackedCount={entries.length}
+                draft={backupDraft}
+                onChangeDraft={setBackupDraft}
                 toast={toast}
                 onExportBackup={onExportBackup}
                 onImportBackup={onImportBackup}
