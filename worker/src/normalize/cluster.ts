@@ -11,6 +11,7 @@ import type {
   TaskType,
 } from '../../../shared/types';
 import { isGamblingFeedItem, isGamblingPost } from '../../../shared/gamblingFilter';
+import { VAR_REGISTRATION_ID } from './dropIdentity';
 import { sha1Hex } from '../lib/hash';
 import { safeHttpsUrl } from '../lib/url';
 import {
@@ -416,7 +417,7 @@ interface FallbackIdentity {
 
 function getFallbackIdentity(parsed: ParsedDrop, postedAt: number): FallbackIdentity | null {
   const hasProjectDomain = Boolean(parsed.projectDomain && !isPlatformDomain(parsed.projectDomain));
-  if (hasProjectDomain || !Number.isFinite(postedAt)) return null;
+  if (parsed.eventId || hasProjectDomain || !Number.isFinite(postedAt)) return null;
   const tickerUpper = parsed.ticker?.toUpperCase();
   if (tickerUpper && !MAJOR_TICKERS.has(tickerUpper)) {
     return { key: `tick:${tickerUpper}`, windowMs: SEVEN_DAYS_MS };
@@ -516,6 +517,7 @@ async function resolveClusterId(
   attempt = 0,
   rejectedClusterId: string | null = null,
 ): Promise<string> {
+  if (parsed.eventId) return parsed.eventId;
   const baseClusterId = await computeClusterId(
     parsed.projectDomain,
     parsed.ticker,
@@ -559,7 +561,7 @@ async function resolveClusterId(
       candidates,
       input.postedAt,
       windowMs,
-      r => r.id !== rejectedClusterId && (r.id === baseClusterId || r.ticker?.toUpperCase() === tickerUpper),
+      r => r.id !== VAR_REGISTRATION_ID && r.id !== rejectedClusterId && (r.id === baseClusterId || r.ticker?.toUpperCase() === tickerUpper),
     );
     if (match) return match.id;
     const windowedId = await mintWindowedClusterId(baseClusterId, input.postedAt, input.postId, attempt);
@@ -625,7 +627,7 @@ async function resolveClusterId(
       candidates,
       input.postedAt,
       windowMs,
-      r => r.id !== rejectedClusterId && (r.id === baseClusterId || normalizeProjectKey(r.project) === normProj),
+      r => r.id !== VAR_REGISTRATION_ID && r.id !== rejectedClusterId && (r.id === baseClusterId || normalizeProjectKey(r.project) === normProj),
     );
     if (match) return match.id;
     const windowedId = await mintWindowedClusterId(baseClusterId, input.postedAt, input.postId, attempt);
@@ -679,6 +681,8 @@ export async function ingestPostIntoCluster(
     preParsed ??
     parseDropPost(input.text, input.htmlUrls ?? [], {
       ...parseCtx,
+      postedAt: input.postedAt,
+      postUrl: input.postUrl,
       sourceLang: input.sourceLang ?? parseCtx.sourceLang,
       surfByDomain: surfIndex.byDomain,
       surfByTicker: surfIndex.byTicker,

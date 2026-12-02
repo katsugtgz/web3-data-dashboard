@@ -596,6 +596,17 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
     hasStrongKeywordBase ||
     CJK_DROP_CORE_RE.test(text) ||
     (hasCjkDropSignal(text) && (urls.length > 0 || hasProjectDomain));
+  // Market comparisons and asset-for-asset swaps sometimes say "eligible
+  // stocks". Eligibility of an asset is not evidence of a giveaway. Keep
+  // actual (including rumored) drops and actionable campaign links.
+  if (/\btokeni[sz]ed\s+(?:stocks|equities)\b/i.test(text) && /\b(?:swap offer|onchain value|market share)\b/i.test(text)
+      && !hasActionableUrlPath && !hasQuestUrl
+      && !STRONG_DROP_SIGNAL_RE.test(text.replace(/\beligib(?:le|ility)\b/gi, ''))) {
+    return { isDrop: false, reason: 'market-commentary' };
+  }
+  if (/\bTGE calendar\b/i.test(text) && new Set(text.match(/\$[A-Z][A-Z0-9]{1,9}\b/g)).size >= 2) {
+    return { isDrop: false, reason: 'newsletter-digest' };
+  }
   const hasMediumKeyword = MEDIUM_DROP_SIGNAL_RE.test(text);
 
   // Hack/exploit stories ("offers attacker 10% bounty") and wire-formatted news
