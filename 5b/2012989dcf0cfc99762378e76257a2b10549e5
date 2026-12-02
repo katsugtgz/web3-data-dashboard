@@ -1,0 +1,28 @@
+worker/src/normalize/cluster.ts
+  h_cc1f32aec57e6b 14,420,520,564,630,684-685
+worker/src/normalize/dropIdentity.ts
+  h_cc1f32aec57e6b 1-23
+worker/src/normalize/parse.ts
+  h_cc1f32aec57e6b 1,129,150,475,479,535
+worker/src/normalize/text.ts
+  h_cc1f32aec57e6b 599-609
+worker/src/sources/feeds.ts
+  h_cc1f32aec57e6b 1827
+worker/src/sources/telegram.ts
+  h_cc1f32aec57e6b 549
+worker/src/sources/x.ts
+  h_cc1f32aec57e6b 735,769
+worker/test/x-drop-fidelity.test.ts
+  h_cc1f32aec57e6b 1-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5b2012989dcf0cfc99762378e76257a2b10549e5",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
