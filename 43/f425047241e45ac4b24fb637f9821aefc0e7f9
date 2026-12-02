@@ -1,0 +1,30 @@
+src/components/CompactDropRow.tsx
+  h_cc1f32aec57e6b 6,15,77-79
+src/components/DropsFilterDock.tsx
+  h_cc1f32aec57e6b 3-9,171-184
+src/components/FeedCard.tsx
+  h_cc1f32aec57e6b 8,274
+src/hooks/useDropsFilters.test.ts
+  h_cc1f32aec57e6b 5,64,126-144
+src/hooks/useDropsFilters.ts
+  h_cc1f32aec57e6b 2,6,47-53,60,65,70,82-83,85,97,197-200,207,211,220,236,241-242
+src/lib/feedDisplay.test.ts
+  h_cc1f32aec57e6b 17,90-112
+src/lib/feedDisplay.ts
+  h_cc1f32aec57e6b 1,4-8
+src/styles/dialogs-markets.css
+  h_cc1f32aec57e6b 1433-1437
+src/styles/feeds.css
+  h_cc1f32aec57e6b 647-650
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "43f425047241e45ac4b24fb637f9821aefc0e7f9",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
