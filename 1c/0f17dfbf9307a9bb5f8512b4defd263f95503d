@@ -1,0 +1,20 @@
+worker/src/normalize/cluster.ts
+  h_cc1f32aec57e6b 16,57-58,1288-1292,1294-1296,1310-1322,1639,1644,1665-1680,1768,1802
+worker/test/feed-determinism.test.ts
+  h_cc1f32aec57e6b 3,89-147
+worker/test/feeds.test.ts
+  h_cc1f32aec57e6b 5,1881-1916
+worker/test/x.test.ts
+  h_cc1f32aec57e6b 4-5,1320-1356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1c0f17dfbf9307a9bb5f8512b4defd263f95503d",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
