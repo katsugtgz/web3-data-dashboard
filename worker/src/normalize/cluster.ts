@@ -1310,7 +1310,8 @@ interface ClusterPostAgg {
 function publicSourceRefs(data?: ClusterPostAgg): FeedSourceRef[] {
   if (!data) return [];
   const representatives = [...data.sourcePlatformRefs.values()];
-  if (representatives.every(source => data.sources.includes(source))) {
+  const listedSources = new Set(data.sources);
+  if (representatives.every(source => listedSources.has(source))) {
     return data.sources.map(source => source.ref);
   }
   const reserved = new Set(representatives);
