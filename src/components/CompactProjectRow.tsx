@@ -12,10 +12,13 @@ import {
 import { buildCardMeta } from '../lib/feedDisplay';
 import { describeBrief } from '../lib/agentBrief';
 import { hostnameLabel, normalizeExternalUrl } from '../lib/format';
+import { trackerKeyForCard } from '../lib/trackerStorage';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import { extractTickerFallback, type ProjectLogoIndex } from '../lib/visualAssets';
 import { DomainPill } from './DomainPill';
 import { ChevronRightIcon, CopyIcon, LockIcon, StarIcon } from './Icons';
 import { Avatar, BadgeChip } from './ProjectCard';
+import { TrackerStatusControl } from './TrackerStatusControl';
 
 interface RowProps {
   card: Card;
@@ -25,9 +28,23 @@ interface RowProps {
   onToggleSaved: (key: string, legacyKey?: string) => void;
   onDetails: (card: Card) => void;
   onCopyBrief: (card: Card) => void;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
-function CompactProjectRow({ card: c, saved, doneTasks, logoIndex, onToggleSaved, onDetails, onCopyBrief }: RowProps) {
+function CompactProjectRow({
+  card: c,
+  saved,
+  doneTasks,
+  logoIndex,
+  onToggleSaved,
+  onDetails,
+  onCopyBrief,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
+}: RowProps) {
   const chains = c.chains?.length ? c.chains : c.chain ? [c.chain] : [];
   const resolvedTicker = extractTickerFallback(c.n, c.t);
   const isRisk = c.b.includes('risk');
@@ -83,6 +100,15 @@ function CompactProjectRow({ card: c, saved, doneTasks, logoIndex, onToggleSaved
         >
           <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
         </button>
+        {onTrackToggle && onStatusChange && (
+          <TrackerStatusControl
+            entry={trackerEntry}
+            tracked={Boolean(trackerEntry)}
+            onToggleTrack={onTrackToggle}
+            onChangeStatus={onStatusChange}
+            name={c.n}
+          />
+        )}
         {isRisk ? (
           <span className="iconbtn is-blocked" title="Brief blocked: high risk" role="img" aria-label="Brief blocked: high risk">
             <LockIcon size={14} />
@@ -114,6 +140,11 @@ interface TableProps {
   onToggleSaved: (key: string, legacyKey?: string) => void;
   onDetails: (card: Card) => void;
   onCopyBrief: (card: Card) => void;
+  /** Tracker entries keyed by `airdrop:<storageKey>`; absent means untracked. */
+  trackerEntries?: Readonly<Record<string, TrackerEntry>>;
+  onTrackCard?: (card: Card) => void;
+  onUntrack?: (key: string) => void;
+  onSetStatus?: (key: string, status: TrackerStatus) => void;
 }
 
 const NUMERIC_COLS = new Set(['TVL', 'APY', 'Reward pool', 'Funding', 'Tasks', 'Score']);
@@ -122,7 +153,19 @@ const COLUMNS = ['Project', 'Tier', 'TVL', 'APY', 'Deadline', 'Reward pool', 'Fu
 const ICON_ONLY_COLS = new Set(['Tier', 'Actions']);
 
 /** Dense one-line-per-project table used by the Compact view on the Airdrops tab. */
-export function CompactProjectsTable({ cards, saved, doneTasks, logoIndex, onToggleSaved, onDetails, onCopyBrief }: TableProps) {
+export function CompactProjectsTable({
+  cards,
+  saved,
+  doneTasks,
+  logoIndex,
+  onToggleSaved,
+  onDetails,
+  onCopyBrief,
+  trackerEntries,
+  onTrackCard,
+  onUntrack,
+  onSetStatus,
+}: TableProps) {
   return (
     <div tabIndex={0} role="region" aria-label="Airdrop projects table" className="table-wrap compact-table-wrap">
       <table className="demo compact-table compact-projects">
@@ -137,18 +180,31 @@ export function CompactProjectsTable({ cards, saved, doneTasks, logoIndex, onTog
           </tr>
         </thead>
         <tbody>
-          {cards.map(card => (
-            <CompactProjectRow
-              key={cardStorageKey(card)}
-              card={card}
-              saved={isCardSaved(saved, card)}
-              doneTasks={doneTasks}
-              logoIndex={logoIndex}
-              onToggleSaved={onToggleSaved}
-              onDetails={onDetails}
-              onCopyBrief={onCopyBrief}
-            />
-          ))}
+          {cards.map(card => {
+            const key = trackerKeyForCard(card);
+            return (
+              <CompactProjectRow
+                key={cardStorageKey(card)}
+                card={card}
+                saved={isCardSaved(saved, card)}
+                doneTasks={doneTasks}
+                logoIndex={logoIndex}
+                onToggleSaved={onToggleSaved}
+                onDetails={onDetails}
+                onCopyBrief={onCopyBrief}
+                trackerEntry={trackerEntries?.[key]}
+                onTrackToggle={
+                  trackerEntries && onTrackCard && onUntrack
+                    ? () => {
+                        if (trackerEntries[key]) onUntrack(key);
+                        else onTrackCard(card);
+                      }
+                    : undefined
+                }
+                onStatusChange={onSetStatus ? status => onSetStatus(key, status) : undefined}
+              />
+            );
+          })}
         </tbody>
       </table>
     </div>

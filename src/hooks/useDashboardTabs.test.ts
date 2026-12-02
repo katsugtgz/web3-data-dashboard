@@ -6,6 +6,7 @@ import {
   isDropsQueryHash,
   isUnknownTabHash,
   safeReplaceHash,
+  slashSearchStaysOnTab,
 } from './useDashboardTabs';
 
 const IDS = TABS.map(tab => tab.id);
@@ -68,6 +69,19 @@ describe('getTabGroupMeta', () => {
 
   test('falls back cleanly to drops for unknown ids', () => {
     expect(getTabGroupMeta('unknown')).toEqual({ id: 'drops', label: 'Drops', group: 'RADAR' });
+  });
+});
+
+describe('slashSearchStaysOnTab', () => {
+  test('keeps "/" on tabs whose search input belongs to a lazily mounted panel', () => {
+    expect(slashSearchStaysOnTab('meta')).toBe(true);
+    expect(slashSearchStaysOnTab('tracker')).toBe(true);
+  });
+
+  test('lets "/" fall back to Drops on every other tab', () => {
+    for (const id of IDS.filter(id => id !== 'meta' && id !== 'tracker')) {
+      expect(slashSearchStaysOnTab(id)).toBe(false);
+    }
   });
 });
 

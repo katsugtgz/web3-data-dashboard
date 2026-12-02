@@ -684,6 +684,16 @@
     flex-shrink: 0;
   }
 
+  /* A tracked card adds the status select, which leaves the title no room; move the actions to their own row. */
+  .project-card .cardrow:has(.tracker-status-select) {
+    flex-wrap: wrap;
+  }
+
+  .project-card .cardrow:has(.tracker-status-select) .card-actions {
+    flex: 1 0 100%;
+    justify-content: flex-end;
+  }
+
   .project-card .gradetip.tier-pill {
     padding: 0 6px;
     font-size: 11px;

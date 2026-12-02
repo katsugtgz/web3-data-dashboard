@@ -21,6 +21,7 @@ interface HeaderProps {
   isLiveApi: boolean;
   isStale: boolean;
   isMarketTab: boolean;
+  localOnly?: boolean;
   resolvedTheme: 'light' | 'dark';
   onRefresh: () => void;
   onOpenContribution: () => void;
@@ -146,10 +147,6 @@ export function DashboardFrame({ header, sidebar, panels, footer, children }: Pr
 
   return (
     <>
-      <a className="skip" href="#main">
-        Skip to content
-      </a>
-
       <div className="app-shell">
         <AppSidebarNav {...sidebar} />
 

@@ -26,8 +26,10 @@ function ymd(updatedAt: number): string {
   return updatedAt ? new Date(updatedAt).toISOString().slice(0, 10) : '';
 }
 
+/** Open tasks only, so the checklist lines up with Tasks Done / Tasks Total. */
 function checklistCell(row: ExportRow): string {
   return row.tasks
+    .filter(task => !task.closed)
     .map(task => `${task.done ? '[x]' : '[ ]'} ${task.title}`)
     .join(' ; ');
 }

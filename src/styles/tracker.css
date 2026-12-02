@@ -29,7 +29,6 @@
 .tracker-priority-select:focus-visible,
 .tracker-filter:focus-visible,
 .tracker-inline-input:focus-visible,
-.tracker-search input:focus-visible,
 .tracker-add-task input:focus-visible {
   outline: var(--focus-outline-width) solid var(--color-accent);
   outline-offset: var(--focus-outline-offset);
@@ -145,6 +144,12 @@
   outline: none;
 }
 
+/* The wrapper draws the focus ring so the borderless input shows one ring, not two. */
+.tracker-search:focus-within {
+  outline: var(--focus-outline-width) solid var(--color-accent);
+  outline-offset: var(--focus-outline-offset);
+}
+
 .tracker-toolbar-actions {
   display: inline-flex;
   align-items: center;
@@ -193,8 +198,11 @@
   opacity: 0.6;
 }
 
+/* Header order: Expand, Project, Status, Priority, Progress, Tier, Wallet, Notes, Updated, Actions. */
 .tracker-table.hide-telemetry .td-num,
-.tracker-table.hide-telemetry .tracker-updated {
+.tracker-table.hide-telemetry .th-num,
+.tracker-table.hide-telemetry .tracker-updated,
+.tracker-table.hide-telemetry thead th:nth-child(9) {
   display: none;
 }
 
@@ -418,8 +426,7 @@
 
 @media (max-width: 720px) {
   .tracker-table.hide-telemetry .tracker-progress-cell,
-  .tracker-table.hide-telemetry td:nth-child(7),
-  .tracker-table.hide-telemetry th:nth-child(7) {
+  .tracker-table.hide-telemetry thead th:nth-child(5) {
     display: none;
   }
 }

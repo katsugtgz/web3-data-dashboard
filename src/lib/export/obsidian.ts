@@ -5,9 +5,19 @@ import { buildZip, utf8, type ZipEntry } from './zip';
 
 const DASHBOARD_NAME = '00-Airdrop-Tracker';
 
-/** YAML double-quoted scalar. Escapes backslashes first, then quotes. */
+/** One line of text: line breaks and control characters become single spaces. */
+function flat(value: string): string {
+  return value.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim();
+}
+
+/** Escape a leading list, quote, heading or code-fence marker so a note line stays a paragraph. */
+function escapeMarker(line: string): string {
+  return line.replace(/^(\s*)([-*+#>`~]|\d+[.)](?=\s))/, '$1\\$2');
+}
+
+/** YAML double-quoted scalar. Flattens control characters, then escapes backslashes and quotes. */
 function quote(value: string): string {
-  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  return `"${flat(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
 function isoDate(ms: number): string {
@@ -20,16 +30,23 @@ function progressText(row: ExportRow): string {
 
 function taskLine(task: ExportTask): string {
   const box = task.done ? '- [x]' : '- [ ]';
-  const title = task.url ? `[${task.title}](${task.url})` : task.title;
-  return `${box} ${title}${task.closed ? ' (closed)' : ''}`;
+  const title = flat(task.title);
+  // Brackets in link text are escaped so the title cannot close the link early.
+  const text = task.url ? `[${title.replace(/[[\]]/g, '\\$&')}](${task.url})` : title;
+  return `${box} ${text}${task.closed ? ' (closed)' : ''}`;
 }
 
 function tableCell(value: string): string {
-  return value.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+  return flat(value).replace(/\|/g, '\\|');
 }
 
 function blockquoteText(value: string): string {
-  return value.replace(/\r?\n/g, ' ').trim();
+  return flat(value);
+}
+
+/** Untracked catalog rows only carry a placeholder status, so they print none. */
+function statusLabel(row: ExportRow): string {
+  return row.tracked ? TRACKER_STATUS_LABEL[row.status] : '';
 }
 
 /** One Obsidian note for a project row. */
@@ -43,11 +60,13 @@ export function buildProjectMarkdown(row: ExportRow, dashboardName: string): str
   lines.push(`title: ${quote(row.project)}`);
   lines.push(`type: ${quote('web3-airdrop')}`);
   lines.push(`source: ${quote(source)}`);
-  lines.push(`status: ${quote(row.status)}`);
+  lines.push(`status: ${quote(row.tracked ? row.status : '')}`);
   if (priority) lines.push(`priority: ${quote(priority)}`);
   if (row.tier) lines.push(`tier: ${quote(row.tier)}`);
   if (row.funding) lines.push(`funding: ${quote(row.funding)}`);
   if (row.walletTag) lines.push(`wallet: ${quote(row.walletTag)}`);
+  if (row.chains) lines.push(`chains: ${quote(row.chains)}`);
+  if (row.deadline) lines.push(`deadline: ${quote(row.deadline)}`);
   lines.push(`progress: ${quote(progressText(row))}`);
   lines.push(`tasks_done: ${row.tasksDone}`);
   lines.push(`tasks_total: ${row.tasksTotal}`);
@@ -56,25 +75,25 @@ export function buildProjectMarkdown(row: ExportRow, dashboardName: string): str
   if (updated) lines.push(`updated: ${quote(updated)}`);
   lines.push('tags:');
   lines.push('  - web3/airdrop');
-  lines.push(`  - status/${row.status}`);
+  if (row.tracked) lines.push(`  - status/${row.status}`);
   if (priority) lines.push(`  - priority/${priority}`);
   lines.push('---');
   lines.push('');
 
-  lines.push(`# ${row.project}`);
+  lines.push(`# ${flat(row.project)}`);
   lines.push('');
 
   const meta: string[] = [];
-  if (row.ticker) meta.push(`- Ticker: ${row.ticker}`);
+  if (row.ticker) meta.push(`- Ticker: ${flat(row.ticker)}`);
   meta.push(`- Source: ${row.source}`);
-  meta.push(`- Status: ${TRACKER_STATUS_LABEL[row.status]}`);
+  if (row.tracked) meta.push(`- Status: ${TRACKER_STATUS_LABEL[row.status]}`);
   if (row.priorityLabel) meta.push(`- Priority: ${row.priorityLabel}`);
-  if (row.tier) meta.push(`- Tier: ${row.tier}`);
-  if (row.funding) meta.push(`- Funding: ${row.funding}`);
-  if (row.walletTag) meta.push(`- Wallet: ${row.walletTag}`);
+  if (row.tier) meta.push(`- Tier: ${flat(row.tier)}`);
+  if (row.funding) meta.push(`- Funding: ${flat(row.funding)}`);
+  if (row.walletTag) meta.push(`- Wallet: ${flat(row.walletTag)}`);
   meta.push(`- Progress: ${progressText(row)}`);
-  if (row.chains) meta.push(`- Chains: ${row.chains}`);
-  if (row.deadline) meta.push(`- Deadline: ${row.deadline}`);
+  if (row.chains) meta.push(`- Chains: ${flat(row.chains)}`);
+  if (row.deadline) meta.push(`- Deadline: ${flat(row.deadline)}`);
   if (row.url) meta.push(`- URL: [${row.url}](${row.url})`);
   meta.push(`- Risk: ${row.risk}`);
   if (updated) meta.push(`- Updated: ${updated}`);
@@ -82,7 +101,9 @@ export function buildProjectMarkdown(row: ExportRow, dashboardName: string): str
   lines.push('');
 
   lines.push('## Notes');
-  lines.push(row.notes.trim() ? row.notes.trim() : '_No notes._');
+  // Each note line is kept on its own line, with block markers escaped so the
+  // note cannot grow headings or checklists.
+  lines.push(row.notes.trim() ? row.notes.trim().split(/\r\n|\r|\n/).map(escapeMarker).join('\n') : '_No notes._');
   lines.push('');
 
   lines.push('## Tasks');
@@ -118,21 +139,26 @@ export function buildObsidianMarkdown(dataset: ExportDataset): string {
   lines.push('| --- | --- | --- | --- | --- |');
   for (const row of dataset.rows) {
     lines.push(
-      `| ${tableCell(row.project)} | ${TRACKER_STATUS_LABEL[row.status]} | ${tableCell(row.priorityLabel || '-')} | ${progressText(row)} | ${tableCell(row.chains || '-')} |`,
+      `| ${tableCell(row.project)} | ${statusLabel(row)} | ${tableCell(row.priorityLabel || '-')} | ${progressText(row)} | ${tableCell(row.chains || '-')} |`,
     );
   }
   lines.push('');
 
-  for (const status of STATUS_ORDER) {
-    const group = dataset.rows.filter(row => row.status === status);
+  const groups: [string, ExportRow[]][] = STATUS_ORDER.map(status => [
+    TRACKER_STATUS_LABEL[status],
+    dataset.rows.filter(row => row.tracked && row.status === status),
+  ]);
+  groups.push(['Untracked', dataset.rows.filter(row => !row.tracked)]);
+  for (const [label, group] of groups) {
     if (group.length === 0) continue;
-    lines.push(`## ${TRACKER_STATUS_LABEL[status]} (${group.length})`);
+    lines.push(`## ${label} (${group.length})`);
     lines.push('');
     for (const row of group) {
-      lines.push(`### ${row.project}`);
+      lines.push(`### ${flat(row.project)}`);
       lines.push('');
+      const status = statusLabel(row);
       lines.push(
-        `> Status: ${TRACKER_STATUS_LABEL[row.status]} | Priority: ${row.priorityLabel || '-'} | Progress: ${progressText(row)} | Chains: ${blockquoteText(row.chains) || '-'}`,
+        `> ${status ? `Status: ${status} | ` : ''}Priority: ${row.priorityLabel || '-'} | Progress: ${progressText(row)} | Chains: ${blockquoteText(row.chains) || '-'}`,
       );
       lines.push(`> Notes: ${blockquoteText(row.notes) || '_No notes._'}`);
       lines.push('');
@@ -151,16 +177,15 @@ function buildDashboard(rows: readonly { row: ExportRow; slug: string }[]): stri
   lines.push('| Project | Status | Priority | Progress | Chains |');
   lines.push('| --- | --- | --- | --- | --- |');
   for (const { row, slug } of rows) {
-    const alias = row.project.replace(/\|/g, '\\|');
+    const alias = tableCell(row.project);
     lines.push(
-      `| [[${slug}|${alias}]] | ${TRACKER_STATUS_LABEL[row.status]} | ${tableCell(row.priorityLabel || '-')} | ${progressText(row)} | ${tableCell(row.chains || '-')} |`,
+      `| [[${slug}|${alias}]] | ${statusLabel(row)} | ${tableCell(row.priorityLabel || '-')} | ${progressText(row)} | ${tableCell(row.chains || '-')} |`,
     );
   }
   lines.push('');
   lines.push('```dataview');
   lines.push('TABLE status AS Status, priority AS Priority, wallet AS Wallet, progress AS Progress, chains AS Chains, deadline AS Deadline');
   lines.push('FROM "projects"');
-  lines.push('WHERE file.folder = this.file.folder');
   lines.push('```');
   return lines.join('\n');
 }

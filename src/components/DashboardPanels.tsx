@@ -3,6 +3,7 @@ import { TABS } from '../../shared/constants';
 import type { Card, FeedItem, MarketSection, MarketSector, Tge } from '../../shared/types';
 import type { AirdropFiltersState } from '../hooks/useAirdropFilters';
 import type { DropsFiltersState } from '../hooks/useDropsFilters';
+import { RADAR_TAB_IDS } from '../hooks/useDashboardTabs';
 import type { ProjectLogoIndex } from '../lib/visualAssets';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { DropsPanel } from './DropsPanel';
@@ -25,10 +26,9 @@ const LazyMarketPanel = lazy(() => import('./MarketPanel').then(m => ({ default:
 
 const LazyMetaPanel = lazy(() => import('./MetaPanel').then(m => ({ default: m.MetaPanel })));
 
-const RADAR_IDS = new Set(['drops', 'airdrops', 'tracker']);
-const RADAR_TABS = TABS.filter(t => RADAR_IDS.has(t.id));
+const RADAR_TABS = TABS.filter(t => RADAR_TAB_IDS.has(t.id));
 const META_TABS = TABS.filter(t => t.id === 'meta');
-const MARKET_TABS = TABS.filter(t => !RADAR_IDS.has(t.id) && t.id !== 'meta');
+const MARKET_TABS = TABS.filter(t => !RADAR_TAB_IDS.has(t.id) && t.id !== 'meta');
 
 const TAB_ICON: Record<string, ComponentType<IconProps>> = {
   drops: ZapIcon,

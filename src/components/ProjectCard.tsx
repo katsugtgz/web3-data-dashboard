@@ -240,12 +240,12 @@ function CardHeader({
         >
           <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
         </button>
-        {onTrackToggle && (
+        {onTrackToggle && onStatusChange && (
           <TrackerStatusControl
             entry={trackerEntry}
             tracked={Boolean(trackerEntry)}
             onToggleTrack={onTrackToggle}
-            onChangeStatus={status => onStatusChange?.(status)}
+            onChangeStatus={onStatusChange}
             name={c.n}
           />
         )}

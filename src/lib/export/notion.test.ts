@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { parseCsv } from './csvTestHelper';
 import type { ExportDataset, ExportRow, ExportTask } from './model';
 import { buildNotionCsv, buildNotionMarkdown } from './notion';
 
@@ -62,19 +63,19 @@ describe('buildNotionCsv', () => {
       row({ key: 'a', project: 'Alpha' }),
       row({ key: 'b', project: 'Beta', notes: 'has, comma and "quote"', chains: 'Base' }),
       row({ key: 'c', project: 'Gamma', tasksTotal: 0, progress: 0, deadline: '' }),
+      row({ key: 'd', project: 'Delta', notes: 'line one\nline two, with comma' }),
     ];
-    const csv = buildNotionCsv(dataset(rows));
-    const lines = csv.split('\r\n').filter(Boolean);
-    const fieldCount = (line: string) => parseCsvLine(line).length;
-    const expected = fieldCount(lines[0]);
-    expect(expected).toBe(15);
-    for (const line of lines.slice(1)) expect(fieldCount(line)).toBe(expected);
+    const parsed = parseCsv(buildNotionCsv(dataset(rows)));
+    expect(parsed[0]).toHaveLength(15);
+    expect(parsed).toHaveLength(rows.length + 1);
+    for (const record of parsed.slice(1)) expect(record).toHaveLength(parsed[0].length);
+    // Quoted line breaks stay inside the Notes cell.
+    expect(parsed[4][12]).toBe('line one\nline two, with comma');
   });
 
   test('a formula-like project name gets a neutralising leading apostrophe', () => {
     const csv = buildNotionCsv(dataset([row({ project: '=1+1' })]));
-    const firstCell = parseCsvLine(csv.split('\r\n')[1])[0];
-    expect(firstCell).toBe("'=1+1");
+    expect(parseCsv(csv)[1][0]).toBe("'=1+1");
   });
 
   test('progress and done reflect task state', () => {
@@ -84,13 +85,16 @@ describe('buildNotionCsv', () => {
         row({ key: 'b', project: 'Unstarted', tasksDone: 0, tasksTotal: 0, progress: 100 }),
       ]),
     );
-    const [, finished, unstarted] = csv.split('\r\n');
-    const f = parseCsvLine(finished);
-    const u = parseCsvLine(unstarted);
+    const [, f, u] = parseCsv(csv);
     expect(f[6]).toBe('100');
     expect(f[7]).toBe('Yes');
     expect(u[6]).toBe('');
     expect(u[7]).toBe('No');
+  });
+
+  test('untracked rows leave the Status cell blank', () => {
+    const csv = buildNotionCsv(dataset([row({ tracked: false, statusLabel: '', priorityLabel: '' })]));
+    expect(parseCsv(csv)[1][1]).toBe('');
   });
 });
 
@@ -143,33 +147,39 @@ describe('buildNotionMarkdown', () => {
     }
     expect(md).toContain('| Total | 2 |');
   });
-});
 
-/** Minimal RFC-4180 parser for the assertions above. */
-function parseCsvLine(line: string): string[] {
-  const fields: string[] = [];
-  let current = '';
-  let quoted = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (quoted) {
-      if (ch === '"' && line[i + 1] === '"') {
-        current += '"';
-        i += 1;
-      } else if (ch === '"') {
-        quoted = false;
-      } else {
-        current += ch;
-      }
-    } else if (ch === '"') {
-      quoted = true;
-    } else if (ch === ',') {
-      fields.push(current);
-      current = '';
-    } else {
-      current += ch;
-    }
-  }
-  fields.push(current);
-  return fields;
-}
+  test('untracked rows sit under Untracked and never count as Pending', () => {
+    const md = buildNotionMarkdown(dataset([row({ key: 'c', project: 'Ghost', tracked: false, statusLabel: '', priorityLabel: '' })]));
+    expect(md).not.toContain('## Pending');
+    expect(md).toContain('## Untracked (1)');
+    expect(md).toContain('| Pending | 0 |');
+    expect(md).toContain('| Untracked | 1 |');
+    expect(md).not.toContain('Status: Pending');
+  });
+
+  test('user text with line breaks or list markers cannot inject structure', () => {
+    const md = buildNotionMarkdown(
+      dataset([
+        row({
+          project: 'Alpha\n## Injected',
+          notes: '- [ ] fake\n> quote\n```',
+          walletTag: 'w\n- [ ] x',
+          tasks: [
+            task({ title: 'Swap\n- [ ] Claim' }),
+            task({ title: 'x](https://evil.test)', url: 'https://example.com/claim' }),
+          ],
+        }),
+      ]),
+    );
+    expect(md).toContain('### Alpha ## Injected');
+    expect(md).toContain('> \\- [ ] fake');
+    expect(md).toContain('> \\> quote');
+    expect(md).toContain('> \\```');
+    expect(md).toContain('Wallet: w - [ ] x');
+    expect(md).toContain('- [ ] Swap - [ ] Claim');
+    expect(md).toContain('- [ ] x](https://evil.test) [link](https://example.com/claim)');
+    // Exactly the two task lines start a checkbox.
+    expect(md.match(/^- \[[ x]\] /gm)).toHaveLength(2);
+    expect(md).not.toContain('\n## Injected');
+  });
+});

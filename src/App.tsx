@@ -173,6 +173,7 @@ export default function App() {
     airdropsFailed: airdrops.failed,
     airdropsIsLiveApi: airdrops.isLiveApi,
     cardsCount: cards.length,
+    trackerCount: tracker.count,
   });
   const activeTabMeta = getTabGroupMeta(tab);
 
@@ -181,11 +182,12 @@ export default function App() {
   const { trackerProps, visibleCardKeys, visibleDropIds } = useTrackerWiring({
     tracker,
     searchRef: trackerSearchRef,
-    renderedCards: airdropFilters.renderedCards,
-    renderedDrops: dropsFilters.rendered,
+    tab,
+    filteredCards: airdropFilters.visible,
+    filteredDrops: dropsFilters.visible,
     onOpenExport: openExport,
     onSelectTab: handleSelectTab,
-    onBackupDone: message => exportDialog.setToast(message),
+    onBackupDone: exportDialog.setToast,
   });
 
   return (
@@ -213,6 +215,7 @@ export default function App() {
           isLiveApi: headerIsLiveApi,
           isStale: headerStale,
           isMarketTab,
+          localOnly: tab === 'tracker',
           resolvedTheme: theme.resolved,
           onRefresh: refresh,
           onOpenContribution: handleOpenContribution,
@@ -302,6 +305,7 @@ export default function App() {
         onStatusDrop={status => dropsDetail && tracker.setStatus(trackerKeyForDrop(dropsDetail, radarIndex), status)}
         exportOpen={exportDialog.open}
         exportScope={exportDialog.scope}
+        exportTab={exportDialog.tab}
         exportToast={exportDialog.toast}
         onExportToast={exportDialog.setToast}
         onDismissExportToast={() => exportDialog.setToast(null)}

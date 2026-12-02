@@ -92,35 +92,47 @@ function escapePipes(value: string): string {
   return value.replace(/\|/g, '\\|');
 }
 
+/** One line of text: line breaks and control characters become single spaces. */
+function flat(value: string): string {
+  return value.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim();
+}
+
+/** Escape a leading list, quote, heading or code-fence marker so a note line stays a paragraph. */
+function escapeMarker(line: string): string {
+  return line.replace(/^(\s*)([-*+#>`~]|\d+[.)](?=\s))/, '$1\\$2');
+}
+
 function metadataLine(row: ExportRow): string {
   const parts: string[] = [];
   if (row.statusLabel) parts.push(`Status: ${row.statusLabel}`);
   if (row.priorityLabel) parts.push(`Priority: ${row.priorityLabel}`);
   if (row.source) parts.push(`Source: ${row.source}`);
-  if (row.tier) parts.push(`Tier: ${row.tier}`);
-  if (row.chains) parts.push(`Chains: ${row.chains}`);
-  if (row.walletTag) parts.push(`Wallet: ${row.walletTag}`);
+  if (row.tier) parts.push(`Tier: ${flat(row.tier)}`);
+  if (row.chains) parts.push(`Chains: ${flat(row.chains)}`);
+  if (row.walletTag) parts.push(`Wallet: ${flat(row.walletTag)}`);
   if (row.tasksTotal > 0) parts.push(`Progress: ${row.tasksDone}/${row.tasksTotal}`);
-  if (row.deadline) parts.push(`Deadline: ${row.deadline}`);
+  if (row.deadline) parts.push(`Deadline: ${flat(row.deadline)}`);
   if (row.url) parts.push(`URL: ${row.url}`);
   return parts.length > 0 ? `> ${parts.join(' | ')}` : '';
 }
 
 function taskLine(task: ExportTask): string {
   const marker = task.done ? '- [x]' : '- [ ]';
-  let line = `${marker} ${task.title}`;
+  // A flattened title cannot start a second checkbox line.
+  let line = `${marker} ${flat(task.title)}`;
   if (task.closed) line += ' (closed)';
   if (task.url) line += ` [link](${task.url})`;
   return line;
 }
 
 function projectBlock(row: ExportRow): string[] {
-  const block: string[] = [`### ${escapePipes(row.project)}`];
+  const block: string[] = [`### ${escapePipes(flat(row.project))}`];
   const meta = metadataLine(row);
   if (meta) block.push(meta);
   if (row.risk !== 'OK') block.push(`> Risk flag: ${row.risk}`);
   if (row.notes) {
-    for (const line of row.notes.split(/\r?\n/)) block.push(`> ${line}`);
+    // Note lines keep their own line inside a quote, with block markers escaped.
+    for (const line of row.notes.split(/\r\n|\r|\n/)) block.push(`> ${escapeMarker(line)}`);
   }
   for (const task of row.tasks) block.push(taskLine(task));
   return block;
@@ -134,20 +146,30 @@ export function buildNotionMarkdown(dataset: ExportDataset): string {
     `Generated ${isoDay(dataset.generatedAt)} from ${dataset.rows.length} projects, scope: ${dataset.scope}.`,
   ]);
 
+  // Untracked catalog rows only carry a placeholder status, so they are counted apart.
   const counts = new Map<TrackerStatus, number>();
-  for (const row of dataset.rows) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+  let untracked = 0;
+  for (const row of dataset.rows) {
+    if (row.tracked) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+    else untracked += 1;
+  }
   const summary = ['| Status | Count |', '| --- | --- |'];
   for (const status of TRACKER_STATUSES) {
     summary.push(`| ${TRACKER_STATUS_LABEL[status]} | ${counts.get(status) ?? 0} |`);
   }
+  if (untracked > 0) summary.push(`| Untracked | ${untracked} |`);
   summary.push(`| Total | ${dataset.rows.length} |`);
   regions.push(summary);
 
-  for (const status of SECTION_ORDER) {
-    const rows = dataset.rows.filter(row => row.status === status);
-    if (rows.length === 0) continue;
-    const section: string[] = [`## ${TRACKER_STATUS_LABEL[status]} (${rows.length})`];
-    for (const row of rows) section.push(...projectBlock(row));
+  const groups: [string, ExportRow[]][] = SECTION_ORDER.map(status => [
+    TRACKER_STATUS_LABEL[status],
+    dataset.rows.filter(row => row.tracked && row.status === status),
+  ]);
+  groups.push(['Untracked', dataset.rows.filter(row => !row.tracked)]);
+  for (const [label, group] of groups) {
+    if (group.length === 0) continue;
+    const section: string[] = [`## ${label} (${group.length})`];
+    for (const row of group) section.push(...projectBlock(row));
     regions.push(section);
   }
 

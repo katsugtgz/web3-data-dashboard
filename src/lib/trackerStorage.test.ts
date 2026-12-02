@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Card, FeedItem } from '../../shared/types';
+import type { TrackerEntry } from './trackerTypes';
 import {
   addCustomTask,
   applyAutoStatus,
@@ -10,12 +11,14 @@ import {
   entryProgress,
   entryTaskProjectKey,
   isAirdropKey,
+  MAX_ENTRIES,
   mergeBackup,
   migrateLegacyWatchlist,
   parseBackup,
   parseTrackerStore,
   reconcileDropLinks,
   removeCustomTask,
+  resetStatus,
   serializeTrackerStore,
   setNotes,
   setPriority,
@@ -23,6 +26,7 @@ import {
   setWalletTag,
   snapshotFromCard,
   snapshotFromDrop,
+  syncAutoStatus,
   toggleCustomTask,
   toggleTaskKey,
   trackerKeyForCard,
@@ -151,6 +155,46 @@ describe('status transitions', () => {
     const entry = { ...emptyEntry('drop:x', 'skipped', snapshotFromDrop(drop(), NOW), NOW) };
     expect(applyAutoStatus(entry, 2, 2, NOW + 1).status).toBe('skipped');
   });
+
+  test('status re-derives from the entry itself, counting open snapshot tasks and custom tasks', () => {
+    const snapshot = { ...snapshotFromCard(card(), NOW), tasks: [
+      { key: 'a', title: 'A', type: 'x' },
+      { key: 'b', title: 'B', type: 'x', closed: true },
+    ] };
+    const done = { ...emptyEntry('airdrop:surf-42', 'done', snapshot, NOW), doneTaskKeys: ['a'] };
+    expect(syncAutoStatus({ ...done, status: 'ongoing' }, NOW + 1).status).toBe('done');
+    expect(syncAutoStatus({ ...done, doneTaskKeys: [] }, NOW + 1).status).toBe('pending');
+    const withCustom = addCustomTask({ ...done, doneTaskKeys: [] }, 'extra', NOW + 1);
+    expect(syncAutoStatus(withCustom, NOW + 2).status).toBe('pending');
+    expect(syncAutoStatus(toggleCustomTask(withCustom, withCustom.customTasks[0].id, NOW + 2), NOW + 2).status).toBe('ongoing');
+    expect(syncAutoStatus({ ...done, statusManual: true, status: 'claimed' }, NOW + 1).status).toBe('claimed');
+  });
+
+  test('resetting status clears the manual override and re-derives', () => {
+    const snapshot = { ...snapshotFromCard(card(), NOW), tasks: [{ key: 'a', title: 'A', type: 'x' }] };
+    const manual = setStatus({ ...emptyEntry('airdrop:surf-42', 'pending', snapshot, NOW), doneTaskKeys: ['a'] }, 'skipped', NOW + 1);
+    const reset = resetStatus(manual, NOW + 2);
+    expect(reset.statusManual).toBe(false);
+    expect(reset.status).toBe('done');
+  });
+
+  test('un-ticking a task records a tombstone and ticking again clears it', () => {
+    const entry = { ...emptyEntry('airdrop:surf-42', 'pending', snapshotFromCard(card(), NOW), NOW), doneTaskKeys: ['a'] };
+    const off = toggleTaskKey(entry, 'a', NOW + 1);
+    expect(off.doneTaskKeys).toEqual([]);
+    expect(off.doneTaskTombstones).toEqual(['a']);
+    const on = toggleTaskKey(off, 'a', NOW + 2);
+    expect(on.doneTaskKeys).toEqual(['a']);
+    expect(on.doneTaskTombstones).toEqual([]);
+  });
+
+  test('parse defaults tombstone fields on entries stored before they existed', () => {
+    const entry = emptyEntry('drop:x', 'pending', snapshotFromDrop(drop(), NOW), NOW);
+    const raw = JSON.stringify({ version: 1, entries: { 'drop:x': entry } });
+    const parsed = parseTrackerStore(raw).entries['drop:x'];
+    expect(parsed.doneTaskTombstones).toEqual([]);
+    expect(parsed.customTaskTombstones).toEqual([]);
+  });
 });
 
 describe('field editing', () => {
@@ -184,11 +228,12 @@ describe('field editing', () => {
   test('progress counts catalog and custom tasks', () => {
     const item = drop({ steps: ['a', 'b'] });
     const entry = emptyEntry('drop:x', 'pending', snapshotFromDrop(item, NOW), NOW);
-    const withCustom = toggleCustomTask(addCustomTask(entry, 'extra', NOW), entry.customTasks[0]?.id ?? '', NOW);
+    const added = addCustomTask(entry, 'extra', NOW);
+    const withCustom = toggleCustomTask(added, added.customTasks[0].id, NOW);
     const progress = entryProgress(toggleTaskKey(withCustom, entry.snapshot.tasks![0].key, NOW), new Set(), 2);
-    expect(progress.done).toBe(1);
+    expect(progress.done).toBe(2);
     expect(progress.total).toBe(3);
-    expect(progress.percent).toBe(33);
+    expect(progress.percent).toBe(67);
   });
 });
 
@@ -227,6 +272,40 @@ describe('store parsing', () => {
       entries: { 'drop:x': { ...entry, snapshot: { ...entry.snapshot, url: 'javascript:alert(1)' } } },
     });
     expect(parseTrackerStore(raw).entries['drop:x'].snapshot.url).toBeNull();
+  });
+
+  test('out-of-range timestamps are clamped into the valid Date range on parse', () => {
+    const entry = emptyEntry('drop:x', 'pending', snapshotFromDrop(drop(), NOW), NOW);
+    const raw = JSON.stringify({
+      version: 1,
+      entries: {
+        'drop:x': {
+          ...entry,
+          addedAt: -5,
+          updatedAt: 9e15,
+          snapshot: { ...entry.snapshot, capturedAt: Number.MAX_VALUE },
+        },
+      },
+    });
+    const parsed = parseTrackerStore(raw).entries['drop:x'];
+    expect(parsed.addedAt).toBe(0);
+    expect(parsed.updatedAt).toBe(8.64e15);
+    expect(parsed.snapshot.capturedAt).toBe(8.64e15);
+    expect(() => new Date(parsed.updatedAt).toISOString()).not.toThrow();
+  });
+
+  test('backup entries with out-of-range timestamps are clamped too', () => {
+    const entry = emptyEntry('drop:x', 'pending', snapshotFromDrop(drop(), NOW), NOW);
+    const raw = JSON.stringify({
+      schema: 'web3-radar-tracker-v1',
+      exportedAt: '2026-12-01T00:00:00Z',
+      entries: [{ ...entry, updatedAt: 1e20, snapshot: { ...entry.snapshot, capturedAt: -1 } }],
+    });
+    const parsed = parseBackup(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payload.entries[0].updatedAt).toBe(8.64e15);
+    expect(parsed.payload.entries[0].snapshot.capturedAt).toBe(0);
   });
 });
 
@@ -299,6 +378,43 @@ describe('drop to airdrop reconciliation', () => {
     const store = reconcileDropLinks({ version: 1, entries: { 'drop:drop-1': entry } }, [drop({ radarId: 'surf-42' })], index);
     expect(Object.keys(store.entries)).toEqual(['airdrop:surf-42']);
   });
+
+  test('a newer auto drop status never displaces a manual status on the airdrop entry', () => {
+    const index = new Map([['surf-42', card()]]);
+    const dropEntry = emptyEntry('drop:drop-1', 'pending', snapshotFromDrop(drop({ radarId: 'surf-42' }), NOW), NOW + 500);
+    const cardEntry = setStatus(emptyEntry('airdrop:surf-42', 'pending', snapshotFromCard(card(), NOW), NOW - 10), 'claimed', NOW - 5);
+    const store = reconcileDropLinks(
+      { version: 1, entries: { 'drop:drop-1': dropEntry, 'airdrop:surf-42': cardEntry } },
+      [drop({ radarId: 'surf-42' })],
+      index,
+    );
+    const merged = store.entries['airdrop:surf-42'];
+    expect(merged.status).toBe('claimed');
+    expect(merged.statusManual).toBe(true);
+  });
+
+  test('when neither side is manual the merged status is re-derived from the merged checklist', () => {
+    const index = new Map([['surf-42', card()]]);
+    const snapshot = snapshotFromCard(card(), NOW);
+    const dropEntry = { ...emptyEntry('drop:drop-1', 'done', snapshot, NOW), doneTaskKeys: [] };
+    const cardEntry = {
+      ...emptyEntry('airdrop:surf-42', 'ongoing', snapshot, NOW - 10),
+      doneTaskKeys: snapshot.tasks!.map(t => t.key),
+    };
+    const store = reconcileDropLinks(
+      { version: 1, entries: { 'drop:drop-1': dropEntry, 'airdrop:surf-42': cardEntry } },
+      [drop({ radarId: 'surf-42' })],
+      index,
+    );
+    expect(store.entries['airdrop:surf-42'].status).toBe('done');
+  });
+
+  test('a padded radar id still folds the drop entry', () => {
+    const index = new Map([['surf-42', card()]]);
+    const entry = emptyEntry('drop:drop-1', 'pending', snapshotFromDrop(drop({ radarId: ' surf-42 ' }), NOW), NOW);
+    const store = reconcileDropLinks({ version: 1, entries: { 'drop:drop-1': entry } }, [drop({ radarId: ' surf-42 ' })], index);
+    expect(Object.keys(store.entries)).toEqual(['airdrop:surf-42']);
+  });
 });
 
 describe('backup and restore', () => {
@@ -339,18 +455,137 @@ describe('backup and restore', () => {
       { version: 1, entries: { 'airdrop:surf-42': older } },
       { schema: 'web3-radar-tracker-v1', exportedAt: '2026-12-01T00:00:00Z', entries: [newer] },
     );
-    const result = merged.entries['airdrop:surf-42'];
-    expect(result.status).toBe('done');
+    const result = merged.store.entries['airdrop:surf-42'];
     expect(result.notes).toBe('new');
     expect(result.doneTaskKeys.sort()).toEqual(['a', 'b']);
   });
 
+  test('merge re-derives an auto status from the merged checklist', () => {
+    const snapshot = snapshotFromCard(card(), NOW);
+    const [firstKey, secondKey] = snapshot.tasks!.map(t => t.key);
+    const older = { ...emptyEntry('airdrop:surf-42', 'pending', snapshot, NOW), doneTaskKeys: [firstKey] };
+    const newer = { ...emptyEntry('airdrop:surf-42', 'ongoing', snapshot, NOW + 100), doneTaskKeys: [secondKey] };
+    const merged = mergeBackup(
+      { version: 1, entries: { 'airdrop:surf-42': older } },
+      { schema: 'web3-radar-tracker-v1', exportedAt: '2026-12-01T00:00:00Z', entries: [newer] },
+    );
+    expect(merged.store.entries['airdrop:surf-42'].status).toBe('done');
+  });
+
+  test('merge keeps a manual status from whichever side has it', () => {
+    const snapshot = snapshotFromCard(card(), NOW);
+    const olderManual = setStatus({ ...emptyEntry('airdrop:surf-42', 'pending', snapshot, NOW), doneTaskKeys: [] }, 'claimed', NOW + 1);
+    const newerAuto = { ...emptyEntry('airdrop:surf-42', 'done', snapshot, NOW + 100), doneTaskKeys: snapshot.tasks!.map(t => t.key) };
+    const merged = mergeBackup(
+      { version: 1, entries: { 'airdrop:surf-42': olderManual } },
+      { schema: 'web3-radar-tracker-v1', exportedAt: '2026-12-01T00:00:00Z', entries: [newerAuto] },
+    );
+    expect(merged.store.entries['airdrop:surf-42'].status).toBe('claimed');
+    expect(merged.store.entries['airdrop:surf-42'].statusManual).toBe(true);
+  });
+
+  test('an un-tick recorded on the newer side survives merging an older backup', () => {
+    const snapshot = snapshotFromCard(card(), NOW);
+    const taskKey = snapshot.tasks![0].key;
+    const older = { ...emptyEntry('airdrop:surf-42', 'ongoing', snapshot, NOW), doneTaskKeys: [taskKey] };
+    const newer = { ...emptyEntry('airdrop:surf-42', 'pending', snapshot, NOW + 100), doneTaskKeys: [], doneTaskTombstones: [taskKey] };
+    const merged = mergeBackup(
+      { version: 1, entries: { 'airdrop:surf-42': newer } },
+      { schema: 'web3-radar-tracker-v1', exportedAt: '2026-12-01T00:00:00Z', entries: [older] },
+    );
+    expect(merged.store.entries['airdrop:surf-42'].doneTaskKeys).toEqual([]);
+  });
+
+  test('a tick on the older side survives merge unless the newer side removed it', () => {
+    const snapshot = snapshotFromCard(card(), NOW);
+    const taskKey = snapshot.tasks![0].key;
+    const older = { ...emptyEntry('airdrop:surf-42', 'ongoing', snapshot, NOW), doneTaskKeys: [taskKey] };
+    const newer = { ...emptyEntry('airdrop:surf-42', 'pending', snapshot, NOW + 100), doneTaskKeys: [] };
+    const merged = mergeBackup(
+      { version: 1, entries: { 'airdrop:surf-42': newer } },
+      { schema: 'web3-radar-tracker-v1', exportedAt: '2026-12-01T00:00:00Z', entries: [older] },
+    );
+    expect(merged.store.entries['airdrop:surf-42'].doneTaskKeys).toEqual([taskKey]);
+  });
+
+  test('ticking a removed task again clears its tombstone so a later merge keeps it', () => {
+    const snapshot = snapshotFromCard(card(), NOW);
+    const taskKey = snapshot.tasks![0].key;
+    const older = { ...emptyEntry('airdrop:surf-42', 'ongoing', snapshot, NOW), doneTaskKeys: [taskKey] };
+    const current = {
+      ...emptyEntry('airdrop:surf-42', 'pending', snapshot, NOW + 100),
+      doneTaskKeys: [taskKey],
+      doneTaskTombstones: [],
+    };
+    const merged = mergeBackup(
+      { version: 1, entries: { 'airdrop:surf-42': current } },
+      { schema: 'web3-radar-tracker-v1', exportedAt: '2026-12-01T00:00:00Z', entries: [older] },
+    );
+    expect(merged.store.entries['airdrop:surf-42'].doneTaskKeys).toEqual([taskKey]);
+  });
+
+  test('a removed custom task is not resurrected by an older backup', () => {
+    const snapshot = snapshotFromCard(card(), NOW);
+    const withTask = addCustomTask(emptyEntry('airdrop:surf-42', 'pending', snapshot, NOW), 'extra', NOW);
+    const id = withTask.customTasks[0].id;
+    const older = { ...withTask, updatedAt: NOW };
+    const newer = { ...removeCustomTask(withTask, id, NOW + 100), customTaskTombstones: [id] };
+    const merged = mergeBackup(
+      { version: 1, entries: { 'airdrop:surf-42': newer } },
+      { schema: 'web3-radar-tracker-v1', exportedAt: '2026-12-01T00:00:00Z', entries: [older] },
+    );
+    expect(merged.store.entries['airdrop:surf-42'].customTasks).toEqual([]);
+  });
+
+  test('the newer side wins the done flag when a custom task exists on both sides', () => {
+    const snapshot = snapshotFromCard(card(), NOW);
+    const withTask = addCustomTask(emptyEntry('airdrop:surf-42', 'pending', snapshot, NOW), 'extra', NOW);
+    const id = withTask.customTasks[0].id;
+    const olderTicked = toggleCustomTask({ ...withTask, updatedAt: NOW }, id, NOW + 1);
+    const newerUnticked = { ...withTask, updatedAt: NOW + 100 };
+    const merged = mergeBackup(
+      { version: 1, entries: { 'airdrop:surf-42': newerUnticked } },
+      { schema: 'web3-radar-tracker-v1', exportedAt: '2026-12-01T00:00:00Z', entries: [olderTicked] },
+    );
+    expect(merged.store.entries['airdrop:surf-42'].customTasks[0].done).toBe(false);
+  });
+
   test('replace builds a store from the payload only', () => {
-    const store = entriesFromBackup({
+    const { store, skipped } = entriesFromBackup({
       schema: 'web3-radar-tracker-v1',
       exportedAt: '2026-12-01T00:00:00Z',
       entries: [entry],
     });
     expect(Object.keys(store.entries)).toEqual(['airdrop:surf-42']);
+    expect(skipped).toBe(0);
+  });
+
+  test('merge into a full store leaves new backup entries out and counts them', () => {
+    const full: Record<string, TrackerEntry> = {};
+    for (let i = 0; i < MAX_ENTRIES; i += 1) full[`drop:d-${i}`] = emptyEntry(`drop:d-${i}`, 'pending', snapshotFromDrop(drop(), NOW), NOW);
+    const incoming = [emptyEntry('drop:extra', 'pending', snapshotFromDrop(drop(), NOW), NOW), full['drop:d-0']];
+    const result = mergeBackup(
+      { version: 1, entries: full },
+      { schema: 'web3-radar-tracker-v1', exportedAt: '2026-12-01T00:00:00Z', entries: incoming },
+    );
+    expect(result.skipped).toBe(1);
+    expect(Object.keys(result.store.entries)).toHaveLength(MAX_ENTRIES);
+    expect(result.store.entries['drop:d-0']).toBeDefined();
+    expect(result.store.entries['drop:extra']).toBeUndefined();
+  });
+
+  test('replace keeps the newest entries up to the cap and counts the rest', () => {
+    const incoming = Array.from({ length: MAX_ENTRIES + 1 }, (_, i) =>
+      emptyEntry(`drop:d-${i}`, 'pending', snapshotFromDrop(drop(), NOW), NOW + i),
+    );
+    const { store, skipped } = entriesFromBackup({
+      schema: 'web3-radar-tracker-v1',
+      exportedAt: '2026-12-01T00:00:00Z',
+      entries: incoming,
+    });
+    expect(skipped).toBe(1);
+    expect(Object.keys(store.entries)).toHaveLength(MAX_ENTRIES);
+    expect(store.entries[`drop:d-${MAX_ENTRIES}`]).toBeDefined();
+    expect(store.entries['drop:d-0']).toBeUndefined();
   });
 });

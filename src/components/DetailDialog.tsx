@@ -413,6 +413,93 @@ interface BodyProps {
   onStatusChange?: (status: TrackerStatus) => void;
 }
 
+/** Avatar, title, ticker/rank/tier chips, save button, and the risk badges. */
+function DetailDialogHead({
+  card,
+  icon,
+  chains,
+  resolvedTicker,
+  saved,
+  logoIndex,
+  onToggleSaved,
+  onDismiss,
+}: {
+  card: Card;
+  icon: string;
+  chains: readonly string[];
+  resolvedTicker: string | null;
+  saved: boolean;
+  logoIndex?: ProjectLogoIndex | null;
+  onToggleSaved: (name: string, legacyKey?: string) => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="dlg-sticky-head">
+      <div className="dlg-head">
+        <div className="dlg-title-group">
+          <EntityAvatar
+            key={icon || card.n}
+            name={card.n}
+            allowReviewedMark={!card.b.includes('risk')}
+            img={card.img}
+            ticker={resolvedTicker}
+            url={card.url}
+            chain={chains[0]}
+            source={card.source}
+            sectionId="airdrops"
+            logoIndex={logoIndex}
+            size={44}
+            shape="rounded"
+            className="dlg-entity-avatar"
+          />
+          <div className="dlg-title-meta">
+            <h2 id="detail-title">{card.n}</h2>
+            <div className="dlg-subtitle">
+              {resolvedTicker ? (
+                <CryptoTickerPill ticker={resolvedTicker} size={13} />
+              ) : (
+                <span className="dlg-token-status mono">{cardStatusLabel(card)}</span>
+              )}
+              <span className="dlg-meta-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="dlg-meta-item mono">Rank #{card.r}</span>
+              <span className="dlg-meta-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className={`gradetip dlg-tier-pill ${card.g}`}>Tier {card.g}</span>
+              <DomainPill verified={card.verifiedDomain} domain={cardDomainHost(card)} />
+            </div>
+          </div>
+        </div>
+        <div className="dlg-head-actions">
+          <button
+            type="button"
+            className="chip dlg-save-btn"
+            aria-pressed={saved}
+            onClick={() => onToggleSaved(cardStorageKey(card), cardLegacyStorageKey(card))}
+          >
+            <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
+            <span>{saved ? 'Saved' : 'Save'}</span>
+          </button>
+          <button type="button" className="dlg-x" onClick={onDismiss} aria-label="Close details">
+            <XIcon size={16} />
+          </button>
+        </div>
+      </div>
+
+      {(card.b.length > 0 || card.x) && (
+        <div className="badges dlg-head-badges">
+          {card.b.map(k => (
+            <BadgeChip key={k} k={k} riskLabel={card.riskLabel} />
+          ))}
+          {card.x && <span className="codechip">{card.x}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DetailDialogBody({
   card,
   fit,
@@ -441,84 +528,31 @@ function DetailDialogBody({
 
   return (
     <div className="dlg-inner">
-      <div className="dlg-sticky-head">
-        <div className="dlg-head">
-          <div className="dlg-title-group">
-            <EntityAvatar
-              key={icon || card.n}
-              name={card.n}
-              allowReviewedMark={!card.b.includes('risk')}
-              img={card.img}
-              ticker={resolvedTicker}
-              url={card.url}
-              chain={chains[0]}
-              source={card.source}
-              sectionId="airdrops"
-              logoIndex={logoIndex}
-              size={44}
-              shape="rounded"
-              className="dlg-entity-avatar"
-            />
-            <div className="dlg-title-meta">
-              <h2 id="detail-title">{card.n}</h2>
-              <div className="dlg-subtitle">
-                {resolvedTicker ? (
-                  <CryptoTickerPill ticker={resolvedTicker} size={13} />
-                ) : (
-                  <span className="dlg-token-status mono">
-                    {cardStatusLabel(card)}
-                  </span>
-                )}
-                <span className="dlg-meta-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span className="dlg-meta-item mono">Rank #{card.r}</span>
-                <span className="dlg-meta-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span className={`gradetip dlg-tier-pill ${card.g}`}>Tier {card.g}</span>
-                <DomainPill verified={card.verifiedDomain} domain={cardDomainHost(card)} />
-              </div>
-            </div>
-          </div>
-          <div className="dlg-head-actions">
-            <button
-              type="button"
-              className="chip dlg-save-btn"
-              aria-pressed={saved}
-              onClick={() => onToggleSaved(cardStorageKey(card), cardLegacyStorageKey(card))}
-            >
-              <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
-              <span>{saved ? 'Saved' : 'Save'}</span>
-            </button>
-            {onTrackToggle && (
-              <TrackerStatusControl
-                entry={trackerEntry}
-                tracked={Boolean(trackerEntry)}
-                onToggleTrack={onTrackToggle}
-                onChangeStatus={status => onStatusChange?.(status)}
-                name={card.n}
-                variant="header"
-              />
-            )}
-            <button type="button" className="dlg-x" onClick={onDismiss} aria-label="Close details">
-              <XIcon size={16} />
-            </button>
-          </div>
-        </div>
-
-        {(card.b.length > 0 || card.x) && (
-          <div className="badges dlg-head-badges">
-            {card.b.map(k => (
-              <BadgeChip key={k} k={k} riskLabel={card.riskLabel} />
-            ))}
-            {card.x && <span className="codechip">{card.x}</span>}
-          </div>
-        )}
-      </div>
+      <DetailDialogHead
+        card={card}
+        icon={icon}
+        chains={chains}
+        resolvedTicker={resolvedTicker}
+        saved={saved}
+        logoIndex={logoIndex}
+        onToggleSaved={onToggleSaved}
+        onDismiss={onDismiss}
+      />
 
       <div className="dlg-scroll-body">
         <CopyStatusBanner status={copyStatus} />
+
+        {onTrackToggle && onStatusChange && (
+          <div className="dlg-tracker-bar">
+            <TrackerStatusControl
+              entry={trackerEntry}
+              tracked={Boolean(trackerEntry)}
+              onToggleTrack={onTrackToggle}
+              onChangeStatus={onStatusChange}
+              name={card.n}
+            />
+          </div>
+        )}
 
         <ParticipationFacts card={card} />
         <BriefActions<Card>

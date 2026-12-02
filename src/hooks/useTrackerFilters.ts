@@ -68,7 +68,6 @@ export interface TrackerFilterState {
   wallet: string;
   query: string;
   sort: TrackerSortKey;
-  rows: TrackerViewRow[];
   visible: TrackerViewRow[];
   counts: Record<TrackerStatus | 'total', number>;
   walletTags: string[];
@@ -149,9 +148,13 @@ export function useTrackerFilters(rows: readonly TrackerViewRow[]): TrackerFilte
     return [...tags].sort((a, b) => a.localeCompare(b));
   }, [rows]);
 
+  // A wallet tag vanishes once its last entry is retagged or removed. Fall back to
+  // 'all' then so the list never goes empty for a tag the dropdown cannot show.
+  const activeWallet = walletTags.includes(wallet) ? wallet : '';
+
   const visible = useMemo(
-    () => sortRows(filterTrackerViewRows(rows, { status, source, priority, wallet, query }), sort),
-    [rows, status, source, priority, wallet, query, sort],
+    () => sortRows(filterTrackerViewRows(rows, { status, source, priority, wallet: activeWallet, query }), sort),
+    [rows, status, source, priority, activeWallet, query, sort],
   );
 
   const resetFilters = useCallback(() => {
@@ -166,14 +169,13 @@ export function useTrackerFilters(rows: readonly TrackerViewRow[]): TrackerFilte
     status,
     source,
     priority,
-    wallet,
+    wallet: activeWallet,
     query,
     sort,
-    rows: [...rows],
     visible,
     counts,
     walletTags,
-    hasAnyFilter: status !== 'all' || source !== 'all' || priority !== 'all' || wallet !== '' || query !== '',
+    hasAnyFilter: status !== 'all' || source !== 'all' || priority !== 'all' || activeWallet !== '' || query.trim() !== '',
     setStatus,
     setSource,
     setPriority,

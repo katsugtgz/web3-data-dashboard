@@ -57,7 +57,11 @@ export interface TrackerEntry {
   notes: string;
   /** Keys created by `taskStorageKey(projectKey, title, type, occurrence)`. */
   doneTaskKeys: string[];
+  /** Catalog task keys the user un-ticked, so an older backup merge cannot resurrect them. */
+  doneTaskTombstones?: string[];
   customTasks: CustomTask[];
+  /** Custom task ids the user removed, so an older backup merge cannot resurrect them. */
+  customTaskTombstones?: string[];
   addedAt: number;
   updatedAt: number;
   snapshot: TrackedSnapshot;
@@ -87,7 +91,7 @@ export const TRACKER_STATUS_LABEL: Record<TrackerStatus, string> = {
   skipped: 'Skipped',
 };
 
-/** Pipe-delimited list for spreadsheet dropdown validation. */
+/** Comma-delimited status labels for spreadsheet dropdown validation. */
 export const TRACKER_STATUS_CSV = TRACKER_STATUSES.map(s => TRACKER_STATUS_LABEL[s]).join(',');
 
 export const TRACKER_PRIORITIES: readonly Exclude<TrackerPriority, ''>[] = ['high', 'medium', 'low'];
@@ -98,7 +102,7 @@ export const TRACKER_PRIORITY_LABEL: Record<Exclude<TrackerPriority, ''>, string
   low: 'Low',
 };
 
-/** Pipe-delimited list for spreadsheet dropdown validation. */
+/** Comma-delimited priority labels for spreadsheet dropdown validation. */
 export const TRACKER_PRIORITY_CSV = TRACKER_PRIORITIES.map(p => TRACKER_PRIORITY_LABEL[p]).join(',');
 
 export const EMPTY_TRACKER_STORE: TrackerStoreV1 = { version: 1, entries: {} };

@@ -73,13 +73,18 @@ export interface BuildDatasetInput {
 const RISK_LABEL = { ok: 'OK', warn: 'WARN', risk: 'RISK' } as const;
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
 
+/** Removes XML-illegal control characters. */
+export function stripControlChars(value: string): string {
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+}
+
 /**
  * Neutralizes spreadsheet formula injection. Escapes any cell whose first
  * character (after leading whitespace) could start a formula in Excel or
  * Google Sheets; control characters are stripped first.
  */
 export function sanitizeSpreadsheetCell(value: string): string {
-  const cleaned = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+  const cleaned = stripControlChars(value);
   const lead = cleaned.replace(/^\s+/, '');
   if (FORMULA_PREFIX_RE.test(lead)) return `'${cleaned}`;
   return cleaned;
@@ -164,6 +169,16 @@ function rowFromEntry(entry: TrackerEntry): ExportRow {
 function rowFromCard(card: Card, entry: TrackerEntry | undefined, now: number): ExportRow {
   if (entry) return rowFromEntry(entry);
   const snapshot = snapshotFromCard(card, now);
+  const tasks: ExportTask[] = (snapshot.tasks ?? []).map(task => ({
+    project: snapshot.name,
+    title: task.title,
+    kind: 'Catalog' as const,
+    type: task.type,
+    done: false,
+    cost: typeof task.cost === 'number' && Number.isFinite(task.cost) ? task.cost : null,
+    closed: task.closed === true,
+    url: sanitizeUrl(task.url),
+  }));
   return {
     key: trackerKeyForCard(card),
     project: snapshot.name,
@@ -184,18 +199,9 @@ function rowFromCard(card: Card, entry: TrackerEntry | undefined, now: number): 
     url: sanitizeUrl(snapshot.url),
     updatedAt: 0,
     tasksDone: 0,
-    tasksTotal: snapshot.tasks?.length ?? 0,
+    tasksTotal: tasks.filter(t => !t.closed).length,
     progress: 0,
-    tasks: (snapshot.tasks ?? []).map(task => ({
-      project: snapshot.name,
-      title: task.title,
-      kind: 'Catalog' as const,
-      type: task.type,
-      done: false,
-      cost: typeof task.cost === 'number' && Number.isFinite(task.cost) ? task.cost : null,
-      closed: task.closed === true,
-      url: sanitizeUrl(task.url),
-    })),
+    tasks,
   };
 }
 
@@ -295,8 +301,9 @@ export function buildDataset(input: BuildDatasetInput): ExportDataset {
         hiddenRiskCount += 1;
         continue;
       }
-      // A tracked drop that already folded into a curated card must not overwrite it.
-      if (rows.has(key) && rows.get(key)?.tracked) continue;
+      // A drop folded into a card already in the map must not overwrite that
+      // card row and drop its catalog tasks, unless the drop itself is tracked.
+      if (rows.has(key) && !entry) continue;
       rows.set(key, rowFromDrop(item, entry, now));
     }
   }

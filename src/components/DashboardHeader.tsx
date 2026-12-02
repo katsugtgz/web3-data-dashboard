@@ -14,6 +14,8 @@ interface Props {
   isLiveApi: boolean;
   isStale?: boolean;
   isMarketTab?: boolean;
+  /** The tab shows local state (Tracker): the pill gives the count, not a feed status. */
+  localOnly?: boolean;
   resolvedTheme: 'light' | 'dark';
   onRefresh: () => void;
   onOpenContribution: () => void;
@@ -74,6 +76,7 @@ export function DashboardHeader({
   failed,
   isLiveApi,
   isStale = false,
+  localOnly = false,
   resolvedTheme,
   onRefresh,
   onOpenContribution,
@@ -124,6 +127,10 @@ export function DashboardHeader({
         <div className="top-controls">
           {isMeta ? (
             <div className="feed-pill">Curated</div>
+          ) : localOnly ? (
+            <div className="feed-pill" role="status">
+              {cardCount} tracked
+            </div>
           ) : (
             <FeedStatusPill
               cardCount={cardCount}

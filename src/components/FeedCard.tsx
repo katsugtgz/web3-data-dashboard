@@ -282,14 +282,13 @@ function FeedCardHead({
           </span>
         )}
         <RiskBadge level={item.risk.level} notes={riskNotes} />
-        {onTrackToggle && (
+        {onTrackToggle && onStatusChange && (
           <TrackerStatusControl
             entry={trackerEntry}
             tracked={Boolean(trackerEntry)}
             onToggleTrack={onTrackToggle}
-            onChangeStatus={status => onStatusChange?.(status)}
+            onChangeStatus={onStatusChange}
             name={title}
-            variant="row"
           />
         )}
         {item.curated ? (

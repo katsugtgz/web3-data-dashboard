@@ -231,6 +231,10 @@ function DropsBody({
           onDetails={onSelectDetail}
           onCopyBrief={onCopyBrief}
           onOpenRadar={onOpenRadar}
+          trackerEntries={trackerEntries}
+          onTrackDrop={onTrackDrop}
+          onUntrack={onUntrack}
+          onSetStatus={onSetStatus}
         />
       ) : (
         <div className="grid">

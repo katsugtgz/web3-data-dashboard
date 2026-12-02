@@ -1,58 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { buildProjectsCsv, buildSheetsTsv, buildTasksCsv } from './csv';
+import { parseCsv } from './csvTestHelper';
 import type { ExportDataset, ExportRow, ExportTask } from './model';
-
-/** Minimal RFC-4180 reader for the tests: handles quotes, doubled quotes, CRLF. */
-function parseCsv(text: string): string[][] {
-  const body = text.endsWith('\r\n') ? text.slice(0, -2) : text;
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let inQuotes = false;
-  let i = 0;
-  while (i < body.length) {
-    const ch = body[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (body[i + 1] === '"') {
-          field += '"';
-          i += 2;
-          continue;
-        }
-        inQuotes = false;
-        i += 1;
-        continue;
-      }
-      field += ch;
-      i += 1;
-      continue;
-    }
-    if (ch === '"') {
-      inQuotes = true;
-      i += 1;
-      continue;
-    }
-    if (ch === ',') {
-      row.push(field);
-      field = '';
-      i += 1;
-      continue;
-    }
-    if (ch === '\r' && body[i + 1] === '\n') {
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = '';
-      i += 2;
-      continue;
-    }
-    field += ch;
-    i += 1;
-  }
-  row.push(field);
-  rows.push(row);
-  return rows;
-}
 
 function task(overrides: Partial<ExportTask>): ExportTask {
   return {
@@ -115,6 +64,12 @@ describe('buildProjectsCsv', () => {
     }
   });
 
+  test('untracked rows print a blank Status in the CSV and the TSV', () => {
+    const ghost = dataset([row({ tracked: false, status: 'pending', statusLabel: '', priorityLabel: '' })]);
+    expect(parseCsv(buildProjectsCsv(ghost))[1][1]).toBe('');
+    expect(buildSheetsTsv(ghost).split('\r\n')[1].split('\t')[1]).toBe('');
+  });
+
   test('checklist cell marks done and open tasks', () => {
     const parsed = parseCsv(
       buildProjectsCsv(
@@ -128,6 +83,20 @@ describe('buildProjectsCsv', () => {
     expect(parsed[1][17]).toBe('[x] Bridge ; [ ] Swap');
   });
 
+  test('closed tasks are left out of the checklist, matching Tasks Total', () => {
+    const parsed = parseCsv(
+      buildProjectsCsv(
+        dataset([
+          row({
+            tasks: [task({ done: true, title: 'Bridge' }), task({ title: 'Swap' }), task({ title: 'Ghost', closed: true })],
+          }),
+        ]),
+      ),
+    );
+    expect(parsed[1][4]).toBe('2');
+    expect(parsed[1][17]).toBe('[x] Bridge ; [ ] Swap');
+  });
+
   test('header and row column counts match', () => {
     const parsed = parseCsv(buildProjectsCsv(dataset([row({})])));
     expect(parsed[0]).toHaveLength(18);
@@ -136,6 +105,11 @@ describe('buildProjectsCsv', () => {
 });
 
 describe('buildTasksCsv', () => {
+  test("a custom task titled =1+1 exports as '=1+1", () => {
+    const parsed = parseCsv(buildTasksCsv(dataset([row({ tasks: [task({ title: '=1+1', kind: 'Custom', type: '' })] })])));
+    expect(parsed[1][1]).toBe("'=1+1");
+  });
+
   test('header and row column counts match', () => {
     const parsed = parseCsv(buildTasksCsv(dataset([row({})])));
     expect(parsed[0]).toHaveLength(8);

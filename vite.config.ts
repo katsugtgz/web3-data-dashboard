@@ -7,7 +7,7 @@ import { createDevLocalhostCspPlugin } from './src/lib/devCsp';
 
 const BASE = process.env.VITE_BASE || (process.env.GITHUB_ACTIONS ? '/web3-data-dashboard/' : '/');
 
-function buildPrefetchScript(base: string): string {
+export function buildPrefetchScript(base: string): string {
   const urls = {
     feed: `${base}data/feed.json`,
     airdrops: `${base}data/airdrops.json`,
@@ -22,6 +22,8 @@ function buildPrefetchScript(base: string): string {
     "  var tab = location.hash.slice(1).split('?')[0];",
     `  var markets = ${JSON.stringify(TABS.filter(t => !['drops','airdrops','meta','tracker'].includes(t.id)).map(t => t.id))};`,
     "  var key = tab === 'meta' ? null : tab === 'airdrops' ? 'airdrops' : markets.includes(tab) ? 'markets' : 'feed';",
+    // The Tracker reads both radar feeds.
+    "  if (tab === 'tracker') return { feed: load(u.feed), airdrops: load(u.airdrops) };",
     '  return key ? { [key]: load(u[key]) } : {};',
     `})(${JSON.stringify(urls)});`,
     '',

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Card, FeedItem } from '../../../shared/types';
 import { buildDataset, exportStem, safeSlug, sanitizeSpreadsheetCell, sanitizeUrl } from './model';
-import { emptyEntry, setNotes, setPriority, setWalletTag, snapshotFromCard, snapshotFromDrop } from '../trackerStorage';
+import { emptyEntry, setNotes, setPriority, setWalletTag, snapshotFromCard, snapshotFromDrop, toggleTaskKey } from '../trackerStorage';
 
 const NOW = 1_700_000_000_000;
 
@@ -111,6 +111,19 @@ describe('dataset scopes', () => {
     expect(dataset.rows[0].project).toBe('Alpha');
   });
 
+  test('an untracked drop linked through radarId keeps the untracked card row', () => {
+    const dataset = buildDataset({
+      scope: 'all',
+      entries: {},
+      cards: [card()],
+      drops: [drop({ radarId: 'surf-1' })],
+      now: NOW,
+    });
+    expect(dataset.rows).toHaveLength(1);
+    expect(dataset.rows[0].source).toBe('Airdrop');
+    expect(dataset.rows[0].tasks.map(t => t.title)).toEqual(['Claim', 'Old']);
+  });
+
   test('RISK items are excluded from catalog scopes but tracked ones stay', () => {
     const risky = card({ id: 'surf-9', n: 'Risky', b: ['risk'] });
     const without = buildDataset({ scope: 'all', entries: {}, cards: [card(), risky], now: NOW });
@@ -146,8 +159,20 @@ describe('dataset scopes', () => {
     const entry = emptyEntry('airdrop:surf-1', 'pending', snapshotFromCard(card(), NOW), NOW);
     const dataset = buildDataset({ scope: 'tracked', entries: { 'airdrop:surf-1': entry }, now: NOW });
     expect(dataset.rows[0].tasksTotal).toBe(1);
+    expect(dataset.rows[0].tasksDone).toBe(0);
+    expect(dataset.rows[0].progress).toBe(0);
     expect(dataset.rows[0].tasks[0].closed).toBe(false);
     expect(dataset.rows[0].tasks[1].closed).toBe(true);
+  });
+
+  test('tasksDone and progress count only done open tasks', () => {
+    const base = emptyEntry('airdrop:surf-1', 'pending', snapshotFromCard(card(), NOW), NOW);
+    const [openTask, closedTask] = snapshotFromCard(card(), NOW).tasks ?? [];
+    const entry = toggleTaskKey(toggleTaskKey(base, openTask!.key, NOW), closedTask!.key, NOW);
+    const dataset = buildDataset({ scope: 'tracked', entries: { 'airdrop:surf-1': entry }, now: NOW });
+    expect(dataset.rows[0].tasksDone).toBe(1);
+    expect(dataset.rows[0].tasksTotal).toBe(1);
+    expect(dataset.rows[0].progress).toBe(100);
   });
 
   test('drop rows carry step tasks and a resolved link', () => {
@@ -156,6 +181,12 @@ describe('dataset scopes', () => {
     expect(dataset.rows[0].tasks).toHaveLength(1);
     expect(dataset.rows[0].tasks[0].kind).toBe('Drop Step');
     expect(dataset.rows[0].url).toBe('https://beta.test/q');
+  });
+
+  test('untracked rows count only open tasks, like tracked rows', () => {
+    const dataset = buildDataset({ scope: 'all', entries: {}, cards: [card()], drops: [drop()], now: NOW });
+    expect(dataset.rows.find(r => r.project === 'Alpha')?.tasksTotal).toBe(1);
+    expect(dataset.rows.find(r => r.project === 'Beta')?.tasksTotal).toBe(1);
   });
 
   test('status label is empty for untracked catalog rows', () => {

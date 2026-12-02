@@ -9,7 +9,8 @@ export interface TabGroupMeta {
   group: NavGroup;
 }
 
-const RADAR_TAB_IDS = new Set(['drops', 'airdrops', 'tracker']);
+/** Tabs under the sidebar's RADAR heading. */
+export const RADAR_TAB_IDS = new Set(['drops', 'airdrops', 'tracker']);
 
 /** Maps a tab id to its display label and sidebar section group. */
 export function getTabGroupMeta(tabId: string): TabGroupMeta {
@@ -167,7 +168,8 @@ export function useDashboardTabs({ searchRefs, isModalOpen }: DashboardTabsInput
       if (targetInput) {
         targetInput.focus();
       } else {
-        if (tab === 'meta') return; // The lazily loaded search input may not exist yet.
+        // The lazily loaded search input may not exist yet.
+        if (slashSearchStaysOnTab(tab)) return;
         selectTab('drops');
         requestAnimationFrame(() => searchRefs.drops.current?.focus());
       }
@@ -192,6 +194,14 @@ export function useDashboardTabs({ searchRefs, isModalOpen }: DashboardTabsInput
   );
 
   return { tab, visitedTabs, tabRefs, tabbarRef, selectTab, onTabKey };
+}
+
+/**
+ * Tabs whose search input is rendered by a lazily mounted panel. When "/" finds
+ * no input on one of them, the shortcut stays put instead of jumping to Drops.
+ */
+export function slashSearchStaysOnTab(tab: string): boolean {
+  return tab === 'meta' || tab === 'tracker';
 }
 
 /** Matches the layout.css breakpoint where AppSidebarNav becomes a vertical rail. */

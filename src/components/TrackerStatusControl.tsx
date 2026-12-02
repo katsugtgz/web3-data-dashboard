@@ -10,30 +10,22 @@ interface Props {
   onChangeStatus: (status: TrackerStatus) => void;
   /** Names the entity in accessible labels. */
   name: string;
-  /** Compact renders the star plus a status select only. */
-  variant?: 'card' | 'row' | 'header';
 }
 
 /**
  * Track star plus color-coded status select, shared by cards, compact rows, and
- * detail drawers. Untracked items show only the star.
+ * detail dialogs. Untracked items show only the star. The label stays constant;
+ * `aria-pressed` carries the tracked state.
  */
-export function TrackerStatusControl({
-  entry,
-  tracked,
-  onToggleTrack,
-  onChangeStatus,
-  name,
-  variant = 'card',
-}: Props) {
+export function TrackerStatusControl({ entry, tracked, onToggleTrack, onChangeStatus, name }: Props) {
   const status = entry?.status ?? 'pending';
   return (
-    <span className={`tracker-control tracker-control-${variant}`}>
+    <span className="tracker-control">
       <button
         type="button"
         className={`iconbtn starbtn${tracked ? ' is-tracked' : ''}`}
         aria-pressed={tracked}
-        aria-label={tracked ? `Stop tracking ${name}` : `Track ${name}`}
+        aria-label={`Track ${name}`}
         title={tracked ? 'Stop tracking' : 'Track in Tracker'}
         onClick={onToggleTrack}
       >

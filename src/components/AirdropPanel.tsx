@@ -237,6 +237,10 @@ function ProjectList({
         onToggleSaved={onToggleSaved}
         onDetails={onSelectDetail}
         onCopyBrief={onCopyBrief}
+        trackerEntries={trackerEntries}
+        onTrackCard={onTrackCard}
+        onUntrack={onUntrack}
+        onSetStatus={onSetStatus}
       />
     );
   }

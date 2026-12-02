@@ -4,16 +4,22 @@ import type { ExportScope } from '../lib/export/model';
 import { exportStem } from '../lib/export/model';
 import { downloadBlob } from '../lib/clipboard';
 import type { TrackerPanelProps } from '../components/TrackerPanel';
+import type { FormatTab } from '../components/ExportModal';
+import type { ToastState } from '../components/Toast';
+import { trackerKeyForCard } from '../lib/trackerStorage';
 import type { TrackerApi } from './useTracker';
 
 interface Input {
   tracker: TrackerApi;
   searchRef: RefObject<HTMLInputElement | null>;
-  renderedCards: readonly Card[];
-  renderedDrops: readonly FeedItem[];
-  onOpenExport: (scope: ExportScope) => void;
+  /** Active tab; the 'Current view' export scope covers only the open panel. */
+  tab: string;
+  /** Everything the Airdrops and Drops filters keep, before their page limits. */
+  filteredCards: readonly Card[];
+  filteredDrops: readonly FeedItem[];
+  onOpenExport: (scope: ExportScope, tab?: FormatTab) => void;
   onSelectTab: (id: string) => void;
-  onBackupDone: (message: string) => void;
+  onBackupDone: (toast: ToastState) => void;
 }
 
 export interface TrackerWiring {
@@ -22,6 +28,8 @@ export interface TrackerWiring {
   visibleDropIds: ReadonlySet<string>;
 }
 
+const NO_KEYS: ReadonlySet<string> = new Set();
+
 /**
  * Tracker panel props plus the visible-item keys that drive the filtered export
  * scope. Keeps App a composition shell.
@@ -29,17 +37,22 @@ export interface TrackerWiring {
 export function useTrackerWiring({
   tracker,
   searchRef,
-  renderedCards,
-  renderedDrops,
+  tab,
+  filteredCards,
+  filteredDrops,
   onOpenExport,
   onSelectTab,
   onBackupDone,
 }: Input): TrackerWiring {
+  // Only the open panel is the "Current view"; the other panel's set stays empty.
   const visibleCardKeys = useMemo(
-    () => new Set(renderedCards.map(card => `airdrop:${card.id ?? card.n}`)),
-    [renderedCards],
+    () => (tab === 'airdrops' ? new Set(filteredCards.map(trackerKeyForCard)) : NO_KEYS),
+    [tab, filteredCards],
   );
-  const visibleDropIds = useMemo(() => new Set(renderedDrops.map(item => item.id)), [renderedDrops]);
+  const visibleDropIds = useMemo(
+    () => (tab === 'drops' ? new Set(filteredDrops.map(item => item.id)) : NO_KEYS),
+    [tab, filteredDrops],
+  );
 
   const backup = useCallback(() => {
     downloadBlob(
@@ -47,7 +60,7 @@ export function useTrackerWiring({
       JSON.stringify(tracker.exportBackup(), null, 2),
       'application/json',
     );
-    onBackupDone('Backup downloaded.');
+    onBackupDone({ message: 'Backup downloaded.', tone: 'ok' });
   }, [onBackupDone, tracker]);
 
   const trackerProps = useMemo<TrackerPanelProps>(
@@ -59,13 +72,14 @@ export function useTrackerWiring({
       onSetWalletTag: tracker.setWalletTag,
       onSetNotes: tracker.setNotes,
       onToggleTask: tracker.toggleTask,
+      onResetStatus: tracker.resetStatus,
       onAddCustomTask: tracker.addCustomTask,
       onToggleCustomTask: tracker.toggleCustomTask,
       onRemoveCustomTask: tracker.removeCustomTask,
       onRemoveEntry: tracker.untrack,
       onOpenExport,
       onBackup: backup,
-      onRestore: () => onOpenExport('tracked'),
+      onRestore: () => onOpenExport('tracked', 'backup'),
       onGoAirdrops: () => onSelectTab('airdrops'),
       onGoDrops: () => onSelectTab('drops'),
     }),
@@ -78,21 +92,28 @@ export function useTrackerWiring({
 export interface ExportDialogState {
   open: boolean;
   scope: ExportScope;
-  toast: string | null;
-  openAt: (scope: ExportScope) => void;
+  /** Format tab the dialog opens on; undefined leaves it on the default Excel / Sheets tab. */
+  tab: FormatTab | undefined;
+  toast: ToastState | null;
+  openAt: (scope: ExportScope, tab?: FormatTab) => void;
   close: () => void;
-  setToast: (message: string | null) => void;
+  setToast: (toast: ToastState | null) => void;
 }
 
-/** Export dialog open/scope/toast state, kept out of App's render body. */
+/** Export dialog open/scope/tab/toast state, kept out of App's render body. */
 export function useExportDialog(): ExportDialogState {
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<ExportScope>('tracked');
-  const [toast, setToast] = useState<string | null>(null);
-  const openAt = useCallback((next: ExportScope) => {
+  const [tab, setTab] = useState<FormatTab | undefined>(undefined);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const openAt = useCallback((next: ExportScope, nextTab?: FormatTab) => {
     setScope(next);
+    setTab(nextTab);
     setOpen(true);
   }, []);
   const close = useCallback(() => setOpen(false), []);
-  return useMemo(() => ({ open, scope, toast, openAt, close, setToast }), [open, scope, toast, openAt, close]);
+  return useMemo(
+    () => ({ open, scope, tab, toast, openAt, close, setToast }),
+    [open, scope, tab, toast, openAt, close],
+  );
 }

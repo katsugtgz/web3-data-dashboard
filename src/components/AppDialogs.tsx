@@ -3,10 +3,12 @@ import type { CopyStatus } from '../hooks/useCopyBriefController';
 import type { ExportScope } from '../lib/export/model';
 import type { BackupPayload, TrackerEntry } from '../lib/trackerTypes';
 import type { ProjectLogoIndex } from '../lib/visualAssets';
+import { useEffect, useEffectEvent } from 'react';
 import { AgentProfileDialog } from './AgentProfileDialog';
 import { ContributionDialogLazy } from './ContributionDialogLazy';
 import { DetailDrawers } from './DetailDrawers';
 import { ExportHost } from './ExportHost';
+import type { FormatTab } from './ExportModal';
 import { Toast, type ToastState } from './Toast';
 
 interface Props {
@@ -43,8 +45,10 @@ interface Props {
   onStatusDrop: (status: import('../lib/trackerTypes').TrackerStatus) => void;
   exportOpen: boolean;
   exportScope: ExportScope;
-  exportToast: string | null;
-  onExportToast: (message: string) => void;
+  /** Format tab the export dialog opens on; defaults to the Excel / Sheets tab. */
+  exportTab?: FormatTab;
+  exportToast: ToastState | null;
+  onExportToast: (toast: ToastState) => void;
   onDismissExportToast: () => void;
   onCloseExport: () => void;
   cards: readonly Card[];
@@ -52,13 +56,25 @@ interface Props {
   visibleCardKeys: ReadonlySet<string>;
   visibleDropIds: ReadonlySet<string>;
   onExportBackup: () => BackupPayload;
-  onImportBackup: (payload: BackupPayload, mode: 'merge' | 'replace') => void;
+  /** Returns how many backup entries the tracker skipped because of its entry limit. */
+  onImportBackup: (payload: BackupPayload, mode: 'merge' | 'replace') => number;
   toast: ToastState | null;
   onDismissToast: () => void;
 }
 
+/** Matches the page toast lifetime in useCopyBriefController. */
+const EXPORT_TOAST_MS = 4500;
+
 /** Every overlay: agent profile, contribution, detail drawers, export, and toasts. */
 export function AppDialogs(props: Props) {
+  const dismissExport = useEffectEvent(props.onDismissExportToast);
+  // An export toast closes on its own. A page toast holds the slot first, so the clock waits.
+  useEffect(() => {
+    if (!props.exportToast || props.toast) return;
+    const timer = setTimeout(dismissExport, EXPORT_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [props.exportToast, props.toast]);
+
   return (
     <>
       <AgentProfileDialog
@@ -100,20 +116,22 @@ export function AppDialogs(props: Props) {
       <ExportHost
         open={props.exportOpen}
         scope={props.exportScope}
+        tab={props.exportTab}
         entries={Object.values(props.entries)}
         cards={props.cards}
         drops={props.drops}
         visibleCardKeys={props.visibleCardKeys}
         visibleDropIds={props.visibleDropIds}
-        toast={props.exportToast}
         onToast={props.onExportToast}
-        onDismissToast={props.onDismissExportToast}
         onClose={props.onCloseExport}
         onExportBackup={props.onExportBackup}
         onImportBackup={props.onImportBackup}
       />
 
-      <Toast toast={props.toast} onDismiss={props.onDismissToast} />
+      <Toast
+        toast={props.toast ?? props.exportToast}
+        onDismiss={props.toast ? props.onDismissToast : props.onDismissExportToast}
+      />
     </>
   );
 }

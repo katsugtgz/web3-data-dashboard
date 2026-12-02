@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Card, FeedItem } from '../../shared/types';
 import type { ExportScope } from '../lib/export/model';
 import { buildDataset, exportStem } from '../lib/export/model';
 import type { BackupPayload, TrackerEntry } from '../lib/trackerTypes';
 import { copyText, downloadBlob } from '../lib/clipboard';
+import { exportFailureToast, restoreToast, type ExportFailure } from '../lib/export/toasts';
 import { ModalDrawer } from './ModalDrawer';
 import { DownloadIcon, XIcon } from './Icons';
+import type { ToastState } from './Toast';
+
+export type FormatTab = 'sheets' | 'csv' | 'notion' | 'obsidian' | 'backup';
 
 export interface ExportModalProps {
   open: boolean;
@@ -16,12 +20,13 @@ export interface ExportModalProps {
   visibleCardKeys?: ReadonlySet<string>;
   visibleDropIds?: ReadonlySet<string>;
   initialScope?: ExportScope;
-  toast: (message: string) => void;
+  /** Tab the dialog opens on. */
+  initialTab?: FormatTab;
+  toast: (toast: ToastState) => void;
   onExportBackup: () => BackupPayload;
-  onImportBackup: (payload: BackupPayload, mode: 'merge' | 'replace') => void;
+  /** Returns how many backup entries the tracker skipped because of its entry limit. */
+  onImportBackup: (payload: BackupPayload, mode: 'merge' | 'replace') => number;
 }
-
-type FormatTab = 'sheets' | 'csv' | 'notion' | 'obsidian' | 'backup';
 
 const FORMAT_TABS: { id: FormatTab; label: string }[] = [
   { id: 'sheets', label: 'Excel / Sheets' },
@@ -37,6 +42,44 @@ function entryRecord(entries: readonly TrackerEntry[]): Record<string, TrackerEn
   return record;
 }
 
+interface ReplaceConfirmProps {
+  trackedCount: number;
+  backupCount: number;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/**
+ * Second step of a replace-mode restore, rendered in place of the Restore button.
+ * Focus lands on Cancel so a repeated Enter cannot confirm the delete by accident.
+ */
+export function ReplaceConfirm({ trackedCount, backupCount, onConfirm, onCancel }: ReplaceConfirmProps) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelRef.current?.focus();
+  }, []);
+
+  const deleted =
+    trackedCount === 0
+      ? 'The tracker is empty, so replace deletes nothing.'
+      : `Replace deletes all ${trackedCount} tracked ${trackedCount === 1 ? 'project' : 'projects'} and their checklists.`;
+
+  return (
+    <>
+      <p className="note" role="alert">
+        {deleted} It restores {backupCount} {backupCount === 1 ? 'entry' : 'entries'} from the backup. This cannot be
+        undone. Download a JSON backup first if you want to keep the current tracker.
+      </p>
+      <button type="button" className="btn" onClick={onConfirm}>
+        Replace everything
+      </button>
+      <button type="button" className="btn btn-subtle" ref={cancelRef} onClick={onCancel}>
+        Cancel
+      </button>
+    </>
+  );
+}
+
 /** Export and backup dialog. Every format is generated locally, on demand. */
 export function ExportModal({
   open,
@@ -47,87 +90,84 @@ export function ExportModal({
   visibleCardKeys,
   visibleDropIds,
   initialScope = 'tracked',
+  initialTab = 'sheets',
   toast,
   onExportBackup,
   onImportBackup,
 }: ExportModalProps) {
   const [scope, setScope] = useState<ExportScope>(initialScope);
   const [includeRisk, setIncludeRisk] = useState(false);
-  const [tab, setTab] = useState<FormatTab>('sheets');
+  const [tab, setTab] = useState<FormatTab>(initialTab);
   const [busy, setBusy] = useState(false);
   const [restoreText, setRestoreText] = useState('');
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
+  // ponytail: replace asks for confirmation instead of snapshotting the store first;
+  // upgrade path: download the current backup automatically before a replace runs.
+  const [pendingBackup, setPendingBackup] = useState<BackupPayload | null>(null);
 
-  const dataset = () => buildDataset({
-    scope,
-    entries: entryRecord(entries),
-    cards,
-    drops,
-    visibleCardKeys,
-    visibleDropIds,
-    includeRisk,
-    now: Date.now(),
-  });
+  const dataset = () =>
+    buildDataset({ scope, entries: entryRecord(entries), cards, drops, visibleCardKeys, visibleDropIds, includeRisk, now: Date.now() });
 
-  const run = async (label: string, task: () => Promise<void> | void) => {
+  const run = async (label: string, failure: ExportFailure, task: () => Promise<void> | void) => {
     setBusy(true);
     try {
       await task();
-      toast(label);
-    } catch {
-      toast('Export failed. Try a smaller scope.');
+      toast({ message: label, tone: 'ok' });
+    } catch (error) {
+      console.error(`Export step "${label}" failed`, error);
+      toast(exportFailureToast(failure));
     } finally {
       setBusy(false);
     }
   };
 
   const exportXlsx = () =>
-    run('Excel workbook downloaded.', async () => {
+    run('Excel workbook downloaded.', 'file', async () => {
       const { buildXlsx } = await import('../lib/export/xlsx');
       const data = dataset();
       downloadBlob(`${exportStem('web3-radar-tracker', Date.now())}.xlsx`, buildXlsx(data), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     });
 
   const exportProjectsCsv = () =>
-    run('Projects CSV downloaded.', async () => {
+    run('Projects CSV downloaded.', 'file', async () => {
       const { buildProjectsCsv } = await import('../lib/export/csv');
       downloadBlob(`${exportStem('web3-radar-tracker', Date.now())}.csv`, `﻿${buildProjectsCsv(dataset())}`, 'text/csv;charset=utf-8');
     });
 
   const exportTasksCsv = () =>
-    run('Tasks CSV downloaded.', async () => {
+    run('Tasks CSV downloaded.', 'file', async () => {
       const { buildTasksCsv } = await import('../lib/export/csv');
       downloadBlob(`${exportStem('web3-radar-tasks', Date.now())}.csv`, `﻿${buildTasksCsv(dataset())}`, 'text/csv;charset=utf-8');
     });
 
   const copyTsv = () =>
-    run('Copied. Paste into Google Sheets with Ctrl+V.', async () => {
+    run('Copied. Paste into Google Sheets with Ctrl+V.', 'clipboard', async () => {
       const { buildSheetsTsv } = await import('../lib/export/csv');
       const ok = await copyText(buildSheetsTsv(dataset()));
       if (!ok) throw new Error('clipboard unavailable');
     });
 
   const exportNotionCsv = () =>
-    run('Notion CSV downloaded.', async () => {
+    run('Notion CSV downloaded.', 'file', async () => {
       const { buildNotionCsv } = await import('../lib/export/notion');
       downloadBlob(`${exportStem('web3-radar-notion-db', Date.now())}.csv`, `﻿${buildNotionCsv(dataset())}`, 'text/csv;charset=utf-8');
     });
 
   const copyNotionMarkdown = () =>
-    run('Notion checklist copied.', async () => {
+    run('Notion checklist copied.', 'clipboard', async () => {
       const { buildNotionMarkdown } = await import('../lib/export/notion');
       const ok = await copyText(buildNotionMarkdown(dataset()));
       if (!ok) throw new Error('clipboard unavailable');
     });
 
   const exportObsidianMarkdown = () =>
-    run('Markdown downloaded.', async () => {
+    run('Markdown downloaded.', 'file', async () => {
       const { buildObsidianMarkdown } = await import('../lib/export/obsidian');
       downloadBlob(`${exportStem('web3-radar-tracker', Date.now())}.md`, buildObsidianMarkdown(dataset()), 'text/markdown;charset=utf-8');
     });
 
   const exportObsidianVault = () =>
-    run('Obsidian vault downloaded.', async () => {
+    run('Obsidian vault downloaded.', 'file', async () => {
       const { buildObsidianVault } = await import('../lib/export/obsidian');
       downloadBlob(`${exportStem('web3-radar-obsidian-vault', Date.now())}.zip`, buildObsidianVault(dataset()), 'application/zip');
     });
@@ -135,22 +175,41 @@ export function ExportModal({
   const downloadBackup = () => {
     const payload = onExportBackup();
     downloadBlob(`${exportStem('web3-radar-tracker-backup', Date.now())}.json`, JSON.stringify(payload, null, 2), 'application/json');
-    toast('Backup downloaded.');
+    toast({ message: 'Backup downloaded.', tone: 'ok' });
   };
 
   const applyRestore = async () => {
     const { parseBackup } = await import('../lib/trackerStorage');
     const parsed = parseBackup(restoreText);
     if (!parsed.ok) {
-      toast(parsed.error);
+      toast({ message: parsed.error, tone: 'warn' });
       return;
     }
-    onImportBackup(parsed.payload, restoreMode);
-    setRestoreText('');
-    toast(`Restored ${parsed.payload.entries.length} entries (${restoreMode}).`);
+    // Replace deletes the whole tracker, so it waits for an explicit confirmation.
+    if (restoreMode === 'replace') {
+      setPendingBackup(parsed.payload);
+      return;
+    }
+    commitRestore(parsed.payload);
   };
 
-  const riskNote = dataset().hiddenRiskCount;
+  const commitRestore = (payload: BackupPayload) => {
+    const skipped = onImportBackup(payload, restoreMode);
+    setRestoreText('');
+    setPendingBackup(null);
+    toast(restoreToast(payload.entries.length, restoreMode, skipped));
+  };
+
+  const selectRestoreMode = (mode: 'merge' | 'replace') => {
+    setRestoreMode(mode);
+    setPendingBackup(null);
+  };
+
+  // hiddenRiskCount does not depend on `now`, and tracked rows are never risk-filtered.
+  const riskNote = useMemo(
+    () => (scope === 'tracked' ? 0 : buildDataset({ scope, entries: entryRecord(entries), cards, drops, visibleCardKeys, visibleDropIds, includeRisk, now: 0 }).hiddenRiskCount),
+    [scope, includeRisk, entries, cards, drops, visibleCardKeys, visibleDropIds],
+  );
 
   return (
     <ModalDrawer id="export-modal" labelledBy="export-modal-title" open={open} onClose={onClose}>
@@ -181,13 +240,16 @@ export function ExportModal({
                   All loaded
                 </button>
               </div>
-              <label className="export-check">
-                <input type="checkbox" checked={includeRisk} onChange={event => setIncludeRisk(event.target.checked)} />
-                <span>
-                  Include RISK-flagged catalog items
-                  {riskNote > 0 ? ` (${riskNote} hidden)` : ''}
-                </span>
-              </label>
+              {/* Tracked rows are never filtered by risk, so the switch only applies to catalog scopes. */}
+              {scope !== 'tracked' && (
+                <label className="export-check">
+                  <input type="checkbox" checked={includeRisk} onChange={event => setIncludeRisk(event.target.checked)} />
+                  <span>
+                    Include RISK-flagged catalog items
+                    {riskNote > 0 ? ` (${riskNote} hidden)` : ''}
+                  </span>
+                </label>
+              )}
             </section>
 
             <div className="seg-group export-tabs" role="tablist" aria-label="Export format">
@@ -274,20 +336,32 @@ export function ExportModal({
                     value={restoreText}
                     rows={4}
                     placeholder="Paste the contents of a backup file"
-                    onChange={event => setRestoreText(event.target.value)}
+                    onChange={event => {
+                      setRestoreText(event.target.value);
+                      setPendingBackup(null);
+                    }}
                   />
                 </label>
                 <div className="seg-group seg-group-compact" role="group" aria-label="Restore mode">
-                  <button type="button" className="seg-btn" aria-pressed={restoreMode === 'merge'} onClick={() => setRestoreMode('merge')}>
+                  <button type="button" className="seg-btn" aria-pressed={restoreMode === 'merge'} onClick={() => selectRestoreMode('merge')}>
                     Merge
                   </button>
-                  <button type="button" className="seg-btn" aria-pressed={restoreMode === 'replace'} onClick={() => setRestoreMode('replace')}>
+                  <button type="button" className="seg-btn" aria-pressed={restoreMode === 'replace'} onClick={() => selectRestoreMode('replace')}>
                     Replace
                   </button>
                 </div>
-                <button type="button" className="btn btn-subtle" onClick={applyRestore} disabled={!restoreText.trim()}>
-                  Restore
-                </button>
+                {pendingBackup ? (
+                  <ReplaceConfirm
+                    trackedCount={entries.length}
+                    backupCount={pendingBackup.entries.length}
+                    onConfirm={() => commitRestore(pendingBackup)}
+                    onCancel={() => setPendingBackup(null)}
+                  />
+                ) : (
+                  <button type="button" className="btn btn-subtle" onClick={applyRestore} disabled={!restoreText.trim()}>
+                    Restore
+                  </button>
+                )}
                 <p className="note">Merge keeps the newer copy of each project and unions checklists. Replace overwrites everything.</p>
               </section>
             )}

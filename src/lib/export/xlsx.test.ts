@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildXlsx } from './xlsx';
 import type { ExportDataset, ExportRow, ExportTask } from './model';
+import { TRACKER_PRIORITY_CSV, TRACKER_STATUS_CSV } from '../trackerTypes';
 
 const task = (project: string, title: string, done: boolean): ExportTask => ({
   project,
@@ -124,6 +125,19 @@ function listNames(zip: Uint8Array): string[] {
   return names;
 }
 
+/** First Python 3 interpreter that answers, probing python3 before python. */
+function findPython(): string | null {
+  for (const command of ['python3', 'python']) {
+    const probe = Bun.spawnSync([command, '-c', 'import sys; SystemExit(0 if sys.version_info >= (3, 9) else 1)'], {
+      stdout: 'ignore',
+      stderr: 'ignore',
+      stdin: 'ignore',
+    });
+    if (probe.exitCode === 0) return command;
+  }
+  return null;
+}
+
 describe('buildXlsx', () => {
   test('returns a zip (PK\\x03\\x04)', () => {
     const bytes = buildXlsx(dataset);
@@ -164,10 +178,13 @@ describe('buildXlsx', () => {
         '        n += 1',
         'print("OK", n)',
       ].join('\n');
-      const res = Bun.spawnSync(['python', '-c', script, file]);
-      if (res.exitCode === 0) {
-        expect(res.stdout.toString()).toContain('OK');
-      }
+      // Same probe order as scripts/run-python-tests.mts; a failed or missing
+      // interpreter must fail the test instead of skipping the check.
+      const python = findPython();
+      expect(python).not.toBeNull();
+      const res = Bun.spawnSync([python!, '-c', script, file]);
+      expect(res.exitCode).toBe(0);
+      expect(res.stdout.toString()).toContain('OK');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -177,20 +194,88 @@ describe('buildXlsx', () => {
     const s1 = sheetText(buildXlsx(dataset), 1);
     expect(s1).toContain('ySplit="1"');
     expect(s1).toContain('autoFilter');
-    expect(s1).toContain('"Pending,Ongoing,Done,Claimed,Skipped"');
-    expect(s1).toContain('"High,Medium,Low"');
+    expect(s1).toContain(`&quot;${TRACKER_STATUS_CSV}&quot;`);
+    expect(s1).toContain(`&quot;${TRACKER_PRIORITY_CSV}&quot;`);
     expect(s1).toContain('HYPERLINK(');
     expect(s1).toContain('https://example.com/a');
   });
 
-  test('formula injection is prefixed with apostrophe', () => {
+  test('task counts match checklist rows by key, not project name', () => {
+    const rows = [
+      row({ key: 'airdrop:a', project: 'Alpha', tasks: [task('Alpha', 'Follow', true)] }),
+      row({ key: 'drop:b', project: 'Alpha', tasks: [] }),
+      row({ key: 'drop:c', project: 'a*b?c~d', tasks: [task('a*b?c~d', 'X', false)] }),
+      row({ key: 'drop:d', project: '=Alpha', tasks: [] }),
+    ];
+    const bytes = buildXlsx({ ...dataset, rows });
+    const s1 = sheetText(bytes, 1);
+    const s2 = sheetText(bytes, 2);
+    expect(s2).toContain('<t xml:space="preserve">airdrop:a</t>');
+    expect(s1).toContain(`<c r="R2" t="inlineStr"><is><t xml:space="preserve">airdrop:a</t></is></c>`);
+    expect(s1).toContain(`COUNTIFS('Task Checklist'!$I$2:$I$3,$R2`);
+    expect(s1).toContain(`COUNTIFS('Task Checklist'!$I$2:$I$3,$R3,`);
+    expect(s1).not.toContain(`'Task Checklist'!$A$`);
+  });
+
+  test('task counts exclude closed checklist tasks', () => {
+    const bytes = buildXlsx(dataset);
+    const s1 = sheetText(bytes, 1);
+    const s3 = sheetText(bytes, 3);
+    expect(s1).toContain(`COUNTIFS('Task Checklist'!$I$2:$I$3,$R2,'Task Checklist'!$E$2:$E$3,&quot;Done&quot;,'Task Checklist'!$G$2:$G$3,&quot;Open&quot;)`);
+    expect(s1).toContain(`COUNTIFS('Task Checklist'!$I$2:$I$3,$R2,'Task Checklist'!$G$2:$G$3,&quot;Open&quot;)`);
+    expect(s3).toContain(`COUNTIFS('Task Checklist'!$E$2:$E$3,&quot;Done&quot;,'Task Checklist'!$G$2:$G$3,&quot;Open&quot;)`);
+    expect(s3).toContain(`COUNTIFS('Task Checklist'!$I$2:$I$3,&quot;&lt;&gt;&quot;,'Task Checklist'!$G$2:$G$3,&quot;Open&quot;)`);
+  });
+
+  test('untracked rows print a blank Status cell', () => {
+    const bytes = buildXlsx({ ...dataset, rows: [row({ key: 'airdrop:x', project: 'Alpha', tracked: false, statusLabel: '' })] });
+    expect(sheetText(bytes, 1)).toContain(`<c r="B2" t="inlineStr"><is><t xml:space="preserve"></t></is></c>`);
+  });
+
+  test('dropdown lists come from the tracker status and priority constants', () => {
     const s1 = sheetText(buildXlsx(dataset), 1);
-    expect(s1).toContain("'=CMD|'/c calc'!A0");
+    expect(s1).toContain(`<formula1>&quot;${TRACKER_STATUS_CSV}&quot;</formula1>`);
+    expect(s1).toContain(`<formula1>&quot;${TRACKER_PRIORITY_CSV}&quot;</formula1>`);
+  });
+
+  test('formula-like text is an inline string, never a formula or apostrophe-prefixed', () => {
+    const rows = [
+      row({ key: 'k1', project: '=1+1', notes: '-note', tasks: [] }),
+      row({ key: 'k2', project: '+SUM(A1)', notes: '@cmd', tasks: [] }),
+    ];
+    const s1 = sheetText(buildXlsx({ ...dataset, rows }), 1);
+    expect(s1).toContain(`<c r="A2" t="inlineStr"><is><t xml:space="preserve">=1+1</t></is></c>`);
+    expect(s1).toContain(`<c r="N2" t="inlineStr"><is><t xml:space="preserve">-note</t></is></c>`);
+    expect(s1).toContain(`<c r="A3" t="inlineStr"><is><t xml:space="preserve">+SUM(A1)</t></is></c>`);
+    expect(s1).toContain(`<c r="N3" t="inlineStr"><is><t xml:space="preserve">@cmd</t></is></c>`);
+    expect(s1).not.toMatch(/<t xml:space="preserve">'/);
+    expect(s1).not.toMatch(/<c r="[AN][23]"[^>]*><f>/);
+  });
+
+  test('control characters are stripped from cell text', () => {
+    const s1 = sheetText(buildXlsx({ ...dataset, rows: [row({ key: 'k', project: 'a\u0000b\u001Fc', tasks: [] })] }), 1);
+    expect(s1).toContain(`<t xml:space="preserve">abc</t></is></c>`);
+  });
+
+  test('out-of-range timestamps print blank instead of aborting the export', () => {
+    const rows = [
+      row({ key: 'k1', project: 'Big', updatedAt: 9_000_000_000_000_000, tasks: [] }),
+      row({ key: 'k2', project: 'NaN', updatedAt: Number.NaN, tasks: [] }),
+    ];
+    const s1 = sheetText(buildXlsx({ ...dataset, rows }), 1);
+    expect(s1).toContain(`<c r="Q2" t="inlineStr"><is><t xml:space="preserve"></t></is></c>`);
+    expect(s1).toContain(`<c r="Q3" t="inlineStr"><is><t xml:space="preserve"></t></is></c>`);
+  });
+
+  test('an out-of-range generatedAt does not abort the export', () => {
+    const s3 = sheetText(buildXlsx({ ...dataset, generatedAt: 9_000_000_000_000_000 }), 3);
+    expect(s3).toContain(`<c r="B22" t="inlineStr"><is><t xml:space="preserve"></t></is></c>`);
   });
 
   test('xml special characters are escaped', () => {
     const s1 = sheetText(buildXlsx(dataset), 1);
     expect(s1).toContain('A &amp; B &lt; C');
+    expect(s1).toContain(`<t xml:space="preserve">=CMD|'/c calc'!A0</t>`);
   });
 
   test('sheet2 done cells are literal Done/Pending', () => {

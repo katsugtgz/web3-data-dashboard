@@ -3,7 +3,8 @@
  * Three sheets: Tracker, Task Checklist, Summary. Strings are inline
  * (inlineStr) so no sharedStrings part or index bookkeeping is needed.
  */
-import { sanitizeSpreadsheetCell, type ExportDataset, type ExportRow, type ExportTask } from './model';
+import { stripControlChars, type ExportDataset, type ExportRow, type ExportTask } from './model';
+import { TRACKER_PRIORITY_CSV, TRACKER_STATUS_CSV } from '../trackerTypes';
 import { buildZip, utf8 } from './zip';
 
 const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -30,9 +31,13 @@ function escapeXml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-/** Untrusted text: sanitize before escaping. */
+/**
+ * Untrusted text as an inline string cell. `t="inlineStr"` can never be read
+ * as a formula, so no apostrophe prefix; only XML-illegal control characters
+ * are stripped.
+ */
 function textCell(ref: string, raw: string, style?: number): string {
-  const text = escapeXml(sanitizeSpreadsheetCell(raw));
+  const text = escapeXml(stripControlChars(raw));
   const s = style === undefined ? '' : ` s="${style}"`;
   return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`;
 }
@@ -73,9 +78,16 @@ function cfRule(dxfId: number, priority: number, value: string): string {
   return `<cfRule type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="equal"><formula>${escapeXml(`"${value}"`)}</formula></cfRule>`;
 }
 
+/** Valid Date for a restored timestamp, or null when finite but out of range. */
+function toDate(ms: number): Date | null {
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 function isoDate(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '';
-  return new Date(ms).toISOString().slice(0, 10);
+  const date = toDate(ms);
+  return date && ms > 0 ? date.toISOString().slice(0, 10) : '';
 }
 
 function workbookXml(): string {
@@ -109,20 +121,24 @@ function stylesXml(): string {
 const TRACKER_HEADERS = [
   'Project', 'Status', 'Priority', 'Tasks Done', 'Tasks Total', 'Progress', 'Source',
   'Tier', 'Chains', 'Funding', 'Score', 'Deadline', 'Wallet Tag', 'Notes', 'Risk',
-  'Link', 'Last Updated',
+  'Link', 'Last Updated', 'Key',
 ] as const;
 
 function trackerRow(row: ExportRow, r: number, taskLast: number): string {
-  const range = `'Task Checklist'!$A$2:$A$${taskLast}`;
+  // Match checklist rows by the unique key column (I) on both sheets. Project
+  // names can repeat and can hold * ? ~ < = >, which break a name match.
+  const range = `'Task Checklist'!$I$2:$I$${taskLast}`;
   const doneRange = `'Task Checklist'!$E$2:$E$${taskLast}`;
+  const openRange = `'Task Checklist'!$G$2:$G$${taskLast}`;
   // Column layout: D Tasks Done, E Tasks Total. The spec's formula hint had them
-  // swapped; done is COUNTIFS on "Done", total is the plain COUNTIF.
+  // swapped; done is COUNTIFS on "Done", total is the plain COUNTIF. Closed
+  // tasks stay in the checklist with Status "Closed" and count toward neither.
   return rowXml(r, [
     textCell(`A${r}`, row.project),
     textCell(`B${r}`, row.statusLabel),
     textCell(`C${r}`, row.priorityLabel),
-    formulaCell(`D${r}`, `COUNTIFS(${range},A${r},${doneRange},"Done")`),
-    formulaCell(`E${r}`, `COUNTIF(${range},A${r})`),
+    formulaCell(`D${r}`, `COUNTIFS(${range},$R${r},${doneRange},"Done",${openRange},"Open")`),
+    formulaCell(`E${r}`, `COUNTIFS(${range},$R${r},${openRange},"Open")`),
     formulaCell(`F${r}`, `IF(E${r}>0,D${r}/E${r},0)`, STYLE_PERCENT),
     textCell(`G${r}`, row.source),
     textCell(`H${r}`, row.tier),
@@ -135,6 +151,7 @@ function trackerRow(row: ExportRow, r: number, taskLast: number): string {
     textCell(`O${r}`, row.risk),
     row.url === null ? textCell(`P${r}`, '') : formulaCell(`P${r}`, `HYPERLINK("${row.url}","Open")`),
     textCell(`Q${r}`, isoDate(row.updatedAt)),
+    textCell(`R${r}`, row.key),
   ]);
 }
 
@@ -144,19 +161,19 @@ function sheet1Xml(rows: readonly ExportRow[], taskLast: number): string {
   rows.forEach((row, i) => body.push(trackerRow(row, i + 2, taskLast)));
 
   const validations = last >= 2
-    ? `<dataValidations count="2"><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="B2:B${last}"><formula1>"Pending,Ongoing,Done,Claimed,Skipped"</formula1></dataValidation><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="C2:C${last}"><formula1>"High,Medium,Low"</formula1></dataValidation></dataValidations>`
+    ? `<dataValidations count="2"><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="B2:B${last}"><formula1>${escapeXml(`"${TRACKER_STATUS_CSV}"`)}</formula1></dataValidation><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="C2:C${last}"><formula1>${escapeXml(`"${TRACKER_PRIORITY_CSV}"`)}</formula1></dataValidation></dataValidations>`
     : '';
   const conditional = last >= 2
     ? `<conditionalFormatting sqref="B2:B${last}">${cfRule(DXF_PENDING, 1, 'Pending')}${cfRule(DXF_ONGOING, 2, 'Ongoing')}${cfRule(DXF_DONE, 3, 'Done')}${cfRule(DXF_CLAIMED, 4, 'Claimed')}${cfRule(DXF_SKIPPED, 5, 'Skipped')}</conditionalFormatting><conditionalFormatting sqref="O2:O${last}">${cfRule(DXF_RISK, 6, 'RISK')}</conditionalFormatting>`
     : '';
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="${NS_MAIN}"><dimension ref="A1:Q${last}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData>${body.join('')}</sheetData><autoFilter ref="A1:Q${last}"/>${conditional}${validations}</worksheet>`;
+<worksheet xmlns="${NS_MAIN}"><dimension ref="A1:R${last}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData>${body.join('')}</sheetData><autoFilter ref="A1:R${last}"/>${conditional}${validations}</worksheet>`;
 }
 
-const TASK_HEADERS = ['Project', 'Task', 'Kind', 'Type', 'Done', 'Cost', 'Open/Closed', 'Task URL'] as const;
+const TASK_HEADERS = ['Project', 'Task', 'Kind', 'Type', 'Done', 'Cost', 'Open/Closed', 'Task URL', 'Key'] as const;
 
-function taskRow(task: ExportTask, r: number): string {
+function taskRow(task: ExportTask, key: string, r: number): string {
   return rowXml(r, [
     textCell(`A${r}`, task.project),
     textCell(`B${r}`, task.title),
@@ -166,13 +183,14 @@ function taskRow(task: ExportTask, r: number): string {
     task.cost === null ? `<c r="F${r}"/>` : numCell(`F${r}`, task.cost),
     textCell(`G${r}`, task.closed ? 'Closed' : 'Open'),
     textCell(`H${r}`, task.url ?? ''),
+    textCell(`I${r}`, key),
   ]);
 }
 
-function sheet2Xml(tasks: readonly ExportTask[]): string {
-  const last = Math.max(1, tasks.length + 1);
-  const body = [headerRow(1, TASK_HEADERS)];
-  tasks.forEach((task, i) => body.push(taskRow(task, i + 2)));
+function sheet2Xml(rows: readonly ExportRow[]): string {
+  const body: string[] = [headerRow(1, TASK_HEADERS)];
+  rows.forEach(row => row.tasks.forEach(task => body.push(taskRow(task, row.key, body.length + 1))));
+  const last = Math.max(1, body.length);
 
   const validations = last >= 2
     ? `<dataValidations count="1"><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="E2:E${last}"><formula1>"Done,Pending"</formula1></dataValidation></dataValidations>`
@@ -182,7 +200,7 @@ function sheet2Xml(tasks: readonly ExportTask[]): string {
     : '';
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="${NS_MAIN}"><dimension ref="A1:H${last}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData>${body.join('')}</sheetData><autoFilter ref="A1:H${last}"/>${conditional}${validations}</worksheet>`;
+<worksheet xmlns="${NS_MAIN}"><dimension ref="A1:I${last}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData>${body.join('')}</sheetData><autoFilter ref="A1:I${last}"/>${conditional}${validations}</worksheet>`;
 }
 
 function sheet3Xml(dataset: ExportDataset, trackerLast: number, taskLast: number): string {
@@ -218,14 +236,15 @@ function sheet3Xml(dataset: ExportDataset, trackerLast: number, taskLast: number
   ]));
 
   const taskRange = `'Task Checklist'!`;
+  const openOnly = `${taskRange}$G$2:$G$${taskLast},"Open"`;
   rows.push(headerRow(15, ['Checklist', 'Count']));
   rows.push(rowXml(16, [
     textCell('A16', 'Tasks done'),
-    formulaCell('B16', `COUNTIF(${taskRange}$E$2:$E$${taskLast},"Done")`),
+    formulaCell('B16', `COUNTIFS(${taskRange}$E$2:$E$${taskLast},"Done",${openOnly})`),
   ]));
   rows.push(rowXml(17, [
     textCell('A17', 'Tasks total'),
-    formulaCell('B17', `COUNTIF(${taskRange}$A$2:$A$${taskLast},"<>")`),
+    formulaCell('B17', `COUNTIFS(${taskRange}$I$2:$I$${taskLast},"<>",${openOnly})`),
   ]));
   rows.push(rowXml(18, [
     textCell('A18', 'Overall completion'),
@@ -234,7 +253,8 @@ function sheet3Xml(dataset: ExportDataset, trackerLast: number, taskLast: number
 
   rows.push(rowXml(20, [textCell('A20', 'Export source'), textCell('B20', 'web3-radar-tracker')]));
   rows.push(rowXml(21, [textCell('A21', 'Scope'), textCell('B21', dataset.scope)]));
-  rows.push(rowXml(22, [textCell('A22', 'Generated'), textCell('B22', new Date(dataset.generatedAt).toISOString())]));
+  const generated = toDate(dataset.generatedAt);
+  rows.push(rowXml(22, [textCell('A22', 'Generated'), textCell('B22', generated && dataset.generatedAt > 0 ? generated.toISOString() : '')]));
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="${NS_MAIN}"><dimension ref="A1:C22"/><sheetFormatPr defaultRowHeight="15"/><sheetData>${rows.join('')}</sheetData></worksheet>`;
@@ -242,8 +262,8 @@ function sheet3Xml(dataset: ExportDataset, trackerLast: number, taskLast: number
 
 /** Builds the .xlsx bytes for one export dataset. */
 export function buildXlsx(dataset: ExportDataset): Uint8Array {
-  const tasks = dataset.rows.flatMap(row => row.tasks);
-  const taskLast = Math.max(2, tasks.length + 1);
+  const taskCount = dataset.rows.reduce((sum, row) => sum + row.tasks.length, 0);
+  const taskLast = Math.max(2, taskCount + 1);
   const trackerLast = Math.max(2, dataset.rows.length + 1);
 
   const entries = [
@@ -253,12 +273,10 @@ export function buildXlsx(dataset: ExportDataset): Uint8Array {
     { path: 'xl/_rels/workbook.xml.rels', data: utf8(workbookRelsXml()) },
     { path: 'xl/styles.xml', data: utf8(stylesXml()) },
     { path: 'xl/worksheets/sheet1.xml', data: utf8(sheet1Xml(dataset.rows, taskLast)) },
-    { path: 'xl/worksheets/sheet2.xml', data: utf8(sheet2Xml(tasks)) },
+    { path: 'xl/worksheets/sheet2.xml', data: utf8(sheet2Xml(dataset.rows)) },
     { path: 'xl/worksheets/sheet3.xml', data: utf8(sheet3Xml(dataset, trackerLast, taskLast)) },
   ];
 
-  const modified = Number.isFinite(dataset.generatedAt) && dataset.generatedAt > 0
-    ? new Date(dataset.generatedAt)
-    : new Date(0);
+  const modified = toDate(dataset.generatedAt) ?? new Date(0);
   return buildZip(entries, modified);
 }

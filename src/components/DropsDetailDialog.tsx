@@ -108,15 +108,14 @@ function DropsDetailBody({
       <div className="dlg-scroll-body">
         <CopyStatusBanner status={copyStatus} />
 
-        {onTrackToggle && (
+        {onTrackToggle && onStatusChange && (
           <div className="dlg-tracker-bar">
             <TrackerStatusControl
               entry={trackerEntry}
               tracked={Boolean(trackerEntry)}
               onToggleTrack={onTrackToggle}
-              onChangeStatus={status => onStatusChange?.(status)}
+              onChangeStatus={onStatusChange}
               name={title}
-              variant="header"
             />
           </div>
         )}

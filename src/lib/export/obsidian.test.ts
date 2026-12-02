@@ -129,7 +129,10 @@ describe('buildProjectMarkdown', () => {
 
   test('empty optional keys are omitted except title, type, status', () => {
     const fm = parseFrontmatter(
-      buildProjectMarkdown(row({ priorityLabel: '', tier: '', funding: '', walletTag: '', url: null, updatedAt: 0 }), '00-Airdrop-Tracker'),
+      buildProjectMarkdown(
+        row({ priorityLabel: '', tier: '', funding: '', walletTag: '', url: null, updatedAt: 0, chains: '', deadline: '' }),
+        '00-Airdrop-Tracker',
+      ),
     );
     expect(fm.title).toBe('Alpha');
     expect(fm.type).toBe('web3-airdrop');
@@ -140,6 +143,20 @@ describe('buildProjectMarkdown', () => {
     expect('wallet' in fm).toBe(false);
     expect('url' in fm).toBe(false);
     expect('updated' in fm).toBe(false);
+    expect('chains' in fm).toBe(false);
+    expect('deadline' in fm).toBe(false);
+  });
+
+  test('chains and deadline are frontmatter keys the dashboard TABLE reads', () => {
+    const fm = parseFrontmatter(buildProjectMarkdown(row(), '00-Airdrop-Tracker'));
+    expect(fm.chains).toBe('Base, Optimism');
+    expect(fm.deadline).toBe('2026-12-31');
+  });
+
+  test('chains and deadline values are YAML-escaped', () => {
+    const md = buildProjectMarkdown(row({ chains: 'Base "Optimism"\\', deadline: 'Q1 "26' }), '00-Airdrop-Tracker');
+    expect(md).toContain('chains: "Base \\"Optimism\\"\\\\"');
+    expect(md).toContain('deadline: "Q1 \\"26"');
   });
 
   test('renders notes, task states, links and back link', () => {
@@ -150,6 +167,37 @@ describe('buildProjectMarkdown', () => {
     expect(md).toContain('- [ ] Bridge (closed)');
     expect(md.trim().endsWith('Back [[00-Airdrop-Tracker]]')).toBe(true);
     expect(md.includes('—')).toBe(false);
+  });
+});
+
+describe('buildProjectMarkdown injection', () => {
+  const DASH = '00-Airdrop-Tracker';
+
+  test('a task title with line breaks stays one checklist line', () => {
+    const md = buildProjectMarkdown(
+      row({
+        tasks: [
+          task({ title: 'Swap\n- [ ] Claim' }),
+          task({ title: 'x](https://evil.test)', url: 'https://alpha.test/claim' }),
+        ],
+      }),
+      DASH,
+    );
+    expect(md).toContain('- [ ] Swap - [ ] Claim');
+    expect(md).toContain('- [ ] [x\\](https://evil.test)](https://alpha.test/claim)');
+    expect(md.match(/^- \[[ x]\]/gm)).toHaveLength(2);
+  });
+
+  test('a project name with a line break stays on its heading line', () => {
+    const md = buildProjectMarkdown(row({ project: 'Alpha\r# Injected', ticker: 'ALP\n- [ ] x' }), DASH);
+    expect(md).toContain('# Alpha # Injected');
+    expect(md).toContain('- Ticker: ALP - [ ] x');
+    expect(md).not.toContain('\n# Injected');
+  });
+
+  test('note lines that begin with a list marker, quote, heading or fence are escaped', () => {
+    const md = buildProjectMarkdown(row({ notes: '- [ ] fake\n> quote\n# Heading\n```\nplain' }), DASH);
+    expect(md).toContain('## Notes\n\\- [ ] fake\n\\> quote\n\\# Heading\n\\```\nplain');
   });
 });
 
@@ -171,15 +219,52 @@ describe('buildObsidianMarkdown', () => {
     expect(md).not.toContain('## Done (');
     expect(md).toContain('- [x] [Claim](https://alpha.test/claim)');
   });
+
+  test('a lone CR in a project name is flattened in the table', () => {
+    expect(buildObsidianMarkdown(dataset([row({ project: 'Alpha\r|x' })]))).toContain('| Alpha \\|x |');
+  });
+
+  test('untracked rows group under Untracked with a blank Status cell', () => {
+    const md = buildObsidianMarkdown(dataset([row({ key: 'airdrop:x', tracked: false, statusLabel: '', priorityLabel: '' })]));
+    expect(md).toContain('| Alpha |  | - | 1/2 | Base, Optimism |');
+    expect(md).toContain('## Untracked (1)');
+    expect(md).not.toContain('## Pending');
+    expect(md).not.toContain('Pending');
+  });
+});
+
+describe('untracked rows in the vault', () => {
+  const ghost = () => row({ tracked: false, statusLabel: '', priorityLabel: '' });
+
+  test('frontmatter status is blank and no status tag is written', () => {
+    const md = buildProjectMarkdown(ghost(), '00-Airdrop-Tracker');
+    expect(parseFrontmatter(md).status).toBe('');
+    expect(parseFrontmatter(md).tags).toEqual(['web3/airdrop']);
+    expect(md).not.toContain('- Status:');
+    expect(md).not.toContain('Pending');
+  });
+
+  test('vault dashboard never prints Pending for an untracked project', () => {
+    const md = new TextDecoder().decode(buildObsidianVault(dataset([ghost()])));
+    expect(md).toContain('| [[alpha|Alpha]] |  | - | 1/2 | Base, Optimism |');
+    expect(md).not.toContain('Pending');
+  });
 });
 
 describe('buildObsidianVault', () => {
+  test('dashboard wikilink alias flattens line breaks and escapes pipes', () => {
+    const md = new TextDecoder().decode(buildObsidianVault(dataset([row({ project: 'Alpha\r\n|x' })])));
+    expect(md).toContain('| [[alpha-x|Alpha \\|x]] |');
+  });
+
   test('dashboard has dataview fenced block and wikilinks', () => {
     const vault = buildObsidianVault(dataset([row()]));
     const md = new TextDecoder().decode(vault);
     expect(md).toContain('```dataview');
     expect(md).toContain('FROM "projects"');
-    expect(md).toContain('file.folder = this.file.folder');
+    // The dashboard sits at the vault root and the notes in projects/, so a
+    // folder comparison against this note can never match.
+    expect(md).not.toContain('WHERE');
     expect(md).toContain('[[alpha|Alpha]]');
   });
 

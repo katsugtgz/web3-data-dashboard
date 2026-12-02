@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import type { TrackedSnapshot, TrackerEntry, TrackerPriority, TrackerStatus } from '../lib/trackerTypes';
 import { TRACKER_PRIORITIES, TRACKER_PRIORITY_LABEL, TRACKER_STATUSES, TRACKER_STATUS_LABEL } from '../lib/trackerTypes';
 import { entryProgress } from '../lib/trackerStorage';
@@ -20,10 +20,12 @@ export interface TrackerPanelProps {
   entries: readonly TrackerEntry[];
   searchRef: RefObject<HTMLInputElement | null>;
   onSetStatus: (key: string, status: TrackerStatus) => void;
+  /** Clears a manual status so the checklist drives it again. */
+  onResetStatus: (key: string) => void;
   onSetPriority: (key: string, priority: TrackerPriority) => void;
   onSetWalletTag: (key: string, tag: string) => void;
   onSetNotes: (key: string, notes: string) => void;
-  onToggleTask: (key: string, taskKey: string, snapshot: TrackedSnapshot, total: number) => void;
+  onToggleTask: (key: string, taskKey: string, snapshot: TrackedSnapshot) => void;
   onAddCustomTask: (key: string, title: string) => void;
   onToggleCustomTask: (key: string, id: string) => void;
   onRemoveCustomTask: (key: string, id: string) => void;
@@ -35,18 +37,25 @@ export interface TrackerPanelProps {
   onGoDrops: () => void;
 }
 
+/** Closed catalog tasks cannot be ticked, so they stay out of the progress totals. */
 function progressFor(entry: TrackerEntry) {
-  return entryProgress(entry, new Set(), entry.snapshot.tasks?.length ?? 0);
+  const open = (entry.snapshot.tasks ?? []).filter(task => !task.closed);
+  return entryProgress({ ...entry, snapshot: { ...entry.snapshot, tasks: open } }, new Set(), open.length);
 }
 
-function StatusSelect({ entry, name, onChange }: { entry: TrackerEntry; name: string; onChange: (status: TrackerStatus) => void }) {
+/** Status dropdown. A manual pick adds an Auto option that hands status back to the checklist. */
+function StatusSelect({ entry, name, onChange, onReset }: { entry: TrackerEntry; name: string; onChange: (status: TrackerStatus) => void; onReset: () => void }) {
   return (
     <select
       className={`tracker-status-select status-${entry.status}`}
       value={entry.status}
       aria-label={`Status for ${name}`}
-      onChange={event => onChange(event.target.value as TrackerStatus)}
+      onChange={event => {
+        if (event.target.value === 'auto') onReset();
+        else onChange(event.target.value as TrackerStatus);
+      }}
     >
+      {entry.statusManual && <option value="auto">Auto</option>}
       {TRACKER_STATUSES.map(value => (
         <option key={value} value={value}>
           {TRACKER_STATUS_LABEL[value]}
@@ -89,6 +98,8 @@ function InlineText({
 }) {
   const [draft, setDraft] = useState(value);
   const [focus, setFocus] = useState(false);
+  // Set by Escape: blur() fires onBlur before React re-renders, so onBlur would commit the draft.
+  const reverted = useRef(false);
   const shown = focus ? draft : value;
   return (
     <input
@@ -105,11 +116,16 @@ function InlineText({
       onChange={event => setDraft(event.target.value)}
       onBlur={() => {
         setFocus(false);
+        if (reverted.current) {
+          reverted.current = false;
+          return;
+        }
         if (draft !== value) onCommit(draft);
       }}
       onKeyDown={event => {
         if (event.key === 'Enter') event.currentTarget.blur();
         if (event.key === 'Escape') {
+          reverted.current = true;
           setDraft(value);
           event.currentTarget.blur();
         }
@@ -122,7 +138,6 @@ function Checklist({ row, props }: { row: TrackerViewRow; props: TrackerPanelPro
   const { entry } = row;
   const [draft, setDraft] = useState('');
   const catalog = entry.snapshot.tasks ?? [];
-  const total = catalog.length;
   const doneKeys = new Set(entry.doneTaskKeys);
 
   const submit = () => {
@@ -143,7 +158,7 @@ function Checklist({ row, props }: { row: TrackerViewRow; props: TrackerPanelPro
                   type="checkbox"
                   checked={doneKeys.has(task.key)}
                   disabled={task.closed}
-                  onChange={() => props.onToggleTask(entry.key, task.key, entry.snapshot, total)}
+                  onChange={() => props.onToggleTask(entry.key, task.key, entry.snapshot)}
                 />
                 <span className="task-meta">
                   <span className="task-title">{task.title}</span>
@@ -249,7 +264,12 @@ function TrackerRow({ row, props, expanded, onToggleExpanded }: { row: TrackerVi
           </div>
         </th>
         <td>
-          <StatusSelect entry={entry} name={entry.snapshot.name} onChange={status => props.onSetStatus(entry.key, status)} />
+          <StatusSelect
+            entry={entry}
+            name={entry.snapshot.name}
+            onChange={status => props.onSetStatus(entry.key, status)}
+            onReset={() => props.onResetStatus(entry.key)}
+          />
         </td>
         <td>
           <PrioritySelect entry={entry} name={entry.snapshot.name} onChange={priority => props.onSetPriority(entry.key, priority)} />
