@@ -11,7 +11,9 @@ const ExportModalLazy = lazy(() => import('./ExportModal').then(m => ({ default:
 interface Props {
   open: boolean;
   scope: ExportScope;
+  hasCurrentView?: boolean;
   tab?: FormatTab;
+  status?: ToastState | null;
   entries: readonly TrackerEntry[];
   cards: readonly Card[];
   drops: readonly FeedItem[];
@@ -30,7 +32,9 @@ interface Props {
 export function ExportHost({
   open,
   scope,
+  hasCurrentView,
   tab,
+  status,
   entries,
   cards,
   drops,
@@ -55,7 +59,9 @@ export function ExportHost({
               visibleCardKeys={visibleCardKeys}
               visibleDropIds={visibleDropIds}
               initialScope={scope}
+              hasCurrentView={hasCurrentView}
               initialTab={tab}
+              status={status ?? null}
               toast={onToast}
               onExportBackup={onExportBackup}
               onImportBackup={onImportBackup}

@@ -504,13 +504,17 @@ export function TrackerPanel(props: TrackerPanelProps) {
                 <th scope="col">Project</th>
                 <th scope="col">Status</th>
                 <th scope="col">Priority</th>
-                <th scope="col">Progress</th>
+                <th scope="col" className="th-progress">
+                  Progress
+                </th>
                 <th scope="col" className="th-num">
                   Tier
                 </th>
                 <th scope="col">Wallet</th>
                 <th scope="col">Notes</th>
-                <th scope="col">Updated</th>
+                <th scope="col" className="th-updated">
+                  Updated
+                </th>
                 <th scope="col">
                   <span className="sr">Actions</span>
                 </th>

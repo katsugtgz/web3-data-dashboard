@@ -1,4 +1,5 @@
 import { TRACKER_STATUS_LABEL, type TrackerStatus } from '../trackerTypes';
+import { escapeMarkdownLinkText, escapeMarkdownMarker } from './markdown';
 import type { ExportDataset, ExportRow, ExportTask } from './model';
 import { safeSlug } from './model';
 import { buildZip, utf8, type ZipEntry } from './zip';
@@ -8,11 +9,6 @@ const DASHBOARD_NAME = '00-Airdrop-Tracker';
 /** One line of text: line breaks and control characters become single spaces. */
 function flat(value: string): string {
   return value.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim();
-}
-
-/** Escape a leading list, quote, heading or code-fence marker so a note line stays a paragraph. */
-function escapeMarker(line: string): string {
-  return line.replace(/^(\s*)([-*+#>`~]|\d+[.)](?=\s))/, '$1\\$2');
 }
 
 /** YAML double-quoted scalar. Flattens control characters, then escapes backslashes and quotes. */
@@ -31,8 +27,8 @@ function progressText(row: ExportRow): string {
 function taskLine(task: ExportTask): string {
   const box = task.done ? '- [x]' : '- [ ]';
   const title = flat(task.title);
-  // Brackets in link text are escaped so the title cannot close the link early.
-  const text = task.url ? `[${title.replace(/[[\]]/g, '\\$&')}](${task.url})` : title;
+  // Backslashes and brackets in link text are escaped so the title cannot close the link early.
+  const text = task.url ? `[${escapeMarkdownLinkText(title)}](${task.url})` : title;
   return `${box} ${text}${task.closed ? ' (closed)' : ''}`;
 }
 
@@ -44,9 +40,8 @@ function blockquoteText(value: string): string {
   return flat(value);
 }
 
-/** Untracked catalog rows only carry a placeholder status, so they print none. */
 function statusLabel(row: ExportRow): string {
-  return row.tracked ? TRACKER_STATUS_LABEL[row.status] : '';
+  return row.tracked && row.status ? TRACKER_STATUS_LABEL[row.status] : '';
 }
 
 /** One Obsidian note for a project row. */
@@ -60,7 +55,7 @@ export function buildProjectMarkdown(row: ExportRow, dashboardName: string): str
   lines.push(`title: ${quote(row.project)}`);
   lines.push(`type: ${quote('web3-airdrop')}`);
   lines.push(`source: ${quote(source)}`);
-  lines.push(`status: ${quote(row.tracked ? row.status : '')}`);
+  lines.push(`status: ${quote(row.tracked && row.status ? row.status : '')}`);
   if (priority) lines.push(`priority: ${quote(priority)}`);
   if (row.tier) lines.push(`tier: ${quote(row.tier)}`);
   if (row.funding) lines.push(`funding: ${quote(row.funding)}`);
@@ -75,7 +70,7 @@ export function buildProjectMarkdown(row: ExportRow, dashboardName: string): str
   if (updated) lines.push(`updated: ${quote(updated)}`);
   lines.push('tags:');
   lines.push('  - web3/airdrop');
-  if (row.tracked) lines.push(`  - status/${row.status}`);
+  if (row.tracked && row.status) lines.push(`  - status/${row.status}`);
   if (priority) lines.push(`  - priority/${priority}`);
   lines.push('---');
   lines.push('');
@@ -86,7 +81,7 @@ export function buildProjectMarkdown(row: ExportRow, dashboardName: string): str
   const meta: string[] = [];
   if (row.ticker) meta.push(`- Ticker: ${flat(row.ticker)}`);
   meta.push(`- Source: ${row.source}`);
-  if (row.tracked) meta.push(`- Status: ${TRACKER_STATUS_LABEL[row.status]}`);
+  if (row.tracked && row.status) meta.push(`- Status: ${TRACKER_STATUS_LABEL[row.status]}`);
   if (row.priorityLabel) meta.push(`- Priority: ${row.priorityLabel}`);
   if (row.tier) meta.push(`- Tier: ${flat(row.tier)}`);
   if (row.funding) meta.push(`- Funding: ${flat(row.funding)}`);
@@ -103,7 +98,7 @@ export function buildProjectMarkdown(row: ExportRow, dashboardName: string): str
   lines.push('## Notes');
   // Each note line is kept on its own line, with block markers escaped so the
   // note cannot grow headings or checklists.
-  lines.push(row.notes.trim() ? row.notes.trim().split(/\r\n|\r|\n/).map(escapeMarker).join('\n') : '_No notes._');
+  lines.push(row.notes.trim() ? row.notes.trim().split(/\r\n|\r|\n/).map(escapeMarkdownMarker).join('\n') : '_No notes._');
   lines.push('');
 
   lines.push('## Tasks');
@@ -148,7 +143,7 @@ export function buildObsidianMarkdown(dataset: ExportDataset): string {
     TRACKER_STATUS_LABEL[status],
     dataset.rows.filter(row => row.tracked && row.status === status),
   ]);
-  groups.push(['Untracked', dataset.rows.filter(row => !row.tracked)]);
+  groups.push(['Untracked', dataset.rows.filter(row => !row.tracked || row.status === null)]);
   for (const [label, group] of groups) {
     if (group.length === 0) continue;
     lines.push(`## ${label} (${group.length})`);

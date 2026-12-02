@@ -189,10 +189,16 @@ describe('dataset scopes', () => {
     expect(dataset.rows.find(r => r.project === 'Beta')?.tasksTotal).toBe(1);
   });
 
-  test('status label is empty for untracked catalog rows', () => {
-    const dataset = buildDataset({ scope: 'all', entries: {}, cards: [card()], now: NOW });
-    expect(dataset.rows[0].statusLabel).toBe('');
-    expect(dataset.rows[0].tracked).toBe(false);
+  test('status is null and statusLabel is empty for untracked catalog rows', () => {
+    const dataset = buildDataset({ scope: 'all', entries: {}, cards: [card()], drops: [drop()], now: NOW });
+    const alpha = dataset.rows.find(r => r.project === 'Alpha');
+    const beta = dataset.rows.find(r => r.project === 'Beta');
+    expect(alpha?.status).toBeNull();
+    expect(alpha?.statusLabel).toBe('');
+    expect(alpha?.tracked).toBe(false);
+    expect(beta?.status).toBeNull();
+    expect(beta?.statusLabel).toBe('');
+    expect(beta?.tracked).toBe(false);
   });
 });
 

@@ -520,6 +520,20 @@
   gap: 11px;
 }
 
+/* A tracked card adds the status select; wrap actions onto their own row whenever the card is too narrow so the title keeps room on both phones and multi-column grids. */
+.project-card .cardrow:has(.tracker-status-select) {
+  flex-wrap: wrap;
+}
+
+.project-card .cardrow:has(.tracker-status-select) .cardtitle-wrap {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.project-card .cardrow:has(.tracker-status-select) .card-actions {
+  margin-left: auto;
+}
+
 .project-card .chip-row {
   margin-top: 10px;
   gap: 5px;
@@ -684,11 +698,7 @@
     flex-shrink: 0;
   }
 
-  /* A tracked card adds the status select, which leaves the title no room; move the actions to their own row. */
-  .project-card .cardrow:has(.tracker-status-select) {
-    flex-wrap: wrap;
-  }
-
+  /* On phones, keep a tracked card's action group on its own right-aligned row. */
   .project-card .cardrow:has(.tracker-status-select) .card-actions {
     flex: 1 0 100%;
     justify-content: flex-end;

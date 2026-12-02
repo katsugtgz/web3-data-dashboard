@@ -25,7 +25,7 @@ export interface ExportRow {
   key: string;
   project: string;
   ticker: string;
-  status: TrackerStatus;
+  status: TrackerStatus | null;
   statusLabel: string;
   priorityLabel: string;
   source: 'Airdrop' | 'Drop';
@@ -183,7 +183,7 @@ function rowFromCard(card: Card, entry: TrackerEntry | undefined, now: number): 
     key: trackerKeyForCard(card),
     project: snapshot.name,
     ticker: snapshot.ticker ?? '',
-    status: 'pending',
+    status: null,
     statusLabel: '',
     priorityLabel: '',
     source: 'Airdrop',
@@ -212,7 +212,7 @@ function rowFromDrop(item: FeedItem, entry: TrackerEntry | undefined, now: numbe
     key: `drop:${item.id}`,
     project: snapshot.name,
     ticker: snapshot.ticker ?? '',
-    status: 'pending',
+    status: null,
     statusLabel: '',
     priorityLabel: '',
     source: 'Drop',

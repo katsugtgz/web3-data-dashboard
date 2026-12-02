@@ -87,7 +87,13 @@ export function loadInitialStore(): TrackerStoreV1 {
   return { version: 1, entries: {} };
 }
 
-function legacyEntry(key: string, doneKeys: string[], snapshot: TrackedSnapshot, now: number): TrackerEntry {
+function legacyEntry(
+  key: string,
+  doneKeys: string[],
+  snapshot: TrackedSnapshot,
+  addedAt: number,
+  updatedAt = addedAt,
+): TrackerEntry {
   return {
     key,
     kind: 'airdrop',
@@ -100,8 +106,8 @@ function legacyEntry(key: string, doneKeys: string[], snapshot: TrackedSnapshot,
     doneTaskTombstones: [],
     customTasks: [],
     customTaskTombstones: [],
-    addedAt: now,
-    updatedAt: now,
+    addedAt,
+    updatedAt,
     snapshot,
   };
 }
@@ -111,7 +117,8 @@ function legacyEntry(key: string, doneKeys: string[], snapshot: TrackedSnapshot,
  * the user already changed. A legacy project matched by a live card lands on
  * that card's key with its real snapshot. Every stored entry matched by a live
  * card gets its snapshot refreshed and, unless manual, its status re-derived
- * from open tasks.
+ * from open tasks. Respects MAX_ENTRIES and reports how many new legacy keys
+ * could not fit.
  */
 export function mergeLegacyIntoStore(
   store: TrackerStoreV1,
@@ -119,7 +126,7 @@ export function mergeLegacyIntoStore(
   doneTasks: ReadonlySet<string>,
   cards: readonly Card[],
   now: number,
-): TrackerStoreV1 {
+): { store: TrackerStoreV1; skipped: number } {
   const cardByKey = new Map<string, Card>();
   for (const card of cards) {
     cardByKey.set(cardStorageKey(card), card);
@@ -136,11 +143,24 @@ export function mergeLegacyIntoStore(
     doneByProject.set(parsed.projectKey, list);
   }
 
+  const rawProjectKeys = [...new Set([...saved, ...doneByProject.keys()])];
+  const projectKeys = [
+    ...rawProjectKeys.filter(pk => cardByKey.has(pk)),
+    ...rawProjectKeys.filter(pk => !cardByKey.has(pk)),
+  ];
+
   const entries = { ...store.entries };
+  let size = Object.keys(entries).length;
+  const skippedKeys = new Set<string>();
   const migrated = new Set<string>();
-  for (const projectKey of new Set([...saved, ...doneByProject.keys()])) {
+  for (const projectKey of projectKeys) {
     const card = cardByKey.get(projectKey);
     const key = `airdrop:${card ? cardStorageKey(card) : projectKey}`;
+    const existing = entries[key];
+    if (!existing && size >= MAX_ENTRIES) {
+      skippedKeys.add(key);
+      continue;
+    }
     const snapshot = card ? snapshotFromCard(card, now) : { name: projectKey.slice(0, 160), chains: [], capturedAt: now };
     let doneKeys = doneByProject.get(projectKey) ?? [];
     if (card) {
@@ -149,8 +169,15 @@ export function mergeLegacyIntoStore(
         .filter(pair => doneTasks.has(pair.primary) || (pair.legacy !== null && doneTasks.has(pair.legacy)))
         .map(pair => pair.primary);
     }
-    const incoming = syncAutoStatus(legacyEntry(key, doneKeys, snapshot, now), now);
-    entries[key] = entries[key] ? mergeEntries(entries[key], incoming) : incoming;
+    if (existing) {
+      // Stamp updatedAt=0 so existing edits, cleared fields, and un-tick tombstones always win.
+      const incoming = legacyEntry(key, doneKeys, snapshot, now, 0);
+      const merged = mergeEntries(existing, incoming, { fillEmpty: true });
+      entries[key] = card ? syncAutoStatus(refreshEntrySnapshot(merged, snapshot), now) : merged;
+    } else {
+      entries[key] = syncAutoStatus(legacyEntry(key, doneKeys, snapshot, now), now);
+      size += 1;
+    }
     migrated.add(key);
   }
 
@@ -165,7 +192,7 @@ export function mergeLegacyIntoStore(
       changed = true;
     }
   }
-  return changed ? { version: 1, entries } : store;
+  return { store: changed ? { version: 1, entries } : store, skipped: skippedKeys.size };
 }
 
 /** State wrapper; `rev` bumps on every local mutation so storage events never clobber it. */
@@ -273,10 +300,18 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
       markLegacyUpgradeDone();
       return;
     }
-    markLegacyUpgradeDone();
+    const now = Date.now();
+    const preview = mergeLegacyIntoStore(storeRef.current, saved, doneTasks, cards, now);
+    if (preview.skipped === 0) {
+      markLegacyUpgradeDone();
+    } else {
+      console.warn(
+        `[tracker] Legacy watchlist upgrade skipped ${preview.skipped} entries (store at ${MAX_ENTRIES} limit); keeping upgrade pending.`,
+      );
+    }
     setState(prev => {
-      const store = mergeLegacyIntoStore(prev.store, saved, doneTasks, cards, Date.now());
-      return store === prev.store ? prev : { rev: prev.rev + 1, store };
+      const merged = mergeLegacyIntoStore(prev.store, saved, doneTasks, cards, now);
+      return merged.store === prev.store ? prev : { rev: prev.rev + 1, store: merged.store };
     });
   }, [cards]);
 

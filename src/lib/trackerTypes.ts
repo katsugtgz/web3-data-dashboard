@@ -52,6 +52,8 @@ export interface TrackerEntry {
   status: TrackerStatus;
   /** True once the user picked a status from the dropdown; auto-sync stops overriding it. */
   statusManual: boolean;
+  /** Timestamp when the user explicitly reset a manual status back to auto, so merging an older manual backup cannot resurrect the old manual pick. */
+  statusResetAt?: number;
   priority: TrackerPriority;
   walletTag: string;
   notes: string;

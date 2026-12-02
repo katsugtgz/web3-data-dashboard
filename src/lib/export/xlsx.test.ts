@@ -125,15 +125,24 @@ function listNames(zip: Uint8Array): string[] {
   return names;
 }
 
-/** First Python 3 interpreter that answers, probing python3 before python. */
-function findPython(): string | null {
-  for (const command of ['python3', 'python']) {
-    const probe = Bun.spawnSync([command, '-c', 'import sys; SystemExit(0 if sys.version_info >= (3, 9) else 1)'], {
-      stdout: 'ignore',
-      stderr: 'ignore',
-      stdin: 'ignore',
-    });
-    if (probe.exitCode === 0) return command;
+const PYTHON_INTERPRETERS: ReadonlyArray<readonly [command: string, prefix: readonly string[]]> = [
+  ['python3', []],
+  ['py', ['-3']],
+  ['python', []],
+];
+
+/** First Python 3.9+ interpreter that answers, matching scripts/run-python-tests.mts. */
+function findPython(): string[] | null {
+  for (const [command, prefix] of PYTHON_INTERPRETERS) {
+    const probe = Bun.spawnSync(
+      [command, ...prefix, '-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'],
+      {
+        stdout: 'ignore',
+        stderr: 'ignore',
+        stdin: 'ignore',
+      },
+    );
+    if (probe.exitCode === 0) return [command, ...prefix];
   }
   return null;
 }
@@ -182,13 +191,13 @@ describe('buildXlsx', () => {
       // interpreter must fail the test instead of skipping the check.
       const python = findPython();
       expect(python).not.toBeNull();
-      const res = Bun.spawnSync([python!, '-c', script, file]);
+      const res = Bun.spawnSync([...python!, '-c', script, file]);
       expect(res.exitCode).toBe(0);
       expect(res.stdout.toString()).toContain('OK');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 
   test('sheet1 has freeze pane, autofilter, both validations', () => {
     const s1 = sheetText(buildXlsx(dataset), 1);
@@ -228,7 +237,10 @@ describe('buildXlsx', () => {
   });
 
   test('untracked rows print a blank Status cell', () => {
-    const bytes = buildXlsx({ ...dataset, rows: [row({ key: 'airdrop:x', project: 'Alpha', tracked: false, statusLabel: '' })] });
+    const bytes = buildXlsx({
+      ...dataset,
+      rows: [row({ key: 'airdrop:x', project: 'Alpha', tracked: false, status: null, statusLabel: '' })],
+    });
     expect(sheetText(bytes, 1)).toContain(`<c r="B2" t="inlineStr"><is><t xml:space="preserve"></t></is></c>`);
   });
 

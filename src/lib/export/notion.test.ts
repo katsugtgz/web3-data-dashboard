@@ -93,7 +93,7 @@ describe('buildNotionCsv', () => {
   });
 
   test('untracked rows leave the Status cell blank', () => {
-    const csv = buildNotionCsv(dataset([row({ tracked: false, statusLabel: '', priorityLabel: '' })]));
+    const csv = buildNotionCsv(dataset([row({ tracked: false, status: null, statusLabel: '', priorityLabel: '' })]));
     expect(parseCsv(csv)[1][1]).toBe('');
   });
 });
@@ -149,7 +149,9 @@ describe('buildNotionMarkdown', () => {
   });
 
   test('untracked rows sit under Untracked and never count as Pending', () => {
-    const md = buildNotionMarkdown(dataset([row({ key: 'c', project: 'Ghost', tracked: false, statusLabel: '', priorityLabel: '' })]));
+    const md = buildNotionMarkdown(
+      dataset([row({ key: 'c', project: 'Ghost', tracked: false, status: null, statusLabel: '', priorityLabel: '' })]),
+    );
     expect(md).not.toContain('## Pending');
     expect(md).toContain('## Untracked (1)');
     expect(md).toContain('| Pending | 0 |');
@@ -181,5 +183,54 @@ describe('buildNotionMarkdown', () => {
     // Exactly the two task lines start a checkbox.
     expect(md.match(/^- \[[ x]\] /gm)).toHaveLength(2);
     expect(md).not.toContain('\n## Injected');
+  });
+
+  test('note escaping preserves inline formatting and escapes numbered lists, headings, fences, and rules', () => {
+    const notes = [
+      '1. Join Discord',
+      '2) Step two',
+      '**Important** deadline',
+      '*italic*',
+      '`code`',
+      '~~strike~~',
+      '-10%',
+      '+5',
+      '#tag',
+      '- item',
+      '* item',
+      '+ item',
+      '## Heading',
+      '> quote',
+      '```js',
+      '~~~',
+      '***',
+      '---',
+      '___',
+      '===',
+    ].join('\n');
+    const expected = [
+      '> 1\\. Join Discord',
+      '> 2\\) Step two',
+      '> **Important** deadline',
+      '> *italic*',
+      '> `code`',
+      '> ~~strike~~',
+      '> -10%',
+      '> +5',
+      '> #tag',
+      '> \\- item',
+      '> \\* item',
+      '> \\+ item',
+      '> \\## Heading',
+      '> \\> quote',
+      '> \\```js',
+      '> \\~~~',
+      '> \\***',
+      '> \\---',
+      '> \\___',
+      '> \\===',
+    ].join('\n');
+    const md = buildNotionMarkdown(dataset([row({ notes })]));
+    expect(md).toContain(expected);
   });
 });

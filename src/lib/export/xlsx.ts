@@ -131,8 +131,8 @@ function trackerRow(row: ExportRow, r: number, taskLast: number): string {
   const doneRange = `'Task Checklist'!$E$2:$E$${taskLast}`;
   const openRange = `'Task Checklist'!$G$2:$G$${taskLast}`;
   // Column layout: D Tasks Done, E Tasks Total. The spec's formula hint had them
-  // swapped; done is COUNTIFS on "Done", total is the plain COUNTIF. Closed
-  // tasks stay in the checklist with Status "Closed" and count toward neither.
+  // swapped; done is COUNTIFS on "Done" and "Open", total is COUNTIFS on "Open".
+  // Closed tasks stay in the checklist with Status "Closed" and count toward neither.
   return rowXml(r, [
     textCell(`A${r}`, row.project),
     textCell(`B${r}`, row.statusLabel),

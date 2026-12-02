@@ -5,6 +5,7 @@ import { buildDataset, exportStem } from '../lib/export/model';
 import type { BackupPayload, TrackerEntry } from '../lib/trackerTypes';
 import { copyText, downloadBlob } from '../lib/clipboard';
 import { exportFailureToast, restoreToast, type ExportFailure } from '../lib/export/toasts';
+import { CopyStatusBanner } from './CopyStatusBanner';
 import { ModalDrawer } from './ModalDrawer';
 import { DownloadIcon, XIcon } from './Icons';
 import type { ToastState } from './Toast';
@@ -20,8 +21,12 @@ export interface ExportModalProps {
   visibleCardKeys?: ReadonlySet<string>;
   visibleDropIds?: ReadonlySet<string>;
   initialScope?: ExportScope;
+  /** False when the active tab has no filterable catalog view, hiding the "Current view" option. */
+  hasCurrentView?: boolean;
   /** Tab the dialog opens on. */
   initialTab?: FormatTab;
+  /** Active export status rendered inside the top-layer dialog so it is visible and announced. */
+  status?: ToastState | null;
   toast: (toast: ToastState) => void;
   onExportBackup: () => BackupPayload;
   /** Returns how many backup entries the tracker skipped because of its entry limit. */
@@ -80,6 +85,119 @@ export function ReplaceConfirm({ trackedCount, backupCount, onConfirm, onCancel 
   );
 }
 
+interface BackupRestoreSectionProps {
+  trackedCount: number;
+  toast: (toast: ToastState) => void;
+  onExportBackup: () => BackupPayload;
+  onImportBackup: (payload: BackupPayload, mode: 'merge' | 'replace') => number;
+}
+
+/** Backup download and JSON restore tab, including replace confirmation and focus restoration. */
+function BackupRestoreSection({ trackedCount, toast, onExportBackup, onImportBackup }: BackupRestoreSectionProps) {
+  const [restoreText, setRestoreText] = useState('');
+  const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
+  // ponytail: replace asks for confirmation instead of snapshotting the store first;
+  // upgrade path: download the current backup automatically before a replace runs.
+  const [pendingBackup, setPendingBackup] = useState<BackupPayload | null>(null);
+  const restoreBtnRef = useRef<HTMLButtonElement>(null);
+  const restoreTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const restoreFocusRef = useRef<'button' | 'textarea' | null>(null);
+
+  useEffect(() => {
+    if (pendingBackup !== null || restoreFocusRef.current === null) return;
+    const target = restoreFocusRef.current;
+    restoreFocusRef.current = null;
+    const btn = restoreBtnRef.current;
+    if (target === 'button' && btn && !btn.disabled) {
+      btn.focus();
+    } else {
+      restoreTextareaRef.current?.focus();
+    }
+  }, [pendingBackup]);
+
+  const downloadBackup = () => {
+    const payload = onExportBackup();
+    downloadBlob(`${exportStem('web3-radar-tracker-backup', Date.now())}.json`, JSON.stringify(payload, null, 2), 'application/json');
+    toast({ message: 'Backup downloaded.', tone: 'ok' });
+  };
+
+  const commitRestore = (payload: BackupPayload) => {
+    const skipped = onImportBackup(payload, restoreMode);
+    if (pendingBackup !== null || restoreMode === 'replace') {
+      restoreFocusRef.current = 'textarea';
+    }
+    setRestoreText('');
+    setPendingBackup(null);
+    toast(restoreToast(payload.entries.length, restoreMode, skipped));
+  };
+
+  const applyRestore = async () => {
+    const { parseBackup } = await import('../lib/trackerStorage');
+    const parsed = parseBackup(restoreText);
+    if (!parsed.ok) {
+      toast({ message: parsed.error, tone: 'warn' });
+      return;
+    }
+    // Replace deletes the whole tracker, so it waits for an explicit confirmation.
+    if (restoreMode === 'replace') {
+      setPendingBackup(parsed.payload);
+      return;
+    }
+    commitRestore(parsed.payload);
+  };
+
+  const selectRestoreMode = (mode: 'merge' | 'replace') => {
+    setRestoreMode(mode);
+    setPendingBackup(null);
+  };
+
+  return (
+    <section className="export-section" aria-label="Backup and restore">
+      <button type="button" className="btn" onClick={downloadBackup}>
+        <DownloadIcon size={14} />
+        <span>Download JSON backup</span>
+      </button>
+      <label className="export-field">
+        <span>Restore from backup JSON</span>
+        <textarea
+          ref={restoreTextareaRef}
+          value={restoreText}
+          rows={4}
+          placeholder="Paste the contents of a backup file"
+          onChange={event => {
+            setRestoreText(event.target.value);
+            setPendingBackup(null);
+          }}
+        />
+      </label>
+      <div className="seg-group seg-group-compact" role="group" aria-label="Restore mode">
+        <button type="button" className="seg-btn" aria-pressed={restoreMode === 'merge'} onClick={() => selectRestoreMode('merge')}>
+          Merge
+        </button>
+        <button type="button" className="seg-btn" aria-pressed={restoreMode === 'replace'} onClick={() => selectRestoreMode('replace')}>
+          Replace
+        </button>
+      </div>
+      {pendingBackup ? (
+        <ReplaceConfirm
+          trackedCount={trackedCount}
+          backupCount={pendingBackup.entries.length}
+          onConfirm={() => commitRestore(pendingBackup)}
+          onCancel={() => {
+            restoreFocusRef.current = 'button';
+            setPendingBackup(null);
+          }}
+        />
+      ) : (
+        <button ref={restoreBtnRef} type="button" className="btn btn-subtle" onClick={applyRestore} disabled={!restoreText.trim()}>
+          Restore
+        </button>
+      )}
+      <p className="note">Merge keeps the newer copy of each project and unions checklists. Replace overwrites everything.</p>
+    </section>
+  );
+}
+
 /** Export and backup dialog. Every format is generated locally, on demand. */
 export function ExportModal({
   open,
@@ -90,7 +208,9 @@ export function ExportModal({
   visibleCardKeys,
   visibleDropIds,
   initialScope = 'tracked',
+  hasCurrentView = true,
   initialTab = 'sheets',
+  status = null,
   toast,
   onExportBackup,
   onImportBackup,
@@ -99,14 +219,11 @@ export function ExportModal({
   const [includeRisk, setIncludeRisk] = useState(false);
   const [tab, setTab] = useState<FormatTab>(initialTab);
   const [busy, setBusy] = useState(false);
-  const [restoreText, setRestoreText] = useState('');
-  const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
-  // ponytail: replace asks for confirmation instead of snapshotting the store first;
-  // upgrade path: download the current backup automatically before a replace runs.
-  const [pendingBackup, setPendingBackup] = useState<BackupPayload | null>(null);
+
+  const effectiveScope: ExportScope = !hasCurrentView && scope === 'filtered' ? 'tracked' : scope;
 
   const dataset = () =>
-    buildDataset({ scope, entries: entryRecord(entries), cards, drops, visibleCardKeys, visibleDropIds, includeRisk, now: Date.now() });
+    buildDataset({ scope: effectiveScope, entries: entryRecord(entries), cards, drops, visibleCardKeys, visibleDropIds, includeRisk, now: Date.now() });
 
   const run = async (label: string, failure: ExportFailure, task: () => Promise<void> | void) => {
     setBusy(true);
@@ -172,43 +289,10 @@ export function ExportModal({
       downloadBlob(`${exportStem('web3-radar-obsidian-vault', Date.now())}.zip`, buildObsidianVault(dataset()), 'application/zip');
     });
 
-  const downloadBackup = () => {
-    const payload = onExportBackup();
-    downloadBlob(`${exportStem('web3-radar-tracker-backup', Date.now())}.json`, JSON.stringify(payload, null, 2), 'application/json');
-    toast({ message: 'Backup downloaded.', tone: 'ok' });
-  };
-
-  const applyRestore = async () => {
-    const { parseBackup } = await import('../lib/trackerStorage');
-    const parsed = parseBackup(restoreText);
-    if (!parsed.ok) {
-      toast({ message: parsed.error, tone: 'warn' });
-      return;
-    }
-    // Replace deletes the whole tracker, so it waits for an explicit confirmation.
-    if (restoreMode === 'replace') {
-      setPendingBackup(parsed.payload);
-      return;
-    }
-    commitRestore(parsed.payload);
-  };
-
-  const commitRestore = (payload: BackupPayload) => {
-    const skipped = onImportBackup(payload, restoreMode);
-    setRestoreText('');
-    setPendingBackup(null);
-    toast(restoreToast(payload.entries.length, restoreMode, skipped));
-  };
-
-  const selectRestoreMode = (mode: 'merge' | 'replace') => {
-    setRestoreMode(mode);
-    setPendingBackup(null);
-  };
-
   // hiddenRiskCount does not depend on `now`, and tracked rows are never risk-filtered.
   const riskNote = useMemo(
-    () => (scope === 'tracked' ? 0 : buildDataset({ scope, entries: entryRecord(entries), cards, drops, visibleCardKeys, visibleDropIds, includeRisk, now: 0 }).hiddenRiskCount),
-    [scope, includeRisk, entries, cards, drops, visibleCardKeys, visibleDropIds],
+    () => (effectiveScope === 'tracked' ? 0 : buildDataset({ scope: effectiveScope, entries: entryRecord(entries), cards, drops, visibleCardKeys, visibleDropIds, includeRisk, now: 0 }).hiddenRiskCount),
+    [effectiveScope, includeRisk, entries, cards, drops, visibleCardKeys, visibleDropIds],
   );
 
   return (
@@ -227,21 +311,25 @@ export function ExportModal({
           </div>
 
           <div className="dlg-scroll-body">
+            <CopyStatusBanner status={status} />
+
             <section className="export-section" aria-label="Export scope">
               <h3>Scope</h3>
               <div className="seg-group seg-group-compact" role="group" aria-label="Export scope">
-                <button type="button" className="seg-btn" aria-pressed={scope === 'tracked'} onClick={() => setScope('tracked')}>
+                <button type="button" className="seg-btn" aria-pressed={effectiveScope === 'tracked'} onClick={() => setScope('tracked')}>
                   Tracked ({entries.length})
                 </button>
-                <button type="button" className="seg-btn" aria-pressed={scope === 'filtered'} onClick={() => setScope('filtered')}>
-                  Current view
-                </button>
-                <button type="button" className="seg-btn" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
+                {hasCurrentView && (
+                  <button type="button" className="seg-btn" aria-pressed={effectiveScope === 'filtered'} onClick={() => setScope('filtered')}>
+                    Current view
+                  </button>
+                )}
+                <button type="button" className="seg-btn" aria-pressed={effectiveScope === 'all'} onClick={() => setScope('all')}>
                   All loaded
                 </button>
               </div>
               {/* Tracked rows are never filtered by risk, so the switch only applies to catalog scopes. */}
-              {scope !== 'tracked' && (
+              {effectiveScope !== 'tracked' && (
                 <label className="export-check">
                   <input type="checkbox" checked={includeRisk} onChange={event => setIncludeRisk(event.target.checked)} />
                   <span>
@@ -325,45 +413,12 @@ export function ExportModal({
             )}
 
             {tab === 'backup' && (
-              <section className="export-section" aria-label="Backup and restore">
-                <button type="button" className="btn" onClick={downloadBackup}>
-                  <DownloadIcon size={14} />
-                  <span>Download JSON backup</span>
-                </button>
-                <label className="export-field">
-                  <span>Restore from backup JSON</span>
-                  <textarea
-                    value={restoreText}
-                    rows={4}
-                    placeholder="Paste the contents of a backup file"
-                    onChange={event => {
-                      setRestoreText(event.target.value);
-                      setPendingBackup(null);
-                    }}
-                  />
-                </label>
-                <div className="seg-group seg-group-compact" role="group" aria-label="Restore mode">
-                  <button type="button" className="seg-btn" aria-pressed={restoreMode === 'merge'} onClick={() => selectRestoreMode('merge')}>
-                    Merge
-                  </button>
-                  <button type="button" className="seg-btn" aria-pressed={restoreMode === 'replace'} onClick={() => selectRestoreMode('replace')}>
-                    Replace
-                  </button>
-                </div>
-                {pendingBackup ? (
-                  <ReplaceConfirm
-                    trackedCount={entries.length}
-                    backupCount={pendingBackup.entries.length}
-                    onConfirm={() => commitRestore(pendingBackup)}
-                    onCancel={() => setPendingBackup(null)}
-                  />
-                ) : (
-                  <button type="button" className="btn btn-subtle" onClick={applyRestore} disabled={!restoreText.trim()}>
-                    Restore
-                  </button>
-                )}
-                <p className="note">Merge keeps the newer copy of each project and unions checklists. Replace overwrites everything.</p>
-              </section>
+              <BackupRestoreSection
+                trackedCount={entries.length}
+                toast={toast}
+                onExportBackup={onExportBackup}
+                onImportBackup={onImportBackup}
+              />
             )}
           </div>
         </div>

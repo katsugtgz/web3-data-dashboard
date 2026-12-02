@@ -65,7 +65,7 @@ describe('buildProjectsCsv', () => {
   });
 
   test('untracked rows print a blank Status in the CSV and the TSV', () => {
-    const ghost = dataset([row({ tracked: false, status: 'pending', statusLabel: '', priorityLabel: '' })]);
+    const ghost = dataset([row({ tracked: false, status: null, statusLabel: '', priorityLabel: '' })]);
     expect(parseCsv(buildProjectsCsv(ghost))[1][1]).toBe('');
     expect(buildSheetsTsv(ghost).split('\r\n')[1].split('\t')[1]).toBe('');
   });
@@ -148,5 +148,18 @@ describe('buildSheetsTsv', () => {
     const lines = tsvLines(buildSheetsTsv(dataset([row({})])));
     expect(lines[0]).toHaveLength(12);
     expect(lines[1]).toHaveLength(lines[0].length);
+  });
+});
+
+describe('parseCsv', () => {
+  test('throws on unterminated quoted fields', () => {
+    expect(() => parseCsv('a,"unterminated')).toThrow('Unterminated quoted CSV field');
+    expect(() => parseCsv('a,"still open\r\n')).toThrow('Unterminated quoted CSV field');
+    expect(() => parseCsv('a,"escaped""')).toThrow('Unterminated quoted CSV field');
+  });
+
+  test('throws on malformed quote placement', () => {
+    expect(() => parseCsv('"a"b,c')).toThrow('Unexpected character after closing CSV quote');
+    expect(() => parseCsv('a"b,c')).toThrow('Unexpected quote inside unquoted CSV field');
   });
 });

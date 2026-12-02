@@ -15,6 +15,10 @@ export function parseCsv(text: string): string[][] {
           i += 2;
           continue;
         }
+        const next = body[i + 1];
+        if (next !== undefined && next !== ',' && next !== '\r' && next !== '\n') {
+          throw new Error('Unexpected character after closing CSV quote');
+        }
         inQuotes = false;
         i += 1;
         continue;
@@ -24,6 +28,9 @@ export function parseCsv(text: string): string[][] {
       continue;
     }
     if (ch === '"') {
+      if (field.length > 0) {
+        throw new Error('Unexpected quote inside unquoted CSV field');
+      }
       inQuotes = true;
       i += 1;
       continue;
@@ -44,6 +51,9 @@ export function parseCsv(text: string): string[][] {
     }
     field += ch;
     i += 1;
+  }
+  if (inQuotes) {
+    throw new Error('Unterminated quoted CSV field');
   }
   row.push(field);
   rows.push(row);

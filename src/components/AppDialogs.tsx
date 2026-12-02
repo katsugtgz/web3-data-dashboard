@@ -3,7 +3,7 @@ import type { CopyStatus } from '../hooks/useCopyBriefController';
 import type { ExportScope } from '../lib/export/model';
 import type { BackupPayload, TrackerEntry } from '../lib/trackerTypes';
 import type { ProjectLogoIndex } from '../lib/visualAssets';
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useMemo } from 'react';
 import { AgentProfileDialog } from './AgentProfileDialog';
 import { ContributionDialogLazy } from './ContributionDialogLazy';
 import { DetailDrawers } from './DetailDrawers';
@@ -45,6 +45,8 @@ interface Props {
   onStatusDrop: (status: import('../lib/trackerTypes').TrackerStatus) => void;
   exportOpen: boolean;
   exportScope: ExportScope;
+  /** False on tabs without a filterable catalog view (so "Current view" is hidden). */
+  exportHasCurrentView?: boolean;
   /** Format tab the export dialog opens on; defaults to the Excel / Sheets tab. */
   exportTab?: FormatTab;
   exportToast: ToastState | null;
@@ -68,12 +70,15 @@ const EXPORT_TOAST_MS = 4500;
 /** Every overlay: agent profile, contribution, detail drawers, export, and toasts. */
 export function AppDialogs(props: Props) {
   const dismissExport = useEffectEvent(props.onDismissExportToast);
-  // An export toast closes on its own. A page toast holds the slot first, so the clock waits.
+  const entryList = useMemo(() => Object.values(props.entries), [props.entries]);
+  // An export toast closes on its own once the dialog closes. A page toast or open modal holds the clock.
   useEffect(() => {
-    if (!props.exportToast || props.toast) return;
+    if (!props.exportToast || props.toast || props.exportOpen) return;
     const timer = setTimeout(dismissExport, EXPORT_TOAST_MS);
     return () => clearTimeout(timer);
-  }, [props.exportToast, props.toast]);
+  }, [props.exportToast, props.toast, props.exportOpen]);
+
+  const outerExportToast = props.exportOpen ? null : props.exportToast;
 
   return (
     <>
@@ -116,8 +121,10 @@ export function AppDialogs(props: Props) {
       <ExportHost
         open={props.exportOpen}
         scope={props.exportScope}
+        hasCurrentView={props.exportHasCurrentView ?? true}
         tab={props.exportTab}
-        entries={Object.values(props.entries)}
+        status={props.exportToast}
+        entries={entryList}
         cards={props.cards}
         drops={props.drops}
         visibleCardKeys={props.visibleCardKeys}
@@ -129,7 +136,7 @@ export function AppDialogs(props: Props) {
       />
 
       <Toast
-        toast={props.toast ?? props.exportToast}
+        toast={props.toast ?? outerExportToast}
         onDismiss={props.toast ? props.onDismissToast : props.onDismissExportToast}
       />
     </>

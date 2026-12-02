@@ -28,11 +28,14 @@ export interface ZipEntry {
 function dosDateTime(date: Date): { time: number; date: number } {
   // DOS packs the year in 7 bits (1980..2107). Pre-1980 dates would wrap into
   // the 2090s and invalid dates give month 0 / day 0, so both fall back.
-  const year = date.getFullYear();
+  const year = date.getUTCFullYear();
   if (Number.isNaN(year) || year < 1980) return { time: 0, date: (1 << 5) | 1 };
   if (year > 2107) return { time: 0, date: (127 << 9) | (12 << 5) | 31 };
-  const time = ((date.getHours() & 0x1f) << 11) | ((date.getMinutes() & 0x3f) << 5) | ((date.getSeconds() / 2) & 0x1f);
-  const day = ((year - 1980) << 9) | (((date.getMonth() + 1) & 0x0f) << 5) | (date.getDate() & 0x1f);
+  const time =
+    ((date.getUTCHours() & 0x1f) << 11) |
+    ((date.getUTCMinutes() & 0x3f) << 5) |
+    ((date.getUTCSeconds() / 2) & 0x1f);
+  const day = ((year - 1980) << 9) | (((date.getUTCMonth() + 1) & 0x0f) << 5) | (date.getUTCDate() & 0x1f);
   return { time, date: day };
 }
 

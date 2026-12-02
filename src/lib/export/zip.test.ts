@@ -7,6 +7,12 @@ function dosDate(bytes: Uint8Array, offset: number): { year: number; month: numb
   return { year: 1980 + (word >>> 9), month: (word >>> 5) & 0x0f, day: word & 0x1f };
 }
 
+// DOS time word: bits 15-11 hours, 10-5 minutes, 4-0 two-second ticks.
+function dosTime(bytes: Uint8Array, offset: number): { hours: number; minutes: number; seconds: number } {
+  const word = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(offset, true);
+  return { hours: word >>> 11, minutes: (word >>> 5) & 0x3f, seconds: (word & 0x1f) * 2 };
+}
+
 const entry = { path: 'a.txt', data: utf8('a') };
 
 describe('buildZip modified time', () => {
@@ -27,9 +33,12 @@ describe('buildZip modified time', () => {
     expect(dosDate(bytes, 12)).toEqual({ year: 2107, month: 12, day: 31 });
   });
 
-  test('a date in range is stamped as is', () => {
-    const bytes = buildZip([entry], new Date(Date.UTC(2026, 10, 1)));
+  test('a date in range is stamped in UTC regardless of local timezone', () => {
+    const bytes = buildZip([entry], new Date(Date.UTC(2026, 10, 1, 20, 35, 42)));
     expect(dosDate(bytes, 12)).toEqual({ year: 2026, month: 11, day: 1 });
+    expect(dosTime(bytes, 10)).toEqual({ hours: 20, minutes: 35, seconds: 42 });
+    expect(dosDate(bytes, 36 + 14)).toEqual({ year: 2026, month: 11, day: 1 });
+    expect(dosTime(bytes, 36 + 12)).toEqual({ hours: 20, minutes: 35, seconds: 42 });
   });
 });
 

@@ -195,9 +195,72 @@ describe('buildProjectMarkdown injection', () => {
     expect(md).not.toContain('\n# Injected');
   });
 
+  test('task link text escapes both backslashes and brackets', () => {
+    const md = buildProjectMarkdown(
+      row({
+        tasks: [
+          task({ title: 'a\\]b', url: 'https://alpha.test/one' }),
+          task({ title: 'end\\', url: 'https://alpha.test/two' }),
+        ],
+      }),
+      DASH,
+    );
+    expect(md).toContain('- [ ] [a\\\\\\]b](https://alpha.test/one)');
+    expect(md).toContain('- [ ] [end\\\\](https://alpha.test/two)');
+  });
+
   test('note lines that begin with a list marker, quote, heading or fence are escaped', () => {
     const md = buildProjectMarkdown(row({ notes: '- [ ] fake\n> quote\n# Heading\n```\nplain' }), DASH);
     expect(md).toContain('## Notes\n\\- [ ] fake\n\\> quote\n\\# Heading\n\\```\nplain');
+  });
+
+  test('note escaping preserves inline formatting and escapes numbered lists, headings, fences, and rules', () => {
+    const notes = [
+      '1. Join Discord',
+      '2) Step two',
+      '**Important** deadline',
+      '*italic*',
+      '`code`',
+      '~~strike~~',
+      '-10%',
+      '+5',
+      '#tag',
+      '- item',
+      '* item',
+      '+ item',
+      '## Heading',
+      '> quote',
+      '```js',
+      '~~~',
+      '***',
+      '---',
+      '___',
+      '===',
+    ].join('\n');
+    const expected = [
+      '1\\. Join Discord',
+      '2\\) Step two',
+      '**Important** deadline',
+      '*italic*',
+      '`code`',
+      '~~strike~~',
+      '-10%',
+      '+5',
+      '#tag',
+      '\\- item',
+      '\\* item',
+      '\\+ item',
+      '\\## Heading',
+      '\\> quote',
+      '\\```js',
+      '\\~~~',
+      '\\***',
+      '\\---',
+      '\\___',
+      '\\===',
+    ].join('\n');
+    const md = buildProjectMarkdown(row({ notes }), DASH);
+    expect(md).toContain(`## Notes\n${expected}\n`);
   });
 });
 
@@ -225,7 +288,9 @@ describe('buildObsidianMarkdown', () => {
   });
 
   test('untracked rows group under Untracked with a blank Status cell', () => {
-    const md = buildObsidianMarkdown(dataset([row({ key: 'airdrop:x', tracked: false, statusLabel: '', priorityLabel: '' })]));
+    const md = buildObsidianMarkdown(
+      dataset([row({ key: 'airdrop:x', tracked: false, status: null, statusLabel: '', priorityLabel: '' })]),
+    );
     expect(md).toContain('| Alpha |  | - | 1/2 | Base, Optimism |');
     expect(md).toContain('## Untracked (1)');
     expect(md).not.toContain('## Pending');
@@ -234,7 +299,7 @@ describe('buildObsidianMarkdown', () => {
 });
 
 describe('untracked rows in the vault', () => {
-  const ghost = () => row({ tracked: false, statusLabel: '', priorityLabel: '' });
+  const ghost = () => row({ tracked: false, status: null, statusLabel: '', priorityLabel: '' });
 
   test('frontmatter status is blank and no status tag is written', () => {
     const md = buildProjectMarkdown(ghost(), '00-Airdrop-Tracker');

@@ -179,7 +179,7 @@ export default function App() {
 
   const openExport = exportDialog.openAt;
 
-  const { trackerProps, visibleCardKeys, visibleDropIds } = useTrackerWiring({
+  const { trackerProps, visibleCardKeys, visibleDropIds, hasCurrentView } = useTrackerWiring({
     tracker,
     searchRef: trackerSearchRef,
     tab,
@@ -305,6 +305,7 @@ export default function App() {
         onStatusDrop={status => dropsDetail && tracker.setStatus(trackerKeyForDrop(dropsDetail, radarIndex), status)}
         exportOpen={exportDialog.open}
         exportScope={exportDialog.scope}
+        exportHasCurrentView={hasCurrentView}
         exportTab={exportDialog.tab}
         exportToast={exportDialog.toast}
         onExportToast={exportDialog.setToast}

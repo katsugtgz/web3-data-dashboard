@@ -26,6 +26,7 @@ export interface TrackerWiring {
   trackerProps: TrackerPanelProps;
   visibleCardKeys: ReadonlySet<string>;
   visibleDropIds: ReadonlySet<string>;
+  hasCurrentView: boolean;
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -86,7 +87,8 @@ export function useTrackerWiring({
     [backup, onOpenExport, onSelectTab, searchRef, tracker],
   );
 
-  return { trackerProps, visibleCardKeys, visibleDropIds };
+  const hasCurrentView = tab === 'airdrops' || tab === 'drops';
+  return { trackerProps, visibleCardKeys, visibleDropIds, hasCurrentView };
 }
 
 export interface ExportDialogState {
@@ -109,6 +111,7 @@ export function useExportDialog(): ExportDialogState {
   const openAt = useCallback((next: ExportScope, nextTab?: FormatTab) => {
     setScope(next);
     setTab(nextTab);
+    setToast(null);
     setOpen(true);
   }, []);
   const close = useCallback(() => setOpen(false), []);

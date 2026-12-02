@@ -1,4 +1,5 @@
 import { TRACKER_STATUSES, TRACKER_STATUS_LABEL, type TrackerStatus } from '../trackerTypes';
+import { escapeMarkdownMarker } from './markdown';
 import { sanitizeSpreadsheetCell, type ExportDataset, type ExportRow, type ExportTask } from './model';
 
 /** Column order tuned for Notion's Import -> CSV auto-mapping. */
@@ -97,11 +98,6 @@ function flat(value: string): string {
   return value.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim();
 }
 
-/** Escape a leading list, quote, heading or code-fence marker so a note line stays a paragraph. */
-function escapeMarker(line: string): string {
-  return line.replace(/^(\s*)([-*+#>`~]|\d+[.)](?=\s))/, '$1\\$2');
-}
-
 function metadataLine(row: ExportRow): string {
   const parts: string[] = [];
   if (row.statusLabel) parts.push(`Status: ${row.statusLabel}`);
@@ -132,7 +128,7 @@ function projectBlock(row: ExportRow): string[] {
   if (row.risk !== 'OK') block.push(`> Risk flag: ${row.risk}`);
   if (row.notes) {
     // Note lines keep their own line inside a quote, with block markers escaped.
-    for (const line of row.notes.split(/\r\n|\r|\n/)) block.push(`> ${escapeMarker(line)}`);
+    for (const line of row.notes.split(/\r\n|\r|\n/)) block.push(`> ${escapeMarkdownMarker(line)}`);
   }
   for (const task of row.tasks) block.push(taskLine(task));
   return block;
@@ -146,11 +142,11 @@ export function buildNotionMarkdown(dataset: ExportDataset): string {
     `Generated ${isoDay(dataset.generatedAt)} from ${dataset.rows.length} projects, scope: ${dataset.scope}.`,
   ]);
 
-  // Untracked catalog rows only carry a placeholder status, so they are counted apart.
+  // Untracked catalog rows have no status and are counted apart.
   const counts = new Map<TrackerStatus, number>();
   let untracked = 0;
   for (const row of dataset.rows) {
-    if (row.tracked) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+    if (row.tracked && row.status) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
     else untracked += 1;
   }
   const summary = ['| Status | Count |', '| --- | --- |'];
@@ -165,7 +161,7 @@ export function buildNotionMarkdown(dataset: ExportDataset): string {
     TRACKER_STATUS_LABEL[status],
     dataset.rows.filter(row => row.tracked && row.status === status),
   ]);
-  groups.push(['Untracked', dataset.rows.filter(row => !row.tracked)]);
+  groups.push(['Untracked', dataset.rows.filter(row => !row.tracked || row.status === null)]);
   for (const [label, group] of groups) {
     if (group.length === 0) continue;
     const section: string[] = [`## ${label} (${group.length})`];

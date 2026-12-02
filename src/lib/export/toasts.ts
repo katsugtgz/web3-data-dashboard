@@ -12,8 +12,9 @@ export function exportFailureToast(kind: ExportFailure): ToastState {
 /** Toast after a restore. `skipped` counts backup entries the tracker refused at its entry limit. */
 export function restoreToast(total: number, mode: 'merge' | 'replace', skipped: number): ToastState {
   if (skipped > 0) {
+    const restored = Math.max(0, total - skipped);
     return {
-      message: `Restored ${total - skipped} of ${total} entries (${mode}). ${skipped} skipped because the tracker is at its entry limit.`,
+      message: `Restored ${restored} of ${total} entries (${mode}). ${skipped} skipped because the tracker is at its entry limit.`,
       tone: 'warn',
     };
   }

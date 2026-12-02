@@ -198,11 +198,10 @@
   opacity: 0.6;
 }
 
-/* Header order: Expand, Project, Status, Priority, Progress, Tier, Wallet, Notes, Updated, Actions. */
 .tracker-table.hide-telemetry .td-num,
 .tracker-table.hide-telemetry .th-num,
 .tracker-table.hide-telemetry .tracker-updated,
-.tracker-table.hide-telemetry thead th:nth-child(9) {
+.tracker-table.hide-telemetry .th-updated {
   display: none;
 }
 
@@ -426,7 +425,7 @@
 
 @media (max-width: 720px) {
   .tracker-table.hide-telemetry .tracker-progress-cell,
-  .tracker-table.hide-telemetry thead th:nth-child(5) {
+  .tracker-table.hide-telemetry .th-progress {
     display: none;
   }
 }

@@ -190,11 +190,13 @@ export function syncAutoStatus(entry: TrackerEntry, now: number): TrackerEntry {
 
 /** Clears a manual status pick so the checklist drives the status again. */
 export function resetStatus(entry: TrackerEntry, now: number): TrackerEntry {
-  return { ...syncAutoStatus({ ...entry, statusManual: false, status: 'pending' }, now), statusManual: false };
+  return syncAutoStatus({ ...touch(entry, now), statusManual: false, status: 'pending', statusResetAt: now }, now);
 }
 
 export function setStatus(entry: TrackerEntry, status: TrackerStatus, now: number): TrackerEntry {
-  return { ...touch(entry, now), status, statusManual: true };
+  const next: TrackerEntry = { ...touch(entry, now), status, statusManual: true };
+  delete next.statusResetAt;
+  return next;
 }
 
 export function setPriority(entry: TrackerEntry, priority: TrackerPriority, now: number): TrackerEntry {
@@ -358,11 +360,16 @@ export function sanitizeEntry(value: unknown): TrackerEntry | null {
     Array.isArray(value) ? value.filter((k): k is string => typeof k === 'string').slice(0, 400) : [];
   const addedAt = safeTimestamp(raw.addedAt, 0);
   const updatedAt = safeTimestamp(raw.updatedAt, addedAt);
+  const statusResetAt =
+    typeof raw.statusResetAt === 'number' && Number.isFinite(raw.statusResetAt) && raw.statusResetAt > 0
+      ? Math.min(raw.statusResetAt, MAX_DATE_MS)
+      : undefined;
   return {
     key,
     kind: isAirdropKey(key) ? 'airdrop' : 'drop',
     status,
     statusManual: raw.statusManual === true,
+    ...(statusResetAt !== undefined ? { statusResetAt } : {}),
     priority,
     walletTag: typeof raw.walletTag === 'string' ? trimmed(raw.walletTag, WALLET_TAG_MAX) : '',
     notes: typeof raw.notes === 'string' ? trimmed(raw.notes, NOTES_MAX) : '',
@@ -384,9 +391,13 @@ export function parseTrackerStore(raw: string | null): TrackerStoreV1 {
     const entriesRaw = (parsed as Record<string, unknown>).entries;
     if (!entriesRaw || typeof entriesRaw !== 'object') return { version: 1, entries: {} };
     const entries: Record<string, TrackerEntry> = {};
-    for (const value of Object.values(entriesRaw as Record<string, unknown>).slice(0, MAX_ENTRIES)) {
+    let count = 0;
+    for (const value of Object.values(entriesRaw as Record<string, unknown>)) {
+      if (count >= MAX_ENTRIES) break;
       const entry = sanitizeEntry(value);
-      if (entry) entries[entry.key] = entry;
+      if (!entry) continue;
+      if (!entries[entry.key]) count += 1;
+      entries[entry.key] = entry;
     }
     return { version: 1, entries };
   } catch {
@@ -434,18 +445,19 @@ export function parseBackup(raw: string): BackupParseResult {
   if (raw2.schema !== TRACKER_BACKUP_SCHEMA) return { ok: false, error: 'Unrecognized backup schema.' };
   if (!Array.isArray(raw2.entries)) return { ok: false, error: 'Backup has no entries array.' };
   if (raw2.entries.length > MAX_ENTRIES) return { ok: false, error: `Backup has more than ${MAX_ENTRIES} entries.` };
-  const entries: TrackerEntry[] = [];
+  const byKey = new Map<string, TrackerEntry>();
   for (const value of raw2.entries) {
     const entry = sanitizeEntry(value);
     if (!entry) return { ok: false, error: 'Backup contains an invalid entry.' };
-    entries.push(entry);
+    const existing = byKey.get(entry.key);
+    byKey.set(entry.key, existing ? mergeEntries(existing, entry) : entry);
   }
   return {
     ok: true,
     payload: {
       schema: TRACKER_BACKUP_SCHEMA,
       exportedAt: typeof raw2.exportedAt === 'string' ? raw2.exportedAt.slice(0, 40) : new Date(0).toISOString(),
-      entries,
+      entries: [...byKey.values()],
     },
   };
 }
@@ -463,69 +475,100 @@ export function deriveStatusFromEntry(entry: TrackerEntry): TrackerStatus {
 
 /**
  * Merges two copies of one entry. Ticks are unioned so work done on another
- * device survives, minus keys either side removed (tombstones). Custom tasks
- * union by id with the newer copy's version winning. The status comes from
- * whichever side is manual, the newer one when both are; when neither is
- * manual it is re-derived from the merged checklist. Key and kind come from `a`.
+ * device survives, minus tombstoned removals (unless re-ticked on the newer
+ * side). Custom tasks union by id with the newer copy's version winning.
+ * Manual statuses win unless superseded by a newer `statusResetAt`; otherwise
+ * status is re-derived from the merged checklist. When `fillEmpty` is true,
+ * empty notes, walletTag, and priority fall back to the older copy; by default
+ * cleared values on the newer copy are preserved. Key and kind come from `a`.
  */
-export function mergeEntries(a: TrackerEntry, b: TrackerEntry): TrackerEntry {
+export function mergeEntries(
+  a: TrackerEntry,
+  b: TrackerEntry,
+  options?: { fillEmpty?: boolean },
+): TrackerEntry {
+  const fillEmpty = options?.fillEmpty === true;
   const newer = a.updatedAt >= b.updatedAt ? a : b;
   const older = newer === a ? b : a;
-  const removed = new Set([...(a.doneTaskTombstones ?? []), ...(b.doneTaskTombstones ?? [])]);
+  const newerDone = new Set(newer.doneTaskKeys);
+  const removed = new Set([
+    ...(older.doneTaskTombstones ?? []).filter(k => !newerDone.has(k)),
+    ...(newer.doneTaskTombstones ?? []).filter(k => !newerDone.has(k)),
+  ]);
   const doneTaskKeys = [...new Set([...a.doneTaskKeys, ...b.doneTaskKeys])].filter(k => !removed.has(k));
   const removedIds = new Set([...(a.customTaskTombstones ?? []), ...(b.customTaskTombstones ?? [])]);
   const byId = new Map<string, CustomTask>();
   for (const task of older.customTasks) byId.set(task.id, task);
   for (const task of newer.customTasks) byId.set(task.id, task);
+  const statusResetAt = Math.max(a.statusResetAt ?? 0, b.statusResetAt ?? 0);
   const merged: TrackerEntry = {
     ...newer,
     key: a.key,
     kind: a.kind,
     addedAt: Math.min(a.addedAt, b.addedAt),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
-    notes: newer.notes || older.notes || '',
-    walletTag: newer.walletTag || older.walletTag || '',
-    priority: newer.priority || older.priority || '',
+    notes: fillEmpty ? newer.notes || older.notes || '' : newer.notes,
+    walletTag: fillEmpty ? newer.walletTag || older.walletTag || '' : newer.walletTag,
+    priority: fillEmpty ? newer.priority || older.priority || '' : newer.priority,
     doneTaskKeys,
     doneTaskTombstones: [...removed],
     customTasks: [...byId.values()].filter(task => !removedIds.has(task.id)),
     customTaskTombstones: [...removedIds],
   };
-  const manual = newer.statusManual ? newer : older.statusManual ? older : null;
-  if (manual) return { ...merged, status: manual.status, statusManual: true };
-  return syncAutoStatus(merged, merged.updatedAt);
+  if (statusResetAt > 0) merged.statusResetAt = statusResetAt;
+  else delete merged.statusResetAt;
+  if (newer.statusManual && newer.updatedAt >= (older.statusResetAt ?? 0)) {
+    return { ...merged, status: newer.status, statusManual: true };
+  }
+  if (older.statusManual && older.updatedAt > (newer.statusResetAt ?? 0)) {
+    return { ...merged, status: older.status, statusManual: true };
+  }
+  return syncAutoStatus({ ...merged, statusManual: false, status: 'pending' }, merged.updatedAt);
+}
+
+function deduplicateEntries(list: readonly TrackerEntry[]): TrackerEntry[] {
+  const byKey = new Map<string, TrackerEntry>();
+  for (const entry of list) {
+    const existing = byKey.get(entry.key);
+    byKey.set(entry.key, existing ? mergeEntries(existing, entry) : entry);
+  }
+  return [...byKey.values()];
 }
 
 /** Per-key merge: the newer entry wins, checklists are merged so no tick or removal is lost. */
 export function mergeBackup(current: TrackerStoreV1, payload: BackupPayload): { store: TrackerStoreV1; skipped: number } {
+  const incomingEntries = deduplicateEntries(payload.entries);
   const entries = { ...current.entries };
+  let size = Object.keys(entries).length;
   let skipped = 0;
-  for (const incoming of payload.entries) {
+  for (const incoming of incomingEntries) {
     const existing = entries[incoming.key];
     if (existing) {
       entries[incoming.key] = mergeEntries(existing, incoming);
       continue;
     }
-    if (Object.keys(entries).length >= MAX_ENTRIES) {
+    if (size >= MAX_ENTRIES) {
       skipped += 1;
       continue;
     }
     entries[incoming.key] = incoming;
+    size += 1;
   }
   return { store: { version: 1, entries }, skipped };
 }
 
 /** Replace restore: newest entries fill the store up to MAX_ENTRIES. `skipped` counts the rest. */
 export function entriesFromBackup(payload: BackupPayload): { store: TrackerStoreV1; skipped: number } {
+  const distinct = deduplicateEntries(payload.entries);
+  const sorted = distinct.sort((a, b) => b.updatedAt - a.updatedAt);
   const entries: Record<string, TrackerEntry> = {};
-  const sorted = [...payload.entries].sort((a, b) => b.updatedAt - a.updatedAt);
+  let kept = 0;
   for (const entry of sorted) {
-    if (entries[entry.key]) continue;
-    if (Object.keys(entries).length >= MAX_ENTRIES) break;
+    if (kept >= MAX_ENTRIES) break;
     entries[entry.key] = entry;
+    kept += 1;
   }
-  const kept = Object.keys(entries).length;
-  return { store: { version: 1, entries }, skipped: new Set(sorted.map(e => e.key)).size - kept };
+  return { store: { version: 1, entries }, skipped: distinct.length - kept };
 }
 
 /** Legacy task key `[projectKey, title, type, occurrence]`, or null when malformed. */
@@ -565,9 +608,15 @@ export function migrateLegacyWatchlist(
     doneByProject.set(parsed.projectKey, list);
   }
 
-  const projectKeys = new Set<string>([...saved, ...doneByProject.keys()]);
+  const rawProjectKeys = [...new Set<string>([...saved, ...doneByProject.keys()])];
+  const projectKeys = [
+    ...rawProjectKeys.filter(pk => cardByKey.has(pk)),
+    ...rawProjectKeys.filter(pk => !cardByKey.has(pk)),
+  ];
   const entries: Record<string, TrackerEntry> = {};
+  let count = 0;
   for (const projectKey of projectKeys) {
+    if (count >= MAX_ENTRIES) break;
     const card = cardByKey.get(projectKey);
     const key = `airdrop:${projectKey}`;
     const snapshot = card
@@ -583,6 +632,7 @@ export function migrateLegacyWatchlist(
       ...emptyEntry(key, deriveAutoStatus(doneKeys.length, totalTasks), snapshot, now),
       doneTaskKeys: doneKeys,
     };
+    count += 1;
   }
   return { version: 1, entries };
 }
@@ -606,7 +656,7 @@ export function reconcileDropLinks(
     const airdropKey = `airdrop:${radarId}`;
     const existing = entries[airdropKey];
     const merged = existing
-      ? { ...mergeEntries(entry, existing), key: airdropKey, kind: 'airdrop' as const }
+      ? { ...mergeEntries(entry, existing, { fillEmpty: true }), key: airdropKey, kind: 'airdrop' as const }
       : { ...entry, key: airdropKey, kind: 'airdrop' as const };
     entries[airdropKey] = merged;
     delete entries[dropKey];
