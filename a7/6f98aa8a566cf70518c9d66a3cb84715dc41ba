@@ -1,0 +1,14 @@
+worker/src/normalize/cluster.ts
+  h_cc1f32aec57e6b 1313-1314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a76f98aa8a566cf70518c9d66a3cb84715dc41ba",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
