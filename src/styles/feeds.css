@@ -644,6 +644,10 @@
     min-width: 0;
   }
 
+  .drops-dock-right .drops-platform-wrap {
+    grid-column: 1 / -1;
+  }
+
   .drops-dock-right .risk-toggle-btn {
     justify-content: center;
   }

@@ -732,7 +732,7 @@ async function pollSingleXSource(
     // destination to identify a project domain. Resolution is CPU-cheap to triage but
     // a network subrequest each, so spend the shared budget on posts that already look
     // like drops first; the rest only get whatever allowance is left.
-    const preResolved = newPosts.map(p => ({ post: p, parsed: parseDropPost(p.text, p.urls, sourceParseCtx) }));
+    const preResolved = newPosts.map(p => ({ post: p, parsed: parseDropPost(p.text, p.urls, { ...sourceParseCtx, postedAt: p.postedAt, postUrl: p.postUrl }) }));
     const candidatePosts = preResolved.filter(r => r.parsed.isRelevantDrop).map(r => r.post);
     const otherPosts = preResolved.filter(r => !r.parsed.isRelevantDrop).map(r => r.post);
     const unresolved = new Set<ParsedXPost>();
@@ -766,7 +766,7 @@ async function pollSingleXSource(
 
     let capped = false;
     for (const p of orderedPosts) {
-      const parsed = parseDropPost(p.text, p.urls, sourceParseCtx);
+      const parsed = parseDropPost(p.text, p.urls, { ...sourceParseCtx, postedAt: p.postedAt, postUrl: p.postUrl });
       if (parsed.isRelevantDrop) {
         if (ingestedResults.length >= MAX_POSTS_PER_POLL) {
           capped = true;

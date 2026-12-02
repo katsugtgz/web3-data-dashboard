@@ -1,5 +1,10 @@
-import type { Card, FeedItem, SourceHealth } from '../../shared/types';
+import type { Card, FeedItem, FeedSourceRef, SourceHealth } from '../../shared/types';
 import { formatRaiseShort, normalizeExternalUrl } from './format';
+
+/** Match reported provenance only; action links are not source posts. */
+export function hasFeedSourcePlatform(sources: readonly FeedSourceRef[], platform: FeedSourceRef['platform']): boolean {
+  return sources.some(source => source.platform === platform && normalizeExternalUrl(source.postUrl) !== null);
+}
 
 export interface DisplayLink {
   url: string;

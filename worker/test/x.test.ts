@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createTestD1 } from './helpers';
 import { parseDropPost } from '../src/normalize/parse';
+import { queryFeed } from '../src/normalize/cluster';
+import { VAR_REGISTRATION_ID } from '../src/normalize/dropIdentity';
 import {
   computeXBackoff,
   DEFAULT_X_MIRROR_BASES,
@@ -1314,4 +1316,41 @@ describe('X best-effort syndication parser & backoff', () => {
       Array.from({ length: 15 }, (_, i) => `x:MultiPoll:${19100001 + i}`),
     );
   });
+});
+
+test('pollXBatch attributes a dated Variational registration tweet to the event and preserves the source post', async () => {
+  const { db, sqlite } = createTestD1();
+  const handle = 'MingoAirdrop';
+  const idStr = '2127841198052147624';
+  const postUrl = `https://x.com/${handle}/status/${idStr}`;
+  const postedAt = Date.parse('2026-12-01T19:04:09.650Z');
+  try {
+    await db.prepare(
+      `INSERT INTO sources (id, platform, handle, lang, trust, enabled)
+       VALUES (?1, 'x', ?2, 'en', 0.85, 1)`,
+    ).bind(`x:${handle}`, handle).run();
+    const result = await pollXBatch(db, 1, postedAt + 60_000, null, async requestedHandle => {
+      expect(requestedHandle).toBe(handle);
+      return parseCdnSyndication(JSON.stringify({
+        entries: [{
+          id_str: idStr,
+          created_at: '2026-12-01T19:04:09.650Z',
+          full_text: 'You can now sign Variational Terms & Conditions. The VAR Airdrop Program Terms and Conditions are now live in the Omni app.',
+        }],
+      }), requestedHandle);
+    });
+    expect(result.insertedPosts).toBe(1);
+    expect(result.degraded).toBe(0);
+    expect(result.ingestedResults[0]).toMatchObject({
+      clusterId: VAR_REGISTRATION_ID,
+      parsed: { project: 'Variational', eventId: VAR_REGISTRATION_ID, isRelevantDrop: true },
+    });
+    const [item] = (await queryFeed(db, new Set())).items;
+    expect(item).toMatchObject({
+      id: VAR_REGISTRATION_ID, project: 'Variational', firstSeen: postedAt, lastSeen: postedAt, sourceCount: 1,
+      sources: [{ platform: 'x', handle, postUrl, postedAt }],
+    });
+  } finally {
+    sqlite.close();
+  }
 });

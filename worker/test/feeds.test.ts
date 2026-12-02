@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { fmtIsoDate } from '../src/lib/format';
 import { createTestD1, FORBIDDEN_CJK_RE } from './helpers';
 import { queryFeed } from '../src/normalize/cluster';
+import { VAR_REGISTRATION_ID } from '../src/normalize/dropIdentity';
 import {
   fetchAirdropAlertAirdrops,
   fetchDropFeedPosts,
@@ -1876,4 +1877,40 @@ describe('structured curated enrichment (Pendle, Merkl, AirdropAlert active aird
       globalThis.fetch = prevFetch;
     }
   });
+});
+
+test('pollFeedBatch attributes an in-window Variational registration report and preserves its RSS provenance', async () => {
+  const { db, sqlite } = createTestD1();
+  const handle = 'airdrops_io_rss';
+  const postedAt = Date.parse('2026-12-01T20:00:00Z');
+  const postUrl = 'https://airdrops.io/variational-registration-fixture';
+  try {
+    await db.prepare(
+      `INSERT INTO sources (id, platform, handle, lang, trust, enabled, tags)
+       VALUES (?1, 'feed', ?2, 'en', 0.85, 1, '["drops"]')`,
+    ).bind(`feed:${handle}`, handle).run();
+    const result = await pollFeedBatch(db, 1, postedAt + 60_000, null, async cfg => {
+      expect(cfg.handle).toBe(handle);
+      return [{
+        id: 'var-registration-fixture',
+        postUrl,
+        postedAt,
+        text: 'The VAR Airdrop Program Terms and Conditions are now live in the Omni app. Variational opened airdrop registration.',
+        urls: [],
+      }];
+    });
+    expect(result.insertedPosts).toBe(1);
+    expect(result.degraded).toBe(0);
+    expect(result.ingestedResults[0]).toMatchObject({
+      clusterId: VAR_REGISTRATION_ID,
+      parsed: { project: 'Variational', eventId: VAR_REGISTRATION_ID, isRelevantDrop: true },
+    });
+    const [item] = (await queryFeed(db, new Set())).items;
+    expect(item).toMatchObject({
+      id: VAR_REGISTRATION_ID, project: 'Variational', firstSeen: postedAt, lastSeen: postedAt, sourceCount: 1,
+      sources: [{ platform: 'feed', handle, postUrl, postedAt }],
+    });
+  } finally {
+    sqlite.close();
+  }
 });
