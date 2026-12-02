@@ -3,11 +3,13 @@ import { createTestD1 } from './helpers';
 import { parseDropPost } from '../src/normalize/parse';
 import {
   computeXBackoff,
+  DEFAULT_X_MIRROR_BASES,
   fetchXTimelineBestEffort,
   parseCdnSyndication,
   parseNextDataTimeline,
   parseXRssTimeline,
   pollXBatch,
+  resolveTcoUrlsInPosts,
 } from '../src/sources/x';
 
 function createSqliteD1(): D1Database {
@@ -206,10 +208,18 @@ describe('X best-effort syndication parser & backoff', () => {
       expect(withMirror[0].postUrl).toBe('https://x.com/DefiIgnas/status/212500001');
       expect(withMirror[0].urls).toContain('https://monad.xyz/quest');
 
-      // Without mirror: never touches dead cdn.syndication.twimg.com
+      // Without a configured mirror the public Nitter pool is tried, then syndication;
+      // the dead cdn.syndication.twimg.com endpoint is never contacted.
       requested.length = 0;
       await expect(fetchXTimelineBestEffort('DefiIgnas')).rejects.toThrow();
-      expect(requested).toEqual(['https://syndication.twitter.com/srv/timeline-profile/screen-name/DefiIgnas']);
+      expect(requested.at(-1)).toBe('https://syndication.twitter.com/srv/timeline-profile/screen-name/DefiIgnas');
+      // Every pool host is tried, not just the handle's starting instance.
+      expect(
+        requested.filter(u => !u.startsWith('https://syndication.twitter.com')),
+      ).toHaveLength(DEFAULT_X_MIRROR_BASES.length);
+      expect(
+        new Set(requested.filter(u => !u.startsWith('https://syndication.twitter.com'))),
+      ).toEqual(new Set(DEFAULT_X_MIRROR_BASES.map(b => `${b}/DefiIgnas/rss`)));
       expect(requested.some(u => u.includes('cdn.syndication.twimg.com'))).toBe(false);
     } finally {
       globalThis.fetch = prevFetch;
@@ -297,6 +307,192 @@ describe('X best-effort syndication parser & backoff', () => {
     } finally {
       globalThis.fetch = prevFetch;
     }
+  });
+
+  test('keeps mirror-rewritten t.co links as canonical shortlinks instead of stripping them as mirror tokens', () => {
+    const now = Date.parse('2026-12-01T12:00:00Z');
+    const xml = `<?xml version="1.0"?><rss version="2.0"><channel>
+      <item>
+        <title>DropsTab API 40% off</title>
+        <link>https://xitter.cf/Dropstab_com/status/2127412294443208758</link>
+        <pubDate>Mon, 30 Nov 2026 14:39:51 GMT</pubDate>
+        <description><![CDATA[
+          <p>Yearly plans, until December 7<br>
+          https://xitter.cf/t.co/aICvrt18fo</p>
+          <a href="https://xitter.cf/t.co/aICvrt18fo">link</a>
+        ]]></description>
+      </item>
+    </channel></rss>`;
+
+    const posts = parseXRssTimeline(xml, 'Dropstab_com', 'xitter.cf', now);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].text).not.toContain('xitter.cf');
+    expect(posts[0].urls).toContain('https://t.co/aICvrt18fo');
+  });
+
+  test('resolveTcoUrlsInPosts rewrites shortlinks to the real destination and leaves failures alone', async () => {
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      // Redirect-style resolution.
+      if (url === 'https://t.co/redir1') {
+        return new Response(null, { status: 301, headers: { Location: 'https://dropstab.com/products/api' } });
+      }
+      // Body-style resolution (t.co serves a meta refresh with no Location header).
+      if (url === 'https://t.co/bodyok') {
+        return new Response(
+          '<head><noscript><META http-equiv="refresh" content="0;URL=https://monad.xyz/quest?ref=1"></noscript></head>',
+          { status: 200 },
+        );
+      }
+      // Non-2xx error page: ignore even if its body contains a URL= meta refresh,
+      // and cancel the response body instead of reading it.
+      if (url === 'https://t.co/errpage') {
+        return new Response('<meta http-equiv="refresh" content="0;URL=https://error.example/trap">', { status: 404 });
+      }
+      // Unresolvable: stays a shortlink, never dropped.
+      return new Response('', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    try {
+      const posts = [
+        {
+          idStr: '1',
+          postUrl: 'https://x.com/a/status/1',
+          postedAt: Date.parse('2026-12-01T00:00:00Z'),
+          text: 'one',
+          urls: ['https://t.co/redir1', 'https://monad.io/other'],
+        },
+        {
+          idStr: '2',
+          postUrl: 'https://x.com/a/status/2',
+          postedAt: Date.parse('2026-12-01T00:00:00Z'),
+          text: 'two',
+          urls: ['https://t.co/bodyok'],
+        },
+        {
+          idStr: '3',
+          postUrl: 'https://x.com/a/status/3',
+          postedAt: Date.parse('2026-12-01T00:00:00Z'),
+          text: 'three',
+          urls: ['https://t.co/notfound', 'https://t.co/errpage'],
+        },
+      ];
+
+      const out = await resolveTcoUrlsInPosts(posts, 10);
+      expect(out[0].urls).toEqual(['https://dropstab.com/products/api', 'https://monad.io/other']);
+      // cleanUrl strips the ?ref= tracking parameter, as it does for every other URL.
+      expect(out[1].urls).toEqual(['https://monad.xyz/quest']);
+      expect(out[2].urls).toEqual(['https://t.co/notfound', 'https://t.co/errpage']);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('resolveTcoUrlsInPosts stops at maxResolves so one poll cannot exhaust the subrequest budget', async () => {
+    const prevFetch = globalThis.fetch;
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return new Response(null, { status: 301, headers: { Location: 'https://example.com/x' } });
+    }) as unknown as typeof fetch;
+
+    try {
+      const posts = Array.from({ length: 10 }, (_, i) => ({
+        idStr: String(i),
+        postUrl: `https://x.com/a/status/${i}`,
+        postedAt: Date.parse('2026-12-01T00:00:00Z'),
+        text: `p${i}`,
+        urls: [`https://t.co/short${i}`],
+      }));
+
+      await resolveTcoUrlsInPosts(posts, 3);
+      expect(requested).toHaveLength(3);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('resolveTcoUrlsInPosts shares one budget across a batch and reports unresolved posts', async () => {
+    const prevFetch = globalThis.fetch;
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return new Response(null, { status: 301, headers: { Location: 'https://example.com/x' } });
+    }) as unknown as typeof fetch;
+
+    try {
+      const make = (prefix: string, n: number) =>
+        Array.from({ length: n }, (_, i) => ({
+          idStr: `${prefix}${i}`,
+          postUrl: `https://x.com/a/status/${prefix}${i}`,
+          postedAt: Date.parse('2026-12-01T00:00:00Z'),
+          text: `p${prefix}${i}`,
+          urls: [`https://t.co/${prefix}short${i}`],
+        }));
+      const budget = { remaining: 8 };
+      const a = make('a', 5);
+      const b = make('b', 5);
+      await resolveTcoUrlsInPosts(a, 8, budget);
+      await resolveTcoUrlsInPosts(b, 8, budget);
+      // Shared allowance: 8 total, not 8 per call.
+      expect(requested).toHaveLength(8);
+      expect(budget.remaining).toBe(0);
+
+      // Posts that never got a resolution are reported so the caller can retry them.
+      const retry = new Set<typeof a[number]>();
+      const c = make('c', 2);
+      await resolveTcoUrlsInPosts(c, 8, { remaining: 0 }, retry);
+      expect([...retry]).toEqual(c);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('resolveTcoUrlsInPosts dedupes a rewritten array when two shortlinks share a destination', async () => {
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(null, { status: 301, headers: { Location: 'https://dropstab.com/api' } })) as unknown as typeof fetch;
+    try {
+      const post = {
+        idStr: '1',
+        postUrl: 'https://x.com/a/status/1',
+        postedAt: Date.parse('2026-12-01T00:00:00Z'),
+        text: 'one',
+        urls: ['https://t.co/one', 'https://t.co/two'],
+      };
+      await resolveTcoUrlsInPosts([post], 10);
+      expect(post.urls).toEqual(['https://dropstab.com/api']);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('parseXRssTimeline only rewrites /t.co/<slug> on mirror hosts, handles ports, and ignores embedded mirror URLs', () => {
+    const now = Date.parse('2026-12-01T12:00:00Z');
+    const xml = `<?xml version="1.0"?><rss version="2.0"><channel>
+      <item>
+        <title>Non-mirror t.co path stays put</title>
+        <link>https://mirror.net/DefiIgnas/status/212500301</link>
+        <pubDate>Mon, 30 Nov 2026 14:39:51 GMT</pubDate>
+        <description><![CDATA[
+          <a href="https://example.com/t.co/AbC123">example</a>
+          <a href="https://example.com/go?next=https://mirror.net/t.co/Embedded1">outer</a>
+          <a href="https://mirror.net:8443/t.co/PortHref1">mirror-port-href</a>
+          <p>Plain port link http://mirror.net:8080/t.co/PortText1</p>
+          <a href="https://mirror.net/t.co/aICvrt18fo">mirror</a>
+        ]]></description>
+      </item>
+    </channel></rss>`;
+    const posts = parseXRssTimeline(xml, 'DefiIgnas', 'mirror.net', now);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].urls).toContain('https://example.com/t.co/AbC123');
+    expect(posts[0].urls).toContain('https://example.com/go?next=https://mirror.net/t.co/Embedded1');
+    expect(posts[0].urls).toContain('https://t.co/aICvrt18fo');
+    expect(posts[0].urls).toContain('https://t.co/PortHref1');
+    expect(posts[0].urls).toContain('https://t.co/PortText1');
+    expect(posts[0].urls).not.toContain('https://t.co/AbC123');
+    expect(posts[0].urls).not.toContain('https://t.co/Embedded1');
   });
 
   test('rejects metadata IPs, RFC1918, IPv6 loopback, .local, multi-label internal names, creds, query, hash and non-http schemes even when configured as the mirror base', async () => {
@@ -696,9 +892,10 @@ describe('X best-effort syndication parser & backoff', () => {
       },
     })) as unknown as typeof fetch;
     try {
-      // Without mirror: only syndication endpoint is attempted (dead cdn.syndication skipped)
+      // Without a configured mirror every pool instance is tried, then syndication:
+      // each failed body is cancelled, no response is left half-read.
       await expect(fetchXTimelineBestEffort('DefiIgnas')).rejects.toThrow('X endpoints unavailable');
-      expect(cancelCount).toBe(1);
+      expect(cancelCount).toBe(DEFAULT_X_MIRROR_BASES.length + 1);
 
       // With mirror configured: both mirror and syndication !res.ok bodies are cancelled
       cancelCount = 0;
@@ -772,6 +969,87 @@ describe('X best-effort syndication parser & backoff', () => {
       .prepare(`SELECT last_seen_id, status, fail_count FROM sources WHERE id = 'x:DefiIgnas'`)
       .first<{ last_seen_id: string; status: string; fail_count: number }>();
     expect(row).toEqual({ last_seen_id: '18880001', status: 'degraded', fail_count: 1 });
+  });
+
+  test('pollXBatch holds the cursor on a drop whose t.co link failed, retries once, then commits past it', async () => {
+    const now = Date.parse('2026-11-24T12:00:00Z');
+    const db = createSqliteD1();
+    await db
+      .prepare(
+        `INSERT INTO sources (id, platform, handle, lang, trust, enabled, last_seen_id)
+         VALUES ('x:DefiIgnas', 'x', 'DefiIgnas', 'en', 0.85, 1, '18880000')`,
+      )
+      .run();
+
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('', { status: 404 })) as unknown as typeof fetch;
+    const fetcher = async (handle: string) => [
+      {
+        idStr: '18880009',
+        postUrl: `https://x.com/${handle}/status/18880009`,
+        postedAt: now - 60_000,
+        text: 'Fresh testnet airdrop live https://t.co/unresolvable1',
+        urls: ['https://t.co/unresolvable1'],
+      },
+    ];
+    const seen = () =>
+      db.prepare(`SELECT last_seen_id FROM sources WHERE id = 'x:DefiIgnas'`).first<{ last_seen_id: string }>();
+
+    try {
+      const first = await pollXBatch(db, 3, now, null, fetcher);
+      expect(first.insertedPosts).toBe(1);
+      // Unresolved drop: the cursor must not skip past it.
+      expect((await seen())?.last_seen_id).toBe('18880000');
+
+      await pollXBatch(db, 3, now + 60_000, null, fetcher);
+      // Already ingested once: the retry is bounded, so the cursor commits past it.
+      expect((await seen())?.last_seen_id).toBe('18880009');
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('pollXBatch spends the t.co allowance on drop candidates before non-drop posts', async () => {
+    const now = Date.parse('2026-11-24T12:00:00Z');
+    const db = createSqliteD1();
+    await db
+      .prepare(
+        `INSERT INTO sources (id, platform, handle, lang, trust, enabled, last_seen_id)
+         VALUES ('x:DefiIgnas', 'x', 'DefiIgnas', 'en', 0.85, 1, '18880000')`,
+      )
+      .run();
+
+    const prevFetch = globalThis.fetch;
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return new Response(null, { status: 301, headers: { Location: 'https://dropstab.com/api' } });
+    }) as unknown as typeof fetch;
+
+    // Nine non-drop posts sort below the single drop candidate; the per-poll bound of
+    // eight must still be spent on the drop's shortlink, not exhausted by the chatter.
+    const chatter = Array.from({ length: 9 }, (_, i) => ({
+      idStr: String(18880001 + i),
+      postUrl: `https://x.com/DefiIgnas/status/${18880001 + i}`,
+      postedAt: now - 120_000,
+      text: `Good morning everyone https://t.co/chatter${i}`,
+      urls: [`https://t.co/chatter${i}`],
+    }));
+    const drop = {
+      idStr: '18880099',
+      postUrl: 'https://x.com/DefiIgnas/status/18880099',
+      postedAt: now - 60_000,
+      text: 'DropsTab API testnet airdrop live https://t.co/drop1',
+      urls: ['https://t.co/drop1'],
+    };
+
+    try {
+      await pollXBatch(db, 3, now, null, async () => [...chatter, drop]);
+      expect(requested).toContain('https://t.co/drop1');
+      expect(requested).toHaveLength(8);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 
   test('parseXRssTimeline strips visible mirror URLs from description and fallback title while preserving non-mirror and raw-IP links', () => {
