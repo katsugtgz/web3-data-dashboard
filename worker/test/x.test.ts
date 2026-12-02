@@ -345,6 +345,11 @@ describe('X best-effort syndication parser & backoff', () => {
           { status: 200 },
         );
       }
+      // Non-2xx error page: ignore even if its body contains a URL= meta refresh,
+      // and cancel the response body instead of reading it.
+      if (url === 'https://t.co/errpage') {
+        return new Response('<meta http-equiv="refresh" content="0;URL=https://error.example/trap">', { status: 404 });
+      }
       // Unresolvable: stays a shortlink, never dropped.
       return new Response('', { status: 404 });
     }) as unknown as typeof fetch;
@@ -370,7 +375,7 @@ describe('X best-effort syndication parser & backoff', () => {
           postUrl: 'https://x.com/a/status/3',
           postedAt: Date.parse('2026-12-01T00:00:00Z'),
           text: 'three',
-          urls: ['https://t.co/notfound'],
+          urls: ['https://t.co/notfound', 'https://t.co/errpage'],
         },
       ];
 
@@ -378,7 +383,7 @@ describe('X best-effort syndication parser & backoff', () => {
       expect(out[0].urls).toEqual(['https://dropstab.com/products/api', 'https://monad.io/other']);
       // cleanUrl strips the ?ref= tracking parameter, as it does for every other URL.
       expect(out[1].urls).toEqual(['https://monad.xyz/quest']);
-      expect(out[2].urls).toEqual(['https://t.co/notfound']);
+      expect(out[2].urls).toEqual(['https://t.co/notfound', 'https://t.co/errpage']);
     } finally {
       globalThis.fetch = prevFetch;
     }

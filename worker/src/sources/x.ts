@@ -490,11 +490,16 @@ async function resolveTcoLink(shortUrl: string): Promise<string | null> {
       redirect: 'manual',
       signal: AbortSignal.timeout(TCO_RESOLVE_TIMEOUT_MS),
     });
-    const location = res.headers.get('location');
-    if (location) {
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
       await res.body?.cancel();
+      if (!location) return null;
       const target = cleanUrl(location);
       return target && !/^https:\/\/t\.co\//i.test(target) ? target : null;
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      return null;
     }
     const body = (await res.text()).slice(0, 4096);
     const meta = body.match(/URL=([^"'\s>]+)/i)?.[1];
