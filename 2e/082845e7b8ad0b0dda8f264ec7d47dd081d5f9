@@ -1,0 +1,21 @@
+docs/x-drop-fidelity-rollout.md
+  s_0e34eaf08b3da8::t_bc0892f10ff282 1-4
+worker/test/x-drop-fidelity.test.ts
+  s_0e34eaf08b3da8::t_f931760216c759 43-49,54-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e082845e7b8ad0b0dda8f264ec7d47dd081d5f9",
+  "prompts": {},
+  "sessions": {
+    "s_0e34eaf08b3da8": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a235ec-7bac-74e4-ab97-648935853676",
+        "model": "glm-5.4"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
