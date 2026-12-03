@@ -1,0 +1,18 @@
+docs/evidence/radar-ai-pilot-43.md
+  h_cc1f32aec57e6b 3
+worker/src/normalize/shadowFormatter.ts
+  h_cc1f32aec57e6b 14,52-56
+worker/test/shadow-formatter.test.ts
+  h_cc1f32aec57e6b 21-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f4840a4b2dedbb697a7f9a5396114762bb7fbbd0",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
