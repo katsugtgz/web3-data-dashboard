@@ -2,7 +2,10 @@ import * as React from 'react';
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DEFAULT_AGENT_PROFILE } from '../hooks/useAgentProfile';
+import type { Card } from '../../shared/types';
 import { AppDialogs } from './AppDialogs';
+import { CopyStatusBanner } from './CopyStatusBanner';
+import { DetailDrawers } from './DetailDrawers';
 import { ExportHost } from './ExportHost';
 import { createHookHarness } from './hookTestHarness';
 
@@ -70,7 +73,12 @@ function inspectDialogs(over: Partial<DialogProps> = {}) {
     );
     const children = React.Children.toArray(result.props.children) as React.ReactElement<Record<string, unknown>>[];
     const exportHost = children.find(el => el.type === ExportHost);
-    return { exportHostProps: exportHost?.props ?? {}, timerArmed: cleanupsRegistered > 0 };
+    const detailDrawers = children.find(el => el.type === DetailDrawers);
+    return {
+      exportHostProps: exportHost?.props ?? {},
+      detailDrawersProps: detailDrawers?.props ?? {},
+      timerArmed: cleanupsRegistered > 0,
+    };
   };
 
   return { renderOnce, unmount: harness.unmount };
@@ -132,5 +140,47 @@ describe('AppDialogs toast slot', () => {
     expect(afterClose.timerArmed).toBe(true);
     expect(afterClose.exportHostProps.entries).toBe(whileOpen.exportHostProps.entries);
     inspector.unmount();
+  });
+
+  test('renders action buttons in both Toast and CopyStatusBanner', () => {
+    const undo = { message: 'Removed Acme from Tracker.', tone: 'warn' as const, action: { label: 'Undo', onClick: noop } };
+    const toastHtml = renderDialogs({ exportToast: undo });
+    expect(toastHtml).toContain('class="toast-action"');
+    expect(toastHtml).toContain('>Undo<');
+
+    const bannerHtml = renderToStaticMarkup(<CopyStatusBanner status={undo} />);
+    expect(bannerHtml).toContain('copy-status-warn');
+    expect(bannerHtml).toContain('class="copy-status-action"');
+    expect(bannerHtml).toContain('>Undo<');
+  });
+
+  test('routes tracker toast inside DetailDrawers and hides outer banner while a detail drawer is open', () => {
+    const detailCard = {
+      r: 1,
+      n: 'Acme',
+      id: 'acme',
+      t: null,
+      g: 'A',
+      b: ['live'],
+      f: '$1M',
+      tk: '1',
+      h: 1,
+      u: 'today',
+      fit: ['zero'],
+      best: { n: 'Task', ty: 'quest', c: 'Free', m: '1 min' },
+      sc: 80,
+      sub: [8, 8, null],
+      url: null,
+    } as Card;
+    const fullWarn = { message: 'Tracker limit reached (2,000 entries).', tone: 'warn' as const };
+    const inspector = inspectDialogs();
+    const openState = inspector.renderOnce({ detail: detailCard, exportToast: fullWarn });
+    expect(openState.detailDrawersProps.trackerStatus).toEqual(fullWarn);
+    inspector.unmount();
+
+    const closedHtml = renderDialogs({ detail: null, exportToast: fullWarn });
+    expect(banners(closedHtml)).toHaveLength(1);
+    const openHtml = renderDialogs({ detail: detailCard, exportToast: fullWarn });
+    expect(banners(openHtml)).toHaveLength(0);
   });
 });

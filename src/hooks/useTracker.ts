@@ -91,6 +91,18 @@ function recordLegacyDismissed(keys: Iterable<string>): void {
   }
 }
 
+function clearLegacyDismissed(key: string): void {
+  if (!legacyUpgradePending() || !key.startsWith('airdrop:')) return;
+  try {
+    const dismissed = readStringSet(LEGACY_DISMISSED_KEY);
+    if (!dismissed.delete(key)) return;
+    if (dismissed.size === 0) globalThis.localStorage?.removeItem(LEGACY_DISMISSED_KEY);
+    else globalThis.localStorage?.setItem(LEGACY_DISMISSED_KEY, JSON.stringify([...dismissed]));
+  } catch {
+    // Storage can be unavailable; best effort only.
+  }
+}
+
 function hasPersistedStore(): boolean {
   try {
     return globalThis.localStorage?.getItem(TRACKER_STORAGE_KEY) !== null;
@@ -231,15 +243,18 @@ export interface TrackerApi {
   tracked: TrackerEntry[];
   count: number;
   isTracked: (key: string) => boolean;
-  /** No-op once the store holds MAX_ENTRIES entries. */
-  trackCard: (card: Card) => void;
-  /** No-op once the store holds MAX_ENTRIES entries. */
-  trackDrop: (item: FeedItem, radarIndex?: ReadonlyMap<string, Card> | null) => void;
-  /** Tracks on demand, then toggles the task and re-derives the status. */
-  toggleTask: (key: string, taskKey: string, snapshot: TrackedSnapshot, legacyTaskKey?: string) => void;
+  /** Returns false when the store already holds MAX_ENTRIES distinct entries. */
+  trackCard: (card: Card) => boolean;
+  /** Returns false when the store already holds MAX_ENTRIES distinct entries. */
+  trackDrop: (item: FeedItem, radarIndex?: ReadonlyMap<string, Card> | null) => boolean;
+  /** Tracks on demand, then toggles the task and re-derives status. Returns false if blocked by MAX_ENTRIES. */
+  toggleTask: (key: string, taskKey: string, snapshot: TrackedSnapshot, legacyTaskKey?: string) => boolean;
   /** Clears a manual status so the checklist drives it again. */
   resetStatus: (key: string) => void;
-  untrack: (key: string) => void;
+  /** Removes the entry and returns the removed copy (or null when absent) so callers can offer Undo. */
+  untrack: (key: string) => TrackerEntry | null;
+  /** Re-inserts a previously removed entry. Returns false if the store is full. */
+  restoreEntry: (entry: TrackerEntry) => boolean;
   setStatus: (key: string, status: TrackerStatus) => void;
   setPriority: (key: string, priority: TrackerPriority) => void;
   setWalletTag: (key: string, walletTag: string) => void;
@@ -337,9 +352,11 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
     });
   }, [cards]);
 
-  /** Applies a reducer to one entry, creating it from `snapshot` when absent. */
+  /** Applies a reducer to one entry, creating it from `snapshot` when absent. Returns false when blocked by MAX_ENTRIES. */
   const updateEntry = useCallback(
-    (key: string, snapshot: TrackedSnapshot | null, fn: (entry: TrackerEntry, now: number) => TrackerEntry) => {
+    (key: string, snapshot: TrackedSnapshot | null, fn: (entry: TrackerEntry, now: number) => TrackerEntry): boolean => {
+      const current = storeRef.current.entries;
+      if (!current[key] && snapshot && Object.keys(current).length >= MAX_ENTRIES) return false;
       const now = Date.now();
       setState(prev => {
         const existing = prev.store.entries[key];
@@ -353,37 +370,38 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
           store: { version: 1, entries: { ...prev.store.entries, [key]: next } },
         };
       });
+      return true;
     },
     [],
   );
 
-  const trackCard = useCallback((card: Card) => {
+  const trackCard = useCallback((card: Card): boolean => {
     const now = Date.now();
     const key = trackerKeyForCard(card);
-    updateEntry(key, snapshotFromCard(card, now), entry => entry);
+    return updateEntry(key, snapshotFromCard(card, now), entry => entry);
   }, [updateEntry]);
 
   const trackDrop = useCallback(
-    (item: FeedItem, radarIndexArg?: ReadonlyMap<string, Card> | null) => {
+    (item: FeedItem, radarIndexArg?: ReadonlyMap<string, Card> | null): boolean => {
       const now = Date.now();
       const index = radarIndexArg ?? indexRef.current;
       const key = trackerKeyForDrop(item, index);
       const radarId = typeof item.radarId === 'string' ? item.radarId.trim() : '';
       const linkedCard = radarId ? index.get(radarId) : undefined;
       const snapshot = linkedCard ? snapshotFromCard(linkedCard, now) : snapshotFromDrop(item, now);
-      updateEntry(key, snapshot, entry => entry);
+      return updateEntry(key, snapshot, entry => entry);
     },
     [updateEntry],
   );
 
   const toggleTask = useCallback(
-    (key: string, taskKey: string, snapshot: TrackedSnapshot, legacyTaskKey?: string) => {
-      updateEntry(key, snapshot, (entry, now) => syncAutoStatus(toggleTaskKey(entry, taskKey, now, legacyTaskKey), now));
-    },
+    (key: string, taskKey: string, snapshot: TrackedSnapshot, legacyTaskKey?: string): boolean =>
+      updateEntry(key, snapshot, (entry, now) => syncAutoStatus(toggleTaskKey(entry, taskKey, now, legacyTaskKey), now)),
     [updateEntry],
   );
 
-  const untrack = useCallback((key: string) => {
+  const untrack = useCallback((key: string): TrackerEntry | null => {
+    const removed = storeRef.current.entries[key] ?? null;
     recordLegacyDismissed([key]);
     setState(prev => {
       if (!prev.store.entries[key]) return prev;
@@ -391,6 +409,21 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
       delete entries[key];
       return { rev: prev.rev + 1, store: { version: 1, entries } };
     });
+    return removed;
+  }, []);
+
+  const restoreEntry = useCallback((entry: TrackerEntry): boolean => {
+    const current = storeRef.current.entries;
+    if (!current[entry.key] && Object.keys(current).length >= MAX_ENTRIES) return false;
+    clearLegacyDismissed(entry.key);
+    setState(prev => {
+      if (!prev.store.entries[entry.key] && Object.keys(prev.store.entries).length >= MAX_ENTRIES) return prev;
+      return {
+        rev: prev.rev + 1,
+        store: { version: 1, entries: { ...prev.store.entries, [entry.key]: entry } },
+      };
+    });
+    return true;
   }, []);
 
   const tracked = useMemo(
@@ -473,6 +506,7 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
     toggleTask,
     resetStatus: useCallback((key: string) => updateEntry(key, null, (entry, now) => resetStatusOn(entry, now)), [updateEntry]),
     untrack,
+    restoreEntry,
     setStatus: useCallback((key, status) => updateEntry(key, null, (entry, now) => setStatusOn(entry, status, now)), [updateEntry]),
     setPriority: useCallback((key, priority) => updateEntry(key, null, (entry, now) => setPriorityOn(entry, priority, now)), [updateEntry]),
     setWalletTag: useCallback((key, walletTag) => updateEntry(key, null, (entry, now) => setWalletTagOn(entry, walletTag, now)), [updateEntry]),

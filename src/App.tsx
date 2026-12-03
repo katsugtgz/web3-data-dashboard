@@ -68,7 +68,8 @@ export default function App() {
   const { sources, loading: sourcesLoading, failed: sourcesFailed, isLiveApi: sourcesIsLiveApi } = sourceHealth;
   // The tracker is the single source of truth; the bridge projects it into the saved/done-task views.
   const tracker = useTracker(cards, drops.items);
-  const { saved, doneTasks, toggleSaved, toggleCardTask } = useTrackerBridge(tracker, cards);
+  const bridge = useTrackerBridge(tracker, cards, exportDialog.setToast);
+  const { saved, doneTasks, toggleSaved, toggleCardTask } = bridge;
   const { profile, hasConfigured, saveProfile } = useAgentProfile();
   const theme = useTheme();
 
@@ -190,6 +191,7 @@ export default function App() {
     onOpenExport: openExport,
     onSelectTab: handleSelectTab,
     onBackupDone: exportDialog.setToast,
+    onUntrack: bridge.untrack,
   });
 
   return (
@@ -247,9 +249,9 @@ export default function App() {
           sectors: markets?.sectors,
           xUnavailable,
           onToggleSaved: toggleSaved,
-          onTrackDrop: item => tracker.trackDrop(item, radarIndex),
-          onTrackCard: tracker.trackCard,
-          onUntrack: tracker.untrack,
+          onTrackDrop: item => bridge.trackDrop(item, radarIndex),
+          onTrackCard: bridge.trackCard,
+          onUntrack: bridge.untrack,
           onSetStatus: tracker.setStatus,
           onOpenExport: openExport,
           onSelectDropsDetail: handleSelectDropsDetail,
@@ -289,18 +291,8 @@ export default function App() {
         onOpenRadar={handleOpenRadar}
         onCloseCard={handleCloseDetail}
         onCloseItem={handleCloseDropsDetail}
-        onToggleTrackCard={() => {
-          if (!detail) return;
-          const key = trackerKeyForCard(detail);
-          if (tracker.entries[key]) tracker.untrack(key);
-          else tracker.trackCard(detail);
-        }}
-        onToggleTrackDrop={() => {
-          if (!dropsDetail) return;
-          const key = trackerKeyForDrop(dropsDetail, radarIndex);
-          if (tracker.entries[key]) tracker.untrack(key);
-          else tracker.trackDrop(dropsDetail, radarIndex);
-        }}
+        onToggleTrackCard={() => detail && bridge.toggleCardTrack(detail)}
+        onToggleTrackDrop={() => dropsDetail && bridge.toggleDropTrack(dropsDetail, radarIndex)}
         onStatusCard={status => detail && tracker.setStatus(trackerKeyForCard(detail), status)}
         onStatusDrop={status => dropsDetail && tracker.setStatus(trackerKeyForDrop(dropsDetail, radarIndex), status)}
         exportOpen={exportDialog.open}

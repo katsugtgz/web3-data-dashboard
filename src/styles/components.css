@@ -1966,6 +1966,29 @@ dialog#agent-profile-dialog::backdrop {
   color: var(--color-status-warning);
 }
 
+.copy-status-msg {
+  flex: 1;
+  min-width: 0;
+}
+
+.copy-status-action,
+.toast-action {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: var(--radius-inner);
+  border: 1px solid var(--color-border-emphasized);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.copy-status-action:hover,
+.toast-action:hover {
+  background: var(--color-overlay-hover);
+}
+
 .stale-banner {
   margin: 0 0 14px;
   padding: 9px 12px;

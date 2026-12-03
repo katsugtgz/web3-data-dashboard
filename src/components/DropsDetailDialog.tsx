@@ -38,6 +38,8 @@ interface Props {
   profile: AgentProfile;
   /** Any active copy outcome, whatever region it was addressed to; only the detail one is shown here. */
   copyStatus: CopyOutcome | null;
+  /** Tracker feedback shown inside the top-layer dialog when no copy outcome is active. */
+  trackerStatus?: CopyStatus | null;
   logoIndex?: ProjectLogoIndex | null;
   onCopyBrief: (item: FeedItem) => void;
   /** Switches to the Airdrops tab and opens the matched curated card. */
@@ -162,6 +164,7 @@ export function DropsDetailDialog({
   radarIndex = EMPTY_INDEX,
   profile,
   copyStatus,
+  trackerStatus = null,
   logoIndex,
   onCopyBrief,
   onOpenRadar,
@@ -180,7 +183,7 @@ export function DropsDetailDialog({
             radarIndex={radarIndex}
             profile={profile}
             logoIndex={logoIndex}
-            copyStatus={copyStatus?.target === 'detail' ? copyStatus : null}
+            copyStatus={(copyStatus?.target === 'detail' ? copyStatus : null) ?? trackerStatus}
             onCopyBrief={onCopyBrief}
             onOpenRadar={onOpenRadar}
             onDismiss={dismiss}

@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { AlertTriangleIcon, CheckCircle2Icon } from './Icons';
-import type { ToastState } from './Toast';
+import type { ToastAction, ToastState } from './Toast';
 
 export interface CopyStatus {
   message: string;
   tone: ToastState['tone'];
+  action?: ToastAction;
 }
 
 /**
@@ -41,14 +42,21 @@ export function CopyStatusBanner({ status }: { status: CopyStatus | null }) {
         <span ref={secondRef} />
       </span>
       {status && (
-        <p className={`copy-status copy-status-${status.tone}`} aria-hidden="true">
+        <div className={`copy-status copy-status-${status.tone}`}>
           {status.tone === 'ok' ? (
-            <CheckCircle2Icon size={15} className="copy-status-icon" />
+            <CheckCircle2Icon size={15} className="copy-status-icon" aria-hidden="true" />
           ) : (
-            <AlertTriangleIcon size={15} className="copy-status-icon" />
+            <AlertTriangleIcon size={15} className="copy-status-icon" aria-hidden="true" />
           )}
-          <span>{status.message}</span>
-        </p>
+          <span className="copy-status-msg" aria-hidden="true">
+            {status.message}
+          </span>
+          {status.action && (
+            <button type="button" className="copy-status-action" onClick={status.action.onClick}>
+              {status.action.label}
+            </button>
+          )}
+        </div>
       )}
     </>
   );

@@ -239,13 +239,14 @@ describe('compact rows track', () => {
     expect(untracked).toContain('aria-label="Track Acme"');
     expect(untracked).not.toContain('<select');
     expect(untracked).not.toContain('to watchlist');
-    expect(untracked.match(/class="iconbtn starbtn"?/g)).toHaveLength(1);
+    expect(untracked.match(/class="iconbtn starbtn( is-tracked)?"/g)).toHaveLength(1);
 
     const tracked = render(
       <CompactProjectsTable cards={[CARD]} {...table} {...wired} trackerEntries={{ [trackerKeyForCard(CARD)]: trackedEntry() }} />,
     );
     expect(tracked).toContain('Status for Acme');
     expect(tracked).not.toContain('to watchlist');
+    expect(tracked.match(/class="iconbtn starbtn( is-tracked)?"/g)).toHaveLength(1);
   });
 
   test('CompactDropsTable rows render the track control only when the tracker is wired', () => {

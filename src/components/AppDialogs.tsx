@@ -66,19 +66,24 @@ interface Props {
 
 /** Matches the page toast lifetime in useCopyBriefController. */
 const EXPORT_TOAST_MS = 4500;
+/** Extra reading window when the toast carries an Undo action. */
+const UNDO_TOAST_MS = 6500;
 
 /** Every overlay: agent profile, contribution, detail drawers, export, and toasts. */
 export function AppDialogs(props: Props) {
   const dismissExport = useEffectEvent(props.onDismissExportToast);
   const entryList = useMemo(() => Object.values(props.entries), [props.entries]);
-  // An export toast closes on its own once the dialog closes. A page toast or open modal holds the clock.
+  const detailOpen = props.detail !== null || props.dropsDetail !== null;
+  const dismissMs = props.exportToast?.action ? UNDO_TOAST_MS : EXPORT_TOAST_MS;
+  // An export/tracker toast closes on its own unless a page toast or the export modal holds the clock.
   useEffect(() => {
     if (!props.exportToast || props.toast || props.exportOpen) return;
-    const timer = setTimeout(dismissExport, EXPORT_TOAST_MS);
+    const timer = setTimeout(dismissExport, dismissMs);
     return () => clearTimeout(timer);
-  }, [props.exportToast, props.toast, props.exportOpen]);
+  }, [props.exportToast, props.toast, props.exportOpen, dismissMs]);
 
-  const outerExportToast = props.exportOpen ? null : props.exportToast;
+  // While a top-layer modal dialog is open, the toast renders inside it via CopyStatusBanner instead.
+  const outerExportToast = props.exportOpen || detailOpen ? null : props.exportToast;
 
   return (
     <>
@@ -101,6 +106,7 @@ export function AppDialogs(props: Props) {
         profile={props.profile}
         logoIndex={props.logoIndex}
         copyStatus={props.copyStatus}
+        trackerStatus={detailOpen ? props.exportToast : null}
         cardTrackerEntry={props.cardTrackerEntry}
         dropTrackerEntry={props.dropTrackerEntry}
         onToggleSaved={props.onToggleSaved}

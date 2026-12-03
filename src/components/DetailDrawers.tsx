@@ -4,6 +4,7 @@ import type { AgentProfile, Card, FeedItem } from '../../shared/types';
 import type { CopyStatus } from '../hooks/useCopyBriefController';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
+import type { ToastState } from './Toast';
 
 const DetailDialog = lazy(() => import('./DetailDialog').then(m => ({ default: m.DetailDialog })));
 const DropsDetailDialog = lazy(() =>
@@ -19,6 +20,7 @@ interface Props {
   profile: AgentProfile;
   logoIndex: import('../lib/visualAssets').ProjectLogoIndex;
   copyStatus: CopyStatus | null;
+  trackerStatus?: ToastState | null;
   cardTrackerEntry?: TrackerEntry;
   dropTrackerEntry?: TrackerEntry;
   onToggleSaved: (key: string, legacyKey?: string) => void;
@@ -44,6 +46,7 @@ export function DetailDrawers({
   profile,
   logoIndex,
   copyStatus,
+  trackerStatus = null,
   cardTrackerEntry,
   dropTrackerEntry,
   onToggleSaved,
@@ -69,6 +72,7 @@ export function DetailDrawers({
               profile={profile}
               logoIndex={logoIndex}
               copyStatus={copyStatus}
+              trackerStatus={trackerStatus}
               onCopyBrief={onCopyItemBrief}
               onOpenRadar={onOpenRadar}
               onClose={onCloseItem}
@@ -91,7 +95,7 @@ export function DetailDrawers({
               doneTasks={doneTasks}
               onToggleSaved={onToggleSaved}
               onToggleTask={onToggleTask}
-              copyStatus={copyStatus?.target === 'detail' ? copyStatus : null}
+              copyStatus={(copyStatus?.target === 'detail' ? copyStatus : null) ?? trackerStatus}
               onCopyBrief={onCopyCardBrief}
               onClose={onCloseCard}
               trackerEntry={cardTrackerEntry}

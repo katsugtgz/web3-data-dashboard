@@ -20,6 +20,8 @@ interface Input {
   onOpenExport: (scope: ExportScope, tab?: FormatTab) => void;
   onSelectTab: (id: string) => void;
   onBackupDone: (toast: ToastState) => void;
+  /** Optional untrack wrapper (e.g. Undo toast) overriding `tracker.untrack` for row removal. */
+  onUntrack?: (key: string) => void;
 }
 
 export interface TrackerWiring {
@@ -44,6 +46,7 @@ export function useTrackerWiring({
   onOpenExport,
   onSelectTab,
   onBackupDone,
+  onUntrack,
 }: Input): TrackerWiring {
   // Only the open panel is the "Current view"; the other panel's set stays empty.
   const visibleCardKeys = useMemo(
@@ -77,14 +80,14 @@ export function useTrackerWiring({
       onAddCustomTask: tracker.addCustomTask,
       onToggleCustomTask: tracker.toggleCustomTask,
       onRemoveCustomTask: tracker.removeCustomTask,
-      onRemoveEntry: tracker.untrack,
+      onRemoveEntry: onUntrack ?? tracker.untrack,
       onOpenExport,
       onBackup: backup,
       onRestore: () => onOpenExport('tracked', 'backup'),
       onGoAirdrops: () => onSelectTab('airdrops'),
       onGoDrops: () => onSelectTab('drops'),
     }),
-    [backup, onOpenExport, onSelectTab, searchRef, tracker],
+    [backup, onOpenExport, onSelectTab, onUntrack, searchRef, tracker],
   );
 
   const hasCurrentView = tab === 'airdrops' || tab === 'drops';

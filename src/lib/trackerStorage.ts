@@ -655,3 +655,17 @@ export function deriveAirdropSets(entries: Record<string, TrackerEntry>): { save
   }
   return { saved, doneTasks };
 }
+
+/** True when the entry carries user-entered edits or checklist progress that untracking would erase. */
+export function hasTrackerUserData(entry: TrackerEntry): boolean {
+  return (
+    entry.status !== 'pending' ||
+    entry.statusManual ||
+    entry.priority !== '' ||
+    entry.walletTag.trim() !== '' ||
+    entry.notes.trim() !== '' ||
+    entry.doneTaskKeys.length > 0 ||
+    entry.customTasks.length > 0
+  );
+}
+
