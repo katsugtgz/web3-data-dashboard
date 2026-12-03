@@ -26,8 +26,20 @@ function getCardChains(c: Card): string[] {
   return c.chain ? [c.chain] : [];
 }
 
+export function isPreTokenCard(c: Card): boolean {
+  return !c.opportunity && !c.b.includes('token');
+}
+
+export function countPreTokenCards(cards: readonly Card[]): number {
+  let pre = 0;
+  for (const c of cards) {
+    if (isPreTokenCard(c)) pre += 1;
+  }
+  return pre;
+}
+
 function matchesStatus(c: Card, status: StatusFilter, saved: Set<string>): boolean {
-  if (status === 'pre') return !c.opportunity && !c.b.includes('token');
+  if (status === 'pre') return isPreTokenCard(c);
   if (status === 'launched') return c.b.includes('token');
   if (status === 'saved') return isCardSaved(saved, c);
   return true;
@@ -140,7 +152,7 @@ export function useAirdropFilters(cards: Card[], saved: Set<string>, typeMap: Re
     let savedMatch = 0;
     for (const c of cards) {
       if (c.b.includes('token')) launched++;
-      else if (!c.opportunity) pre++;
+      else if (isPreTokenCard(c)) pre++;
       if (c.g === 'S') sTier++;
       if (isCardSaved(saved, c)) savedMatch++;
     }

@@ -30,6 +30,28 @@ export function buildPrefetchScript(base: string): string {
   ].join('\n');
 }
 
+/**
+ * Injects the deferred snapshot prefetch script after any CSP meta tag and before
+ * the module entry script so it never blocks rendering yet always populates
+ * `window.__RADAR_PREFETCH__` before app startup.
+ */
+export function injectPrefetchScriptTag(html: string, base: string): string {
+  const tag = `<script src="${base}prefetch-static.js" defer></script>`;
+  const headCloseIdx = html.search(/<\/head>/i);
+  const headSlice = headCloseIdx >= 0 ? html.slice(0, headCloseIdx) : html;
+  const cspMatch = /<meta\b[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>/i.exec(headSlice);
+  const searchStart = cspMatch ? cspMatch.index + cspMatch[0].length : 0;
+  const moduleMatch = /<script\b[^>]*\btype=["']module["']/i.exec(headSlice.slice(searchStart));
+  if (moduleMatch) {
+    const insertAt = searchStart + moduleMatch.index;
+    return `${html.slice(0, insertAt)}${tag}\n  ${html.slice(insertAt)}`;
+  }
+  if (headCloseIdx >= 0) {
+    return `${html.slice(0, headCloseIdx)}  ${tag}\n${html.slice(headCloseIdx)}`;
+  }
+  return `${tag}\n${html}`;
+}
+
 function prefetchStaticSnapshots(): Plugin {
   let isStatic = false;
   let resolvedBase = '/';
@@ -62,15 +84,9 @@ function prefetchStaticSnapshots(): Plugin {
         source: buildPrefetchScript(resolvedBase),
       });
     },
-    transformIndexHtml() {
-      if (!isStatic) return [];
-      return [
-        {
-          tag: 'script',
-          attrs: { src: `${resolvedBase}prefetch-static.js`, async: true },
-          injectTo: 'head-prepend',
-        },
-      ];
+    transformIndexHtml(html) {
+      if (!isStatic) return html;
+      return injectPrefetchScriptTag(html, resolvedBase);
     },
   };
 }

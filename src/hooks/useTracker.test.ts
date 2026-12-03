@@ -238,6 +238,89 @@ describe('useTracker pending legacy upgrade tombstones', () => {
     session2.unmount();
   });
 
+  test('replace restore while upgrade is pending prevents previously skipped legacy projects from filling the restored store', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
+
+    const entries: Record<string, TrackerEntry> = {};
+    for (let i = 0; i < MAX_ENTRIES - 1; i += 1) {
+      entries[`drop:d-${i}`] = emptyEntry(`drop:d-${i}`, 'pending', { name: `Drop ${i}`, chains: [], capturedAt: NOW - 10 }, NOW - 10);
+    }
+    storage.setItem(TRACKER_STORAGE_KEY, serializeTrackerStore({ version: 1, entries }));
+    storage.setItem('icq:saved-projects', JSON.stringify(['surf-42', 'ghost-1', 'ghost-2']));
+
+    // Session 1: surf-42 migrates, ghost-1 and ghost-2 are skipped, leaving upgrade pending.
+    const session1 = createHookHarness();
+    let api1 = session1.render(() => useTracker([card], []));
+    api1 = session1.render(() => useTracker([card], []));
+    expect(storage.getItem('radar.tracker.legacy-done')).toBeNull();
+
+    // User replaces the entire tracker with a smaller backup.
+    const keepEntry = emptyEntry('drop:kept', 'ongoing', { name: 'Kept Drop', chains: [], capturedAt: NOW }, NOW);
+    const skipped = api1.importBackup(
+      { schema: 'web3-radar-tracker-v1', exportedAt: new Date(NOW).toISOString(), entries: [keepEntry] },
+      'replace',
+    );
+    expect(skipped).toBe(0);
+    api1 = session1.render(() => useTracker([card], []));
+    expect(Object.keys(api1.entries)).toEqual(['drop:kept']);
+    expect(storage.getItem('radar.tracker.legacy-done')).toBe('1');
+    expect(storage.getItem('radar.tracker.legacy-dismissed')).toBeNull();
+    session1.unmount();
+
+    // Session 2: reload must keep only the replaced backup entries, without backfilling skipped legacy projects.
+    const session2 = createHookHarness();
+    let api2 = session2.render(() => useTracker([card], []));
+    api2 = session2.render(() => useTracker([card], []));
+    expect(Object.keys(api2.entries)).toEqual(['drop:kept']);
+    session2.unmount();
+  });
+
+  test('replace restore before cards arrive prevents pending legacy projects from merging once cards load', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
+    storage.setItem('icq:saved-projects', JSON.stringify(['surf-42', 'ghost-1']));
+
+    const harness = createHookHarness();
+    let api = harness.render(() => useTracker([], []));
+    const keepEntry = emptyEntry('drop:kept', 'ongoing', { name: 'Kept Drop', chains: [], capturedAt: NOW }, NOW);
+    api.importBackup(
+      { schema: 'web3-radar-tracker-v1', exportedAt: new Date(NOW).toISOString(), entries: [keepEntry] },
+      'replace',
+    );
+    api = harness.render(() => useTracker([card], []));
+    api = harness.render(() => useTracker([card], []));
+    expect(Object.keys(api.entries)).toEqual(['drop:kept']);
+    expect(storage.getItem('radar.tracker.legacy-done')).toBe('1');
+    harness.unmount();
+  });
+
+  test('clearAll while upgrade is pending prevents previously skipped legacy projects from repopulating on reload', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
+
+    const entries: Record<string, TrackerEntry> = {};
+    for (let i = 0; i < MAX_ENTRIES - 1; i += 1) {
+      entries[`drop:d-${i}`] = emptyEntry(`drop:d-${i}`, 'pending', { name: `Drop ${i}`, chains: [], capturedAt: NOW - 10 }, NOW - 10);
+    }
+    storage.setItem(TRACKER_STORAGE_KEY, serializeTrackerStore({ version: 1, entries }));
+    storage.setItem('icq:saved-projects', JSON.stringify(['surf-42', 'ghost-1']));
+
+    const session1 = createHookHarness();
+    let api1 = session1.render(() => useTracker([card], []));
+    api1 = session1.render(() => useTracker([card], []));
+    api1.clearAll();
+    api1 = session1.render(() => useTracker([card], []));
+    expect(Object.keys(api1.entries)).toEqual([]);
+    session1.unmount();
+
+    const session2 = createHookHarness();
+    let api2 = session2.render(() => useTracker([card], []));
+    api2 = session2.render(() => useTracker([card], []));
+    expect(Object.keys(api2.entries)).toEqual([]);
+    session2.unmount();
+  });
+
   test('refreshes live catalog snapshots for tracked entries when cards update', () => {
     const storage = createMemoryStorage();
     Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });

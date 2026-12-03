@@ -66,14 +66,31 @@ function runSlotCleanups(slots: readonly unknown[]): void {
  * cleanups whenever a component unmounts or `unmount()` is called.
  */
 export function createHookHarness() {
-  const stores = new Map<object, unknown[]>();
-  const singleKey = {};
+  const stores = new Map<string, unknown[]>();
+  const singleKey = '__single__';
+  const typeIds = new WeakMap<object, number>();
+  let nextTypeId = 0;
   const pendingEffects: PendingEffect[] = [];
-  let mountedComps = new Set<object>();
+  let mountedComps = new Set<string>();
   let activeRefs = new Set<{ current: unknown }>();
   const focused: string[] = [];
 
-  function runWithSlots<T>(key: object, fn: () => T): T {
+  function typeIdOf(target: object): number {
+    let id = typeIds.get(target);
+    if (id === undefined) {
+      id = nextTypeId++;
+      typeIds.set(target, id);
+    }
+    return id;
+  }
+
+  function nonHostTag(type: unknown): string {
+    if (typeof type === 'symbol') return type.toString();
+    if (typeof type === 'object' && type !== null) return `obj:${typeIdOf(type)}`;
+    return String(type);
+  }
+
+  function runWithSlots<T>(key: string, fn: () => T): T {
     let slots = stores.get(key);
     if (!slots) {
       slots = [];
@@ -167,22 +184,32 @@ export function createHookHarness() {
     const skip = new Set(options.skipComponents ?? []);
     const unwrap = new Set(options.unwrapRenderProp ?? []);
     const nextRefs = new Set<{ current: unknown }>();
-    const nextComps = new Set<object>([rootComp]);
+    const rootKey = `root#${typeIdOf(rootComp)}`;
+    const nextComps = new Set<string>([rootKey]);
     const elements: RenderedElement[] = [];
 
-    const collect = (node: ReactNode) => {
+    const collect = (node: ReactNode, path: string, keyHandled = false) => {
       if (Array.isArray(node)) {
-        node.forEach(collect);
+        const seen = new Set<string>();
+        node.forEach((child, idx) => {
+          let seg =
+            React.isValidElement(child) && child.key !== null ? `k:${JSON.stringify(child.key)}` : `i:${idx}`;
+          if (seen.has(seg)) seg = `${seg}@${idx}`;
+          seen.add(seg);
+          collect(child, `${path}/${seg}`, true);
+        });
         return;
       }
       if (!React.isValidElement<AnyProps>(node)) return;
+      const elPath = !keyHandled && node.key !== null ? `${path}/k:${JSON.stringify(node.key)}` : path;
       const { type, props: elProps } = node;
       if (typeof type === 'function') {
         if (unwrap.has(type.name) && typeof elProps.children === 'function') {
-          collect(elProps.children(() => {}));
+          collect(elProps.children(() => {}), `${elPath}/u:${typeIdOf(type)}`);
         } else if (!skip.has(type.name)) {
-          nextComps.add(type);
-          collect(runWithSlots(type, () => (type as (p: AnyProps) => ReactNode)(elProps)));
+          const instanceKey = `${elPath}#${typeIdOf(type)}`;
+          nextComps.add(instanceKey);
+          collect(runWithSlots(instanceKey, () => (type as (p: AnyProps) => ReactNode)(elProps)), `${instanceKey}/c`);
         }
         return;
       }
@@ -199,13 +226,13 @@ export function createHookHarness() {
             },
           };
         }
-        collect(elProps.children);
+        collect(elProps.children, `${elPath}/${type}`);
         return;
       }
-      collect(elProps.children);
+      collect(elProps.children, `${elPath}/${nonHostTag(type)}`);
     };
 
-    collect(runWithSlots(rootComp, () => rootComp(rootProps)));
+    collect(runWithSlots(rootKey, () => rootComp(rootProps)), `${rootKey}/c`);
 
     for (const oldComp of mountedComps) {
       if (!nextComps.has(oldComp)) {
@@ -248,8 +275,10 @@ export function hostProps(node: ReactNode, out: AnyProps[] = []): AnyProps[] {
   else if (React.isValidElement<AnyProps>(node)) {
     const { type, props } = node;
     if (typeof type === 'function') hostProps((type as (p: AnyProps) => ReactNode)(props), out);
-    else {
+    else if (typeof type === 'string') {
       out.push(props);
+      hostProps(props.children, out);
+    } else {
       hostProps(props.children, out);
     }
   }

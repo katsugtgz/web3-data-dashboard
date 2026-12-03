@@ -184,4 +184,9 @@ describe('project card tracked header wrapping', () => {
     expect(actions).toContain('flex: 1 0 100%');
     expect(actions).toContain('justify-content: flex-end');
   });
+
+  test('mobile drops header note reserves four line heights for async timestamp and X-unavailable copy', () => {
+    const note = ruleBody(phoneBlocks, '#panel-drops .section-head .note') ?? '';
+    expect(note).toContain('min-height: 4lh');
+  });
 });

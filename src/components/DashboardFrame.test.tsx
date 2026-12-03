@@ -1,7 +1,11 @@
+import * as React from 'react';
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { Card } from '../../shared/types';
 import App from '../App';
+import { countPreTokenCards } from '../hooks/useAirdropFilters';
 import { DashboardFrame } from './DashboardFrame';
+import { createHookHarness } from './hookTestHarness';
 
 const noop = () => {};
 const emptyIndex = { byName: new Map(), byDomain: new Map(), byTicker: new Map() };
@@ -197,5 +201,107 @@ describe('DashboardFrame skip link', () => {
     const matches = html.match(/<a class="skip" href="#main">/g) ?? [];
     expect(matches).toHaveLength(1);
     expect(html).toContain('id="main"');
+  });
+
+  test('App computes footer preCount from loaded cards even before the Airdrops tab is visited', async () => {
+    const prevWindow = (globalThis as Record<string, unknown>).window;
+    const prevDocument = (globalThis as Record<string, unknown>).document;
+    const prevFetch = globalThis.fetch;
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+    const sampleCards: Card[] = [
+      {
+        r: 1,
+        n: 'PreAlpha',
+        id: 'pre-alpha',
+        t: null,
+        g: 'S',
+        b: ['live'],
+        f: '$20M',
+        tk: '1/1',
+        h: 100,
+        u: 'today',
+        fit: ['zero'],
+        best: { n: 'Task', ty: 'test', c: 'Free', m: '5 min' },
+        sc: 90,
+        sub: [9, 9, null],
+        url: null,
+      },
+      {
+        r: 2,
+        n: 'TokenBeta',
+        id: 'token-beta',
+        t: 'BETA',
+        g: 'A',
+        b: ['token'],
+        f: '$10M',
+        tk: '1/1',
+        h: 50,
+        u: 'today',
+        fit: ['zero'],
+        best: { n: 'Task', ty: 'test', c: 'Free', m: '5 min' },
+        sc: 80,
+        sub: [8, 8, null],
+        url: null,
+      },
+    ];
+
+    (globalThis as Record<string, unknown>).window = {
+      location: { hash: '#tracker' },
+      matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }),
+      addEventListener: noop,
+      removeEventListener: noop,
+      setInterval: () => 1,
+      clearInterval: noop,
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    };
+    (globalThis as Record<string, unknown>).document = {
+      visibilityState: 'visible',
+      addEventListener: noop,
+      removeEventListener: noop,
+      querySelector: () => null,
+    };
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = noop as typeof cancelAnimationFrame;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('airdrops.json')) {
+        return new Response(JSON.stringify({ fetchedAt: Date.now(), cards: sampleCards, tge: [] }));
+      }
+      if (url.includes('feed.json')) {
+        return new Response(JSON.stringify({ generatedAt: Date.now(), items: [] }));
+      }
+      return new Response(JSON.stringify([]));
+    }) as unknown as typeof fetch;
+
+    const harness = createHookHarness();
+    try {
+      harness.render(() => App());
+      await new Promise(resolve => setTimeout(resolve, 25));
+      const root = harness.render(() => App()) as React.ReactElement<{ children: React.ReactElement[] }>;
+      const children = React.Children.toArray(root.props.children) as React.ReactElement<
+        React.ComponentProps<typeof DashboardFrame>
+      >[];
+      const frame = children.find(el => el.type === DashboardFrame);
+      expect(frame).toBeDefined();
+      const loadedCards = frame!.props.panels.airdrops.cards;
+      expect(loadedCards.length).toBeGreaterThanOrEqual(sampleCards.length);
+      expect(frame!.props.panels.visitedTabs.has('airdrops')).toBe(false);
+      // Filter state remains gated to avoid work before Airdrops is visited, while footer gets full preCount.
+      expect(frame!.props.panels.airdropFilters.counts.pre).toBe(0);
+      expect(frame!.props.footer.preCount).toBe(countPreTokenCards(loadedCards));
+      expect(frame!.props.footer.preCount).toBeGreaterThanOrEqual(1);
+    } finally {
+      harness.unmount();
+      if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+      else (globalThis as Record<string, unknown>).window = prevWindow;
+      if (prevDocument === undefined) delete (globalThis as Record<string, unknown>).document;
+      else (globalThis as Record<string, unknown>).document = prevDocument;
+      globalThis.fetch = prevFetch;
+      globalThis.requestAnimationFrame = prevRaf;
+      globalThis.cancelAnimationFrame = prevCancelRaf;
+    }
   });
 });

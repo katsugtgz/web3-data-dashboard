@@ -42,7 +42,7 @@ import { cardLegacyStorageKey, cardStorageKey, getCardTaskKeyPairs, getCardTasks
 
 const LEGACY_SAVED_KEY = 'icq:saved-projects';
 const LEGACY_TASKS_KEY = 'icq:done-tasks';
-// Set once the legacy keys were folded in, so the upgrade runs one time even across sessions.
+// Set once the legacy keys were folded in (or superseded by replace/clear), so the upgrade runs one time even across sessions.
 const LEGACY_DONE_KEY = 'radar.tracker.legacy-done';
 // Tombstones for legacy airdrop keys the user untracked while the upgrade stayed pending.
 const LEGACY_DISMISSED_KEY = 'radar.tracker.legacy-dismissed';
@@ -423,15 +423,17 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
   const importBackup = useCallback((payload: BackupPayload, mode: 'merge' | 'replace'): number => {
     const result = mode === 'merge' ? mergeBackup(storeRef.current, payload) : entriesFromBackup(payload);
     if (mode === 'replace') {
-      const removed = Object.keys(storeRef.current.entries).filter(k => !result.store.entries[k]);
-      recordLegacyDismissed(removed);
+      // Replace supersedes any pending or skipped legacy watchlist candidates.
+      upgradeRanRef.current = true;
+      markLegacyUpgradeDone();
     }
     setState(prev => ({ rev: prev.rev + 1, store: result.store }));
     return result.skipped;
   }, []);
 
   const clearAll = useCallback(() => {
-    recordLegacyDismissed(Object.keys(storeRef.current.entries));
+    upgradeRanRef.current = true;
+    markLegacyUpgradeDone();
     setState(prev => ({ rev: prev.rev + 1, store: { version: 1, entries: {} } }));
   }, []);
 

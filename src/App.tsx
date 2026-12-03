@@ -5,7 +5,7 @@ import { AppDialogs } from './components/AppDialogs';
 import { DashboardFrame } from './components/DashboardFrame';
 import { useAgentProfile } from './hooks/useAgentProfile';
 import { useActiveDashboardFeeds } from './hooks/useActiveDashboardFeeds';
-import { useAirdropFilters } from './hooks/useAirdropFilters';
+import { countPreTokenCards, useAirdropFilters } from './hooks/useAirdropFilters';
 import { useCopyBriefController } from './hooks/useCopyBriefController';
 import { useDashboardDerived } from './hooks/useDashboardDerived';
 import { getTabGroupMeta, useDashboardTabs } from './hooks/useDashboardTabs';
@@ -123,6 +123,7 @@ export default function App() {
   }, [reconcileDetailCards, reconcileWatchlistCards]);
 
   const airdropFilters = useAirdropFilters(visitedTabs.has('airdrops') ? cards : EMPTY_CARDS, saved, TYPE_MAP);
+  const preCount = useMemo(() => countPreTokenCards(cards), [cards]);
   const dropsFilters = useDropsFilters(drops.items, controls);
   const { flushHashSync } = dropsFilters;
 
@@ -192,9 +193,7 @@ export default function App() {
 
   return (
     <>
-      <a className="skip" href="#main">
-        Skip to content
-      </a>
+      <a className="skip" href="#main">Skip to content</a>
 
       <DashboardFrame
         sidebar={{
@@ -258,7 +257,7 @@ export default function App() {
           onOpenRadar: handleOpenRadar,
         }}
         footer={{
-          preCount: airdropFilters.counts.pre,
+          preCount,
           dropsCount: drops.items.length,
           sources,
           sourcesLoading,
