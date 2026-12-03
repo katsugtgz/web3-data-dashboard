@@ -1,0 +1,302 @@
+{
+  "mode": "live provider, unpublished",
+  "halted": false,
+  "fixtureScope": "handpicked regressions; model generalization unmeasured",
+  "baseline": {
+    "tp": 8,
+    "fp": 1,
+    "fn": 1,
+    "precision": 0.8888888888888888,
+    "recall": 0.8888888888888888
+  },
+  "immediateIfReviewHeld": {
+    "tp": 8,
+    "fp": 1,
+    "fn": 1,
+    "precision": 0.8888888888888888,
+    "recall": 0.8888888888888888
+  },
+  "review": {
+    "positive": 1,
+    "negative": 0
+  },
+  "attempts": [
+    {
+      "arm": "decision",
+      "ms": 276,
+      "http": 200,
+      "usable": true,
+      "input": 370,
+      "output": 0,
+      "servedModel": "clef-flash"
+    },
+    {
+      "arm": "decision",
+      "ms": 267,
+      "http": 200,
+      "usable": true,
+      "input": 363,
+      "output": 0,
+      "servedModel": "clef-flash"
+    },
+    {
+      "arm": "decision",
+      "ms": 500,
+      "http": 200,
+      "usable": true,
+      "input": 368,
+      "output": 0,
+      "servedModel": "clef-flash"
+    },
+    {
+      "arm": "decision",
+      "ms": 348,
+      "http": 200,
+      "usable": true,
+      "input": 357,
+      "output": 0,
+      "servedModel": "clef-flash"
+    },
+    {
+      "arm": "decision",
+      "ms": 396,
+      "http": 200,
+      "usable": true,
+      "input": 385,
+      "output": 0,
+      "servedModel": "clef-flash"
+    },
+    {
+      "arm": "formatter",
+      "ms": 567,
+      "http": 200,
+      "usable": false,
+      "input": 74,
+      "output": 6,
+      "neurons": 3.202239513397217,
+      "servedModel": "@cf/meta/llama-3.3-70b-json"
+    },
+    {
+      "arm": "decision",
+      "ms": 207,
+      "http": 200,
+      "usable": true,
+      "input": 536,
+      "output": 0,
+      "servedModel": "clef-flash"
+    },
+    {
+      "arm": "decision",
+      "ms": 296,
+      "http": 200,
+      "usable": true,
+      "input": 363,
+      "output": 0,
+      "servedModel": "clef-flash"
+    },
+    {
+      "arm": "decision",
+      "ms": 178,
+      "http": 200,
+      "usable": true,
+      "input": 360,
+      "output": 0,
+      "servedModel": "clef-flash"
+    },
+    {
+      "arm": "formatter",
+      "ms": 639,
+      "http": 200,
+      "usable": false,
+      "input": 73,
+      "output": 6,
+      "neurons": 3.175571918487549,
+      "servedModel": "@cf/meta/llama-3.3-70b-json"
+    },
+    {
+      "arm": "decision",
+      "ms": 869,
+      "http": 200,
+      "usable": true,
+      "input": 374,
+      "output": 0,
+      "servedModel": "clef-flash"
+    },
+    {
+      "arm": "decision",
+      "ms": 708,
+      "http": 200,
+      "usable": true,
+      "input": 358,
+      "output": 0,
+      "servedModel": "clef-flash"
+    },
+    {
+      "arm": "decision",
+      "ms": 209,
+      "http": 200,
+      "usable": true,
+      "input": 365,
+      "output": 0,
+      "servedModel": "clef-flash"
+    }
+  ],
+  "rows": [
+    {
+      "id": "qyro-snapshot",
+      "expected": true,
+      "baseline": true,
+      "decision": "classified",
+      "recommendation": "keep-baseline",
+      "route": "publish",
+      "label": "drop",
+      "p": 0.8578
+    },
+    {
+      "id": "variational-register-x",
+      "expected": true,
+      "baseline": true,
+      "decision": "abstain",
+      "recommendation": "keep-baseline",
+      "route": "publish",
+      "label": "drop",
+      "p": 0.8375
+    },
+    {
+      "id": "variational-register-rss",
+      "expected": true,
+      "baseline": true,
+      "decision": "abstain",
+      "recommendation": "keep-baseline",
+      "route": "publish",
+      "label": "drop",
+      "p": 0.8179
+    },
+    {
+      "id": "variational-season-3",
+      "expected": true,
+      "baseline": true,
+      "decision": "classified",
+      "recommendation": "keep-baseline",
+      "route": "publish",
+      "label": "drop",
+      "p": 0.8542
+    },
+    {
+      "id": "wingfo-recap",
+      "expected": false,
+      "baseline": false,
+      "decision": "known-noise",
+      "recommendation": "keep-baseline",
+      "route": "hold"
+    },
+    {
+      "id": "wingfo-kachi",
+      "expected": true,
+      "baseline": true,
+      "decision": "classified",
+      "recommendation": "keep-baseline",
+      "route": "publish",
+      "label": "drop",
+      "p": 0.8816,
+      "before": {
+        "summary": "Kachi Trade Waitlist · Submit email · Get your card",
+        "steps": [
+          "Submit email",
+          "Get your card"
+        ]
+      },
+      "after": {
+        "summary": "Kachi Trade Waitlist · Submit email · Get your card",
+        "steps": [
+          "Submit email",
+          "Get your card"
+        ]
+      }
+    },
+    {
+      "id": "admin-chatter",
+      "expected": false,
+      "baseline": false,
+      "decision": "known-noise",
+      "recommendation": "keep-baseline",
+      "route": "hold"
+    },
+    {
+      "id": "kor-zh",
+      "expected": true,
+      "baseline": true,
+      "decision": "abstain",
+      "recommendation": "keep-baseline",
+      "route": "publish",
+      "label": "drop",
+      "p": 0.8152
+    },
+    {
+      "id": "valid-rumor",
+      "expected": true,
+      "baseline": true,
+      "decision": "classified",
+      "recommendation": "keep-baseline",
+      "route": "publish",
+      "label": "rumor",
+      "p": 0.9397
+    },
+    {
+      "id": "other-student",
+      "expected": true,
+      "baseline": true,
+      "decision": "classified",
+      "recommendation": "keep-baseline",
+      "route": "publish",
+      "label": "other",
+      "p": 0.9478,
+      "before": {
+        "summary": "Example Tools student plan: 30-day free trial for verified students. Apply with your campus email.",
+        "steps": []
+      },
+      "after": {
+        "summary": "Example Tools student plan: 30-day free trial for verified students. Apply with your campus email.",
+        "steps": []
+      }
+    },
+    {
+      "id": "gambling-polymarket",
+      "expected": false,
+      "baseline": false,
+      "decision": "hard-block",
+      "recommendation": "hard-block",
+      "route": "hold"
+    },
+    {
+      "id": "market-commentary",
+      "expected": false,
+      "baseline": false,
+      "decision": "abstain",
+      "recommendation": "keep-baseline",
+      "route": "hold",
+      "label": "chatter",
+      "p": 0.3959
+    },
+    {
+      "id": "reported-reward-false",
+      "expected": false,
+      "baseline": true,
+      "decision": "abstain",
+      "recommendation": "keep-baseline",
+      "route": "publish",
+      "label": "chatter",
+      "p": 0.7568
+    },
+    {
+      "id": "other-student-es",
+      "expected": true,
+      "baseline": false,
+      "decision": "classified",
+      "recommendation": "review-include",
+      "route": "review",
+      "label": "other",
+      "p": 0.9368
+    }
+  ]
+}
