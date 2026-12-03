@@ -1,6 +1,6 @@
 # Issue #43: real provider pilot, shadow only
 
-**Decision: no-go for activation.** This PR preserves test tooling, not an AI-powered production feed. The unrelated existing post-ingest summarizer is not changed. Its old model ID is deprecated; the schema-mode candidate below is a separate evaluation, not a matched legacy-LLM comparison. No Worker, scheduled job, HTTP endpoint, DB schema, D1 records, Pages snapshot or publication path changed.
+**Decision: no-go for activation.** This PR preserves test tooling, not an AI-powered production feed. The unrelated existing post-ingest summarizer is not changed. Its old model ID is deprecated; the schema-mode candidate below is a separate evaluation, not a matched legacy-LLM comparison. The PR adds shadow-only helpers in Worker source. No deployed Worker behavior or configuration, scheduled job, HTTP endpoint, DB schema, D1 records, Pages snapshot or publication path changed.
 
 ## Same-input comparison
 

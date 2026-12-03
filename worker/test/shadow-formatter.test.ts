@@ -18,5 +18,23 @@ test('rejects new fields, duplicate and invalid indices; preserves exact base on
 test('extracts only explicitly supported action lines; preserves previous steps and qualifiers', () => {
   expect(sourceSteps('Demo terms. Apply with your campus email. Fake reward.')).toEqual(['Apply with your campus email.']);
   const current = {...base,steps:['Read the terms']};
-  expect(formatFromEvidence(current,evidence,{response:{steps:[0]}}).steps).toEqual(['Read the terms',...evidence]);
+  expect(formatFromEvidence(current,evidence,{response:{steps:[0]}})).toEqual({...current, summary:'Demo student offer (paid renewal)', steps:['Read the terms',...evidence]});
+});
+
+test('recognizes en and em dash list markers without accepting non-action text', () => {
+  expect(sourceSteps('– Apply with your campus email.\n— Register for the program.\n— Unrelated chatter')).toEqual(['Apply with your campus email.', 'Register for the program.']);
+});
+test('moves exact trailing selected action sentences while preserving qualification, order and punctuation', () => {
+  const summary = 'Students only; renewal costs $12.50. Apply with your campus email. Register for the program.';
+  const actions = sourceSteps(summary);
+  expect(formatFromEvidence({...base,summary},actions,{response:{steps:[1,0]}})).toEqual({
+    ...base,summary:'Students only; renewal costs $12.50.',steps:['Apply with your campus email.', 'Register for the program.'],
+  });
+});
+test('keeps embedded, differently punctuated, qualified, or standalone action text intact', () => {
+  const action = 'Apply with your campus email.';
+  for (const summary of ['Do not '+action, 'Only '+action+' Paid renewal applies.', action,
+    'Offer. Apply with your campus email!', 'Offer. Apply with your campus email (staff only).']) {
+    expect(formatFromEvidence({...base,summary},[action],{response:{steps:[0]}}).summary).toBe(summary);
+  }
 });

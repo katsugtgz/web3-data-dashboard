@@ -11,7 +11,7 @@ const safeAction = (x: string) => x.length <= 100 && ACTION.test(x) &&
 
 export function sourceSteps(text: string): string[] {
   return [...new Set(text.split(/\n|·|(?<=[.!?])\s+/)
-    .map(x => x.trim().replace(/^[\s·•-]+/, ''))
+    .map(x => x.trim().replace(/^[\s·•–—-]+/, ''))
     .filter(safeAction))].slice(0,8);
 }
 
@@ -49,8 +49,9 @@ export function formatFromEvidence<T extends { summary: string; steps?: string[]
   const steps = [...new Set([...old,...selected])];
   if (steps.length > 4) return base;
   // Remove only exact suffix pieces which are shown verbatim in steps, never rewrite a claim or qualifier.
-  const parts = base.summary.split(' · ');
-  const shownSteps = new Set(steps);
-  while (parts.length > 1 && shownSteps.has(parts[parts.length-1]!)) parts.pop();
-  return {...base,summary:parts.join(' · '),steps};
+  const parts = base.summary.split(/( · |(?<=[.!?])\s+)/);
+  const selectedSteps = new Set(selected);
+  while (parts.length >= 3 && selectedSteps.has(parts[parts.length-1]!)) parts.splice(-2);
+  const summary = parts.join('');
+  return {...base,summary:summary.trim() ? summary : base.summary,steps};
 }
