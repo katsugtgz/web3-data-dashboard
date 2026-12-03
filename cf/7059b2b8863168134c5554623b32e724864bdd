@@ -1,0 +1,18 @@
+scripts/radar-ai-pilot-metrics.test.ts
+  h_cc1f32aec57e6b 1-10
+scripts/radar-ai-pilot-metrics.ts
+  h_cc1f32aec57e6b 1-6
+scripts/run-radar-ai-pilot.mts
+  h_cc1f32aec57e6b 1,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cf7059b2b8863168134c5554623b32e724864bdd",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
