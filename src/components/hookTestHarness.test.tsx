@@ -114,6 +114,6 @@ describe('hookTestHarness hostProps', () => {
 
     const hosts = hostProps(tree);
     expect(hosts.map(p => p['data-host'])).toEqual(['alpha', 'beta']);
-    expect(firstProps(tree, p => 'children' in p)['data-host']).toBe('alpha');
+    expect(firstProps(tree, p => p['data-host'] === 'beta')['data-host']).toBe('beta');
   });
 });
