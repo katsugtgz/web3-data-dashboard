@@ -50,6 +50,7 @@ export function formatFromEvidence<T extends { summary: string; steps?: string[]
   if (steps.length > 4) return base;
   // Remove only exact suffix pieces which are shown verbatim in steps, never rewrite a claim or qualifier.
   const parts = base.summary.split(' · ');
-  while (parts.length > 1 && steps.includes(parts[parts.length-1]!)) parts.pop();
+  const shownSteps = new Set(steps);
+  while (parts.length > 1 && shownSteps.has(parts[parts.length-1]!)) parts.pop();
   return {...base,summary:parts.join(' · '),steps};
 }
