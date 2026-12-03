@@ -174,17 +174,21 @@ function frameProps(): React.ComponentProps<typeof DashboardFrame> {
 function withBrowserWindow<T>(fn: () => T): T {
   const hadWindow = 'window' in globalThis;
   const prevWindow = (globalThis as Record<string, unknown>).window;
-  if (!hadWindow) {
-    (globalThis as Record<string, unknown>).window = {
+  // Always install our own window: a leftover global from another test file may be
+  // read-only or incomplete (no matchMedia), and defineProperty keeps this assignable.
+  Object.defineProperty(globalThis, 'window', {
+    value: {
       location: { hash: '' },
       matchMedia: () => ({ matches: false }),
-    };
-  }
+    },
+    configurable: true,
+    writable: true,
+  });
   try {
     return fn();
   } finally {
     if (!hadWindow) delete (globalThis as Record<string, unknown>).window;
-    else (globalThis as Record<string, unknown>).window = prevWindow;
+    else Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
   }
 }
 
@@ -247,22 +251,31 @@ describe('DashboardFrame skip link', () => {
       },
     ];
 
-    (globalThis as Record<string, unknown>).window = {
-      location: { hash: '#tracker' },
-      matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }),
-      addEventListener: noop,
-      removeEventListener: noop,
-      setInterval: () => 1,
-      clearInterval: noop,
-      setTimeout: globalThis.setTimeout.bind(globalThis),
-      clearTimeout: globalThis.clearTimeout.bind(globalThis),
-    };
-    (globalThis as Record<string, unknown>).document = {
-      visibilityState: 'visible',
-      addEventListener: noop,
-      removeEventListener: noop,
-      querySelector: () => null,
-    };
+    // Other test files may have left a read-only global; defineProperty keeps this assignable.
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        location: { hash: '#tracker' },
+        matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }),
+        addEventListener: noop,
+        removeEventListener: noop,
+        setInterval: () => 1,
+        clearInterval: noop,
+        setTimeout: globalThis.setTimeout.bind(globalThis),
+        clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'document', {
+      value: {
+        visibilityState: 'visible',
+        addEventListener: noop,
+        removeEventListener: noop,
+        querySelector: () => null,
+      },
+      configurable: true,
+      writable: true,
+    });
     globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
     globalThis.cancelAnimationFrame = noop as typeof cancelAnimationFrame;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -296,9 +309,9 @@ describe('DashboardFrame skip link', () => {
     } finally {
       harness.unmount();
       if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
-      else (globalThis as Record<string, unknown>).window = prevWindow;
+      else Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
       if (prevDocument === undefined) delete (globalThis as Record<string, unknown>).document;
-      else (globalThis as Record<string, unknown>).document = prevDocument;
+      else Object.defineProperty(globalThis, 'document', { value: prevDocument, configurable: true, writable: true });
       globalThis.fetch = prevFetch;
       globalThis.requestAnimationFrame = prevRaf;
       globalThis.cancelAnimationFrame = prevCancelRaf;
