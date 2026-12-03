@@ -44,7 +44,7 @@ async function main() {
     // Serial and fixture-keyed. No network; never pass labels to a remote endpoint.
     if (mode === 'canned-mock') return cannedChoice(canned[activeId] ?? 'uncertain');
     return Object.hasOwn(responses as object,activeId)
-      ? (responses as Record<string,unknown>)[activeId] : undefined;
+      ? (responses as Record<string,unknown>)[activeId] : cannedChoice('uncertain');
   }};
   const shadow = createDecisionShadow({binding,maxCalls:50,sampleProtected:!!binding});
   const rows = [];
@@ -61,13 +61,16 @@ async function main() {
     });
   }
   const actualTokenReports = rows.flatMap(x => x.inputTokens === undefined ? [] : [x.inputTokens]);
+  // A synthesized abstention preserves baseline but is not a captured model label.
+  const suppliedModelLabels = rows.filter(x => x.modelLabel !== undefined &&
+    (mode !== 'supplied-replay-unverified' || Object.hasOwn(responses as object,x.id)));
   const result = {
     mode, model:CLEF_MODEL, sampleCount:rows.length,
     scope:'handpicked regression fixtures; not representative or a held-out model measurement',
     parserOnly:metrics(rows.map(x => ({eligible:x.eligible,visible:x.previous}))),
     hypothetical:mode === 'baseline' ? null : metrics(rows.map(x => ({eligible:x.eligible,visible:x.proposed}))),
-    modelLabelsCorrect:mode === 'baseline' ? null : rows.filter(x => x.modelLabel === x.expected).length,
-    modelLabelsEvaluated:rows.filter(x => x.modelLabel !== undefined).length,
+    modelLabelsCorrect:mode === 'baseline' ? null : suppliedModelLabels.filter(x => x.modelLabel === x.expected).length,
+    modelLabelsEvaluated:suppliedModelLabels.length,
     usage:{...shadow.usage(), externalRequests:0, reportedInputTokens:actualTokenReports.reduce((a,b)=>a+b,0),
       tokenReports:actualTokenReports.length, measuredLatencyP50:null, measuredLatencyP90:null},
     hardBlockedLeakage:rows.filter(x => x.expected === 'blocked' && x.proposed).length,

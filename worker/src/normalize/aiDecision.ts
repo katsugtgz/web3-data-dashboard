@@ -4,7 +4,7 @@ import { nonOpportunityReason } from '../../../shared/dropNoise';
 import { extractUrls, parseDropPost } from './parse';
 
 export const CLEF_MODEL = '@cf/cloudflare/clef-flash';
-export const DECISION_VERSION = 'radar-decision-v1';
+export const DECISION_VERSION = 'radar-decision-v2';
 const CRITERIA = {
   drop: 'A specific actionable drop, participation task, snapshot, claim, or direct project waitlist.',
   rumor: 'A specific relevant but explicitly unconfirmed drop or eligibility lead; not a confirmed opportunity.',
@@ -109,8 +109,12 @@ function makeRequest(post: DecisionPost, urls: string[]): ClefRequest {
 }
 
 const isPositive = (label: RadarDecisionLabel) => label === 'drop' || label === 'other' || label === 'rumor';
-const unconfirmed = /\b(?:rumou?r|unconfirmed|not confirmed|no announcement yet|belum (?:resmi|dikonfirmasi))\b/i;
-const protectedSignal = /\b(?:free trial|student (?:plan|offer)|trial gratis|diskon pelajar)\b/i;
+const unconfirmed = /\b(?:rumou?r|unconfirmed|not confirmed|no announcement yet|belum (?:resmi|dikonfirmasi)|rumor(?:es)?|no (?:se ha confirmado|confirmad[oa]))\b/i;
+const protectedSignal = /\b(?:free trial|student (?:plan|offer)|trial gratis|diskon pelajar|prueba gratuita|descuento estudiantil|(?:plan|beneficio|oferta) (?:estudiantil|para estudiantes))\b/i;
+// Only English and Indonesian have fixtures exercising the exclusion
+// policy. Missing or unsupported language metadata never licenses
+// a downgrade. Spanish markers also protect mixed-language/source-tagged text.
+const exclusionLanguages = new Set(['en','id']);
 
 export function createDecisionShadow(opts: {
   binding?: ClefBinding;
@@ -141,7 +145,9 @@ export function createDecisionShadow(opts: {
         urls.some(isGamblingTaskUrl))
       return {...base, hypotheticalVisible:false, recommendation:'hard-block', status:'hard-block'};
     if (noise) return {...base, status:'known-noise'};
-    const protectedPost = baselineVisible && (!!parsed.eventId || unconfirmed.test(post.text) || protectedSignal.test(post.text));
+    const language = post.lang?.trim().toLowerCase().split(/[-_]/,1)[0] ?? '';
+    const protectedPost = baselineVisible && (!exclusionLanguages.has(language) ||
+      !!parsed.eventId || unconfirmed.test(post.text) || protectedSignal.test(post.text));
     if (protectedPost && !opts.sampleProtected) return {...base, status:'protected'};
     if (!opts.binding) return base;
     const request = makeRequest(post,urls);
