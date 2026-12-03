@@ -13,8 +13,9 @@ import { useDetailSelection, useDropsDetailSelection } from './hooks/useDetailSe
 import { useDropsFilterControls, useDropsFilters } from './hooks/useDropsFilters';
 import { useTheme } from './hooks/useTheme';
 import { useTracker } from './hooks/useTracker';
+import { useTrackerBridge } from './hooks/useTrackerBridge';
 import { useExportDialog, useTrackerWiring } from './hooks/useTrackerWiring';
-import { isCardSaved, useWatchlist } from './hooks/useWatchlist';
+import { isCardSaved } from './hooks/useWatchlist';
 import { indexRadarCards } from './lib/feedDisplay';
 import { trackerKeyForCard, trackerKeyForDrop } from './lib/trackerStorage';
 
@@ -65,14 +66,9 @@ export default function App() {
   const radarIndex = useMemo(() => indexRadarCards(cards), [cards]);
   const { markets, loading: marketsLoading, failed: marketsFailed, isLiveApi: marketsIsLiveApi } = market;
   const { sources, loading: sourcesLoading, failed: sourcesFailed, isLiveApi: sourcesIsLiveApi } = sourceHealth;
-  const {
-    saved,
-    doneTasks,
-    toggleSaved,
-    toggleTaskDone,
-    reconcileCards: reconcileWatchlistCards,
-  } = useWatchlist(cards);
+  // The tracker is the single source of truth; the bridge projects it into the saved/done-task views.
   const tracker = useTracker(cards, drops.items);
+  const { saved, doneTasks, toggleSaved, toggleCardTask } = useTrackerBridge(tracker, cards);
   const { profile, hasConfigured, saveProfile } = useAgentProfile();
   const theme = useTheme();
 
@@ -116,11 +112,16 @@ export default function App() {
   } = useDetailSelection(cards, clearCopyStatus);
 
   useEffect(() => {
-    reconcileCardsRef.current = (nextCards: readonly Card[]) => {
-      reconcileDetailCards(nextCards);
-      reconcileWatchlistCards(nextCards);
-    };
-  }, [reconcileDetailCards, reconcileWatchlistCards]);
+    reconcileCardsRef.current = reconcileDetailCards;
+  }, [reconcileDetailCards]);
+
+  // Detail checklist ticks land on the tracker entry, so the card badge, Airdrops Saved filter, and Exports stay in sync.
+  const handleToggleDetailTask = useCallback(
+    (taskKey: string, legacyKey?: string) => {
+      if (detail) toggleCardTask(detail, taskKey, legacyKey);
+    },
+    [detail, toggleCardTask],
+  );
 
   const airdropFilters = useAirdropFilters(visitedTabs.has('airdrops') ? cards : EMPTY_CARDS, saved, TYPE_MAP);
   const preCount = useMemo(() => countPreTokenCards(cards), [cards]);
@@ -282,7 +283,7 @@ export default function App() {
         cardTrackerEntry={detail ? tracker.entries[trackerKeyForCard(detail)] : undefined}
         dropTrackerEntry={dropsDetail ? tracker.entries[trackerKeyForDrop(dropsDetail, radarIndex)] : undefined}
         onToggleSaved={toggleSaved}
-        onToggleTask={toggleTaskDone}
+        onToggleTask={handleToggleDetailTask}
         onCopyCardBrief={(card: Card) => handleCopyBrief(card, 'detail')}
         onCopyItemBrief={(item: FeedItem) => handleCopyBrief(item, 'detail')}
         onOpenRadar={handleOpenRadar}

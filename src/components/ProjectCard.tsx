@@ -183,6 +183,8 @@ function CardHeader({
   onStatusChange,
 }: CardHeaderProps) {
   const resolvedTicker = extractTickerFallback(c.n, c.t);
+  // The tracker control owns the star once it is wired; the legacy Save button is the fallback.
+  const trackerWired = Boolean(onTrackToggle && onStatusChange);
 
   return (
     <div className="cardrow">
@@ -230,22 +232,24 @@ function CardHeader({
         <span className={`gradetip tier-pill ${c.g}`} title={`Tier ${c.g}`}>
           Tier {c.g}
         </span>
-        <button
-          type="button"
-          className="iconbtn starbtn"
-          aria-pressed={saved}
-          aria-label={`Save ${c.n} to watchlist`}
-          title={saved ? 'Remove from watchlist' : 'Save to watchlist'}
-          onClick={() => onToggleSaved(cardStorageKey(c), cardLegacyStorageKey(c))}
-        >
-          <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
-        </button>
-        {onTrackToggle && onStatusChange && (
+        {!trackerWired && (
+          <button
+            type="button"
+            className="iconbtn starbtn"
+            aria-pressed={saved}
+            aria-label={`Save ${c.n} to watchlist`}
+            title={saved ? 'Remove from watchlist' : 'Save to watchlist'}
+            onClick={() => onToggleSaved(cardStorageKey(c), cardLegacyStorageKey(c))}
+          >
+            <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
+          </button>
+        )}
+        {trackerWired && (
           <TrackerStatusControl
             entry={trackerEntry}
             tracked={Boolean(trackerEntry)}
-            onToggleTrack={onTrackToggle}
-            onChangeStatus={onStatusChange}
+            onToggleTrack={onTrackToggle!}
+            onChangeStatus={onStatusChange!}
             name={c.n}
           />
         )}
@@ -391,7 +395,7 @@ export function ProjectCard({
   const description = cleanMetaText(c.description, 200);
 
   return (
-    <article className={`cardx project-card${saved ? ' is-saved' : ''}`}>
+    <article className={`cardx project-card${saved || Boolean(trackerEntry) ? ' is-saved' : ''}`}>
       <CardHeader
         card={c}
         chains={chains}

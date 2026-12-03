@@ -13,8 +13,9 @@ import {
   isAirdropKey,
   MAX_ENTRIES,
   mergeBackup,
-  migrateLegacyWatchlist,
   parseBackup,
+  refreshEntrySnapshot,
+  snapshotsEqual,
   parseTrackerStore,
   reconcileDropLinks,
   removeCustomTask,
@@ -202,6 +203,17 @@ describe('status transitions', () => {
     expect(on.doneTaskTombstones).toEqual([]);
   });
 
+  test('toggling a done legacy task key unticks it and normalizes onto the primary key', () => {
+    const entry = { ...emptyEntry('airdrop:surf-42', 'pending', snapshotFromCard(card(), NOW), NOW), doneTaskKeys: ['legacy-key'] };
+    const off = toggleTaskKey(entry, 'primary-key', NOW + 1, 'legacy-key');
+    expect(off.doneTaskKeys).toEqual([]);
+    expect(off.doneTaskTombstones).toContain('legacy-key');
+
+    const empty = { ...entry, doneTaskKeys: [] };
+    const on = toggleTaskKey(empty, 'primary-key', NOW + 2, 'legacy-key');
+    expect(on.doneTaskKeys).toEqual(['primary-key']);
+  });
+
   test('parse defaults tombstone fields on entries stored before they existed', () => {
     const entry = emptyEntry('drop:x', 'pending', snapshotFromDrop(drop(), NOW), NOW);
     const raw = JSON.stringify({ version: 1, entries: { 'drop:x': entry } });
@@ -357,45 +369,36 @@ describe('store parsing', () => {
   });
 });
 
-describe('legacy migration', () => {
-  test('saved projects become tracked entries with derived status', () => {
-    const c = card();
-    const doneKey = taskStorageKey(cardStorageKey(c), 'Claim faucet', 'faucet', 0);
-    const store = migrateLegacyWatchlist(new Set(['surf-42']), new Set([doneKey]), [c], NOW);
-    const entry = store.entries['airdrop:surf-42'];
-    expect(entry).toBeDefined();
-    expect(entry.status).toBe('ongoing');
-    expect(entry.doneTaskKeys).toEqual([doneKey]);
-    expect(entry.snapshot.name).toBe('MegaTestnet');
+describe('snapshot refresh', () => {
+  test('structural equality ignores capturedAt but tracks every content field', () => {
+    const a = snapshotFromCard(card(), NOW);
+    const same = { ...a, capturedAt: NOW + 500 };
+    expect(snapshotsEqual(a, same)).toBe(true);
+    expect(snapshotsEqual(a, { ...same, name: 'Other' })).toBe(false);
+    expect(snapshotsEqual(a, { ...same, tasks: [] })).toBe(false);
+    expect(snapshotsEqual(a, { ...same, chains: ['Base'] })).toBe(false);
   });
 
-  test('done-task-only projects are migrated too', () => {
-    const c = card();
-    const doneKey = taskStorageKey(cardStorageKey(c), 'Claim faucet', 'faucet', 0);
-    const store = migrateLegacyWatchlist(new Set(), new Set([doneKey]), [c], NOW);
-    expect(store.entries['airdrop:surf-42'].doneTaskKeys).toEqual([doneKey]);
+  test('an unchanged live snapshot returns the same entry object', () => {
+    const entry = emptyEntry('airdrop:surf-42', 'pending', snapshotFromCard(card(), NOW - 100), NOW - 100);
+    const refreshed = refreshEntrySnapshot(entry, snapshotFromCard(card(), NOW));
+    expect(refreshed).toBe(entry);
   });
 
-  test('projects missing from the live feed keep a readable snapshot', () => {
-    const store = migrateLegacyWatchlist(new Set(['pendle:old-thing']), new Set(), [], NOW);
-    const entry = store.entries['airdrop:pendle:old-thing'];
-    expect(entry.snapshot.name).toBe('pendle:old-thing');
-    expect(entry.status).toBe('pending');
+  test('a changed live snapshot replaces the entry, and an older capture never regresses it', () => {
+    const entry = { ...emptyEntry('airdrop:surf-42', 'pending', snapshotFromCard(card(), NOW), NOW), doneTaskKeys: ['k'] };
+    const changed = { ...snapshotFromCard(card(), NOW + 10), name: 'Renamed' };
+    const refreshed = refreshEntrySnapshot(entry, changed);
+    expect(refreshed).not.toBe(entry);
+    expect(refreshed.snapshot.name).toBe('Renamed');
+    expect(refreshed.doneTaskKeys).toEqual(['k']);
+    expect(refreshEntrySnapshot(entry, snapshotFromCard(card(), NOW - 5))).toBe(entry);
   });
 
-  test('malformed done-task keys are skipped without breaking migration', () => {
-    const c = card();
-    const store = migrateLegacyWatchlist(new Set(['surf-42']), new Set(['{oops']), [c], NOW);
-    expect(store.entries['airdrop:surf-42'].doneTaskKeys).toEqual([]);
-  });
-
-  test('caps migrated entries at MAX_ENTRIES', () => {
-    const saved = new Set<string>();
-    for (let i = 0; i < MAX_ENTRIES + 5; i += 1) saved.add(`ghost-${i}`);
-    saved.add('surf-42');
-    const store = migrateLegacyWatchlist(saved, new Set(), [card()], NOW);
-    expect(Object.keys(store.entries)).toHaveLength(MAX_ENTRIES);
-    expect(store.entries['airdrop:surf-42']).toBeDefined();
+  test('an archived entry with capturedAt 0 still refreshes when matched by a live card', () => {
+    const archived = emptyEntry('airdrop:surf-42', 'pending', { name: 'Old', chains: [], capturedAt: 0 }, NOW);
+    const refreshed = refreshEntrySnapshot(archived, snapshotFromCard(card(), NOW));
+    expect(refreshed.snapshot.name).toBe('MegaTestnet');
   });
 });
 

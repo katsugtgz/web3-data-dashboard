@@ -423,6 +423,7 @@ function DetailDialogHead({
   logoIndex,
   onToggleSaved,
   onDismiss,
+  showSave,
 }: {
   card: Card;
   icon: string;
@@ -432,6 +433,8 @@ function DetailDialogHead({
   logoIndex?: ProjectLogoIndex | null;
   onToggleSaved: (name: string, legacyKey?: string) => void;
   onDismiss: () => void;
+  /** False when the tracker control owns the star; the legacy Save chip is the fallback. */
+  showSave: boolean;
 }) {
   return (
     <div className="dlg-sticky-head">
@@ -473,15 +476,17 @@ function DetailDialogHead({
           </div>
         </div>
         <div className="dlg-head-actions">
-          <button
-            type="button"
-            className="chip dlg-save-btn"
-            aria-pressed={saved}
-            onClick={() => onToggleSaved(cardStorageKey(card), cardLegacyStorageKey(card))}
-          >
-            <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
-            <span>{saved ? 'Saved' : 'Save'}</span>
-          </button>
+          {showSave && (
+            <button
+              type="button"
+              className="chip dlg-save-btn"
+              aria-pressed={saved}
+              onClick={() => onToggleSaved(cardStorageKey(card), cardLegacyStorageKey(card))}
+            >
+              <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
+              <span>{saved ? 'Saved' : 'Save'}</span>
+            </button>
+          )}
           <button type="button" className="dlg-x" onClick={onDismiss} aria-label="Close details">
             <XIcon size={16} />
           </button>
@@ -537,6 +542,7 @@ function DetailDialogBody({
         logoIndex={logoIndex}
         onToggleSaved={onToggleSaved}
         onDismiss={onDismiss}
+        showSave={!(onTrackToggle && onStatusChange)}
       />
 
       <div className="dlg-scroll-body">

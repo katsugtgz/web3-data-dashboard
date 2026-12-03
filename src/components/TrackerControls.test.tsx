@@ -106,12 +106,51 @@ describe('tracker control needs both callbacks', () => {
       onTrackToggle: noop,
     };
 
-    expect(render(<ProjectCard {...common} />)).not.toContain('tracker-control');
+    const unwired = render(<ProjectCard {...common} />);
+    expect(unwired).not.toContain('tracker-control');
+    expect(unwired).toContain('Save Acme to watchlist');
     expect(render(<ProjectCard {...common} onStatusChange={noop} />)).toContain('Status for Acme');
   });
 
-  test('detail dialogs render no track control while onStatusChange is missing', () => {
-    const cardDialog = {
+  test('a wired ProjectCard renders exactly one star control and no watchlist Save button', () => {
+    const html = render(
+      <ProjectCard
+        card={CARD}
+        fit={FIT}
+        saved={false}
+        doneTasks={new Set<string>()}
+        onToggleSaved={noop}
+        onDetails={noop}
+        onCopyBrief={noop}
+        trackerEntry={trackedEntry()}
+        onTrackToggle={noop}
+        onStatusChange={noop}
+      />,
+    );
+    expect(html).not.toContain('to watchlist');
+    expect(html.match(/class="iconbtn starbtn( is-tracked)?"/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Track Acme"');
+  });
+
+  test('a tracked card carries the saved highlight even without a saved key', () => {
+    const html = render(
+      <ProjectCard
+        card={CARD}
+        fit={FIT}
+        saved={false}
+        doneTasks={new Set<string>()}
+        onToggleSaved={noop}
+        onDetails={noop}
+        onCopyBrief={noop}
+        trackerEntry={trackedEntry()}
+        onTrackToggle={noop}
+        onStatusChange={noop}
+      />,
+    );
+    expect(html).toContain('is-saved');
+  });
+
+  test('detail dialogs render no track control while onStatusChange is missing', () => {    const cardDialog = {
       card: CARD,
       fit: FIT,
       profile: DEFAULT_AGENT_PROFILE,
@@ -144,7 +183,7 @@ describe('tracker control needs both callbacks', () => {
 });
 
 describe('DetailDialog tracker control placement', () => {
-  test('the track control sits in a body bar, apart from the Save chip in the header', () => {
+  test('wired tracker replaces the header Save chip with one control in the body bar', () => {
     const html = render(
       <DetailDialog
         card={CARD}
@@ -162,12 +201,28 @@ describe('DetailDialog tracker control placement', () => {
         onStatusChange={noop}
       />,
     );
-    const headStart = html.indexOf('dlg-head-actions');
-    const header = html.slice(headStart, html.indexOf('</div>', headStart));
-
-    expect(header).toContain('Save');
-    expect(header).not.toContain('tracker-control');
+    expect(html).not.toContain('dlg-save-btn');
     expect(html).toContain('class="dlg-tracker-bar"');
+    expect(html.match(/class="tracker-control"/g)).toHaveLength(1);
+  });
+
+  test('an unwired DetailDialog still renders the header Save chip', () => {
+    const html = render(
+      <DetailDialog
+        card={CARD}
+        fit={FIT}
+        profile={DEFAULT_AGENT_PROFILE}
+        saved={false}
+        doneTasks={new Set<string>()}
+        onToggleSaved={noop}
+        onToggleTask={noop}
+        onCopyBrief={noop}
+        onClose={noop}
+        copyStatus={null}
+      />,
+    );
+    expect(html).toContain('dlg-save-btn');
+    expect(html).not.toContain('tracker-control');
   });
 });
 
@@ -176,17 +231,21 @@ describe('compact rows track', () => {
     const table = { saved: new Set<string>(), doneTasks: new Set<string>(), onToggleSaved: noop, onDetails: noop, onCopyBrief: noop };
     const wired = { onTrackCard: noop, onUntrack: noop, onSetStatus: noop };
 
-    expect(render(<CompactProjectsTable cards={[CARD]} {...table} />)).not.toContain('tracker-control');
+    const unwired = render(<CompactProjectsTable cards={[CARD]} {...table} />);
+    expect(unwired).not.toContain('tracker-control');
+    expect(unwired).toContain('Save Acme to watchlist');
 
     const untracked = render(<CompactProjectsTable cards={[CARD]} {...table} {...wired} trackerEntries={{}} />);
     expect(untracked).toContain('aria-label="Track Acme"');
     expect(untracked).not.toContain('<select');
-    expect(untracked).toContain('Save Acme to watchlist');
+    expect(untracked).not.toContain('to watchlist');
+    expect(untracked.match(/class="iconbtn starbtn"?/g)).toHaveLength(1);
 
     const tracked = render(
       <CompactProjectsTable cards={[CARD]} {...table} {...wired} trackerEntries={{ [trackerKeyForCard(CARD)]: trackedEntry() }} />,
     );
     expect(tracked).toContain('Status for Acme');
+    expect(tracked).not.toContain('to watchlist');
   });
 
   test('CompactDropsTable rows render the track control only when the tracker is wired', () => {

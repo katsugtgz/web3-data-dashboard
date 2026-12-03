@@ -31,6 +31,8 @@ export interface ExportModalProps {
   onExportBackup: () => BackupPayload;
   /** Returns how many backup entries the tracker skipped because of its entry limit. */
   onImportBackup: (payload: BackupPayload, mode: 'merge' | 'replace') => number;
+  /** Dataset builder; tests inject a counting wrapper instead of mocking the module. */
+  buildDataset?: typeof buildDataset;
 }
 
 const FORMAT_TABS: { id: FormatTab; label: string }[] = [
@@ -221,6 +223,7 @@ export function ExportModal({
   toast,
   onExportBackup,
   onImportBackup,
+  buildDataset: buildDatasetProp = buildDataset,
 }: ExportModalProps) {
   const [scope, setScope] = useState<ExportScope>(initialScope);
   const [includeRisk, setIncludeRisk] = useState(false);
@@ -234,7 +237,7 @@ export function ExportModal({
   const effectiveScope: ExportScope = !hasCurrentView && scope === 'filtered' ? 'tracked' : scope;
 
   const dataset = () =>
-    buildDataset({ scope: effectiveScope, entries: entryRecord(entries), cards, drops, visibleCardKeys, visibleDropIds, includeRisk, now: Date.now() });
+    buildDatasetProp({ scope: effectiveScope, entries: entryRecord(entries), cards, drops, visibleCardKeys, visibleDropIds, includeRisk, now: Date.now() });
 
   const run = async (label: string, failure: ExportFailure, task: () => Promise<void> | void) => {
     setBusy(true);
@@ -302,8 +305,8 @@ export function ExportModal({
 
   // hiddenRiskCount does not depend on `now`, and tracked rows are never risk-filtered.
   const riskNote = useMemo(
-    () => (effectiveScope === 'tracked' ? 0 : buildDataset({ scope: effectiveScope, entries: entryRecord(entries), cards, drops, visibleCardKeys, visibleDropIds, includeRisk, now: 0 }).hiddenRiskCount),
-    [effectiveScope, includeRisk, entries, cards, drops, visibleCardKeys, visibleDropIds],
+    () => (effectiveScope === 'tracked' ? 0 : buildDatasetProp({ scope: effectiveScope, entries: entryRecord(entries), cards, drops, visibleCardKeys, visibleDropIds, includeRisk, now: 0 }).hiddenRiskCount),
+    [effectiveScope, includeRisk, entries, cards, drops, visibleCardKeys, visibleDropIds, buildDatasetProp],
   );
 
   return (

@@ -12,18 +12,30 @@ interface Input {
   sort: FeedSort;
   onItemsChange: (items: readonly FeedItem[]) => void;
   onCardsChange: (cards: readonly Card[]) => void;
+  /** Feed hooks; tests inject their own so module mocks never leak across test files. */
+  hooks?: FeedHooks;
 }
 
-export function useActiveDashboardFeeds({ tab, sort, onItemsChange, onCardsChange }: Input) {
+export interface FeedHooks {
+  useFeed: typeof useFeed;
+  useAirdropFeed: typeof useAirdropFeed;
+  useMarkets: typeof useMarkets;
+  useSourcesHealth: typeof useSourcesHealth;
+}
+
+const REAL_HOOKS: FeedHooks = { useFeed, useAirdropFeed, useMarkets, useSourcesHealth };
+
+export function useActiveDashboardFeeds({ tab, sort, onItemsChange, onCardsChange, hooks = REAL_HOOKS }: Input) {
+  const { useFeed: useFeedHook, useAirdropFeed: useAirdropFeedHook, useMarkets: useMarketsHook, useSourcesHealth: useSourcesHealthHook } = hooks;
   const marketActive = getTabGroupMeta(tab).group === 'MARKETS';
   // The Tracker merges both radar feeds, so each feed runs on its own tab and on Tracker.
-  const drops = useFeed(sort, tab === 'drops' || tab === 'tracker', onItemsChange);
+  const drops = useFeedHook(sort, tab === 'drops' || tab === 'tracker', onItemsChange);
   // Only enrich Drops with curated cross-links when its own visible data needs them.
   // The Tracker merges both feeds, so it needs radar cards for its cross-links.
   const crossLinksNeeded = tab === 'drops' && drops.items.some(item => Boolean(item.radarId));
   const hydrateRadarLinks = useAfterPaint(crossLinksNeeded);
-  const airdrops = useAirdropFeed(onCardsChange, tab === 'airdrops' || tab === 'tracker' || hydrateRadarLinks);
-  const market = useMarkets(marketActive);
+  const airdrops = useAirdropFeedHook(onCardsChange, tab === 'airdrops' || tab === 'tracker' || hydrateRadarLinks);
+  const market = useMarketsHook(marketActive);
   const activeLoading =
     tab === 'drops'
       ? drops.loading
@@ -34,7 +46,7 @@ export function useActiveDashboardFeeds({ tab, sort, onItemsChange, onCardsChang
           : marketActive && market.loading;
   // Footer provenance and source health are secondary to the requested panel.
   const sourcesEnabled = useAfterPaint(!activeLoading, true);
-  const sourceHealth = useSourcesHealth(sourcesEnabled);
+  const sourceHealth = useSourcesHealthHook(sourcesEnabled);
   const refresh = useCallback(() => {
     if (tab === 'drops' || tab === 'tracker') drops.refresh();
     if (tab === 'airdrops' || tab === 'tracker') airdrops.refresh();

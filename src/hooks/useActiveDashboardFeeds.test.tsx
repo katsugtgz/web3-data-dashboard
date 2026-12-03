@@ -1,7 +1,10 @@
-import { beforeEach, expect, mock, test } from 'bun:test';
+import { beforeEach, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { FeedHooks } from './useActiveDashboardFeeds';
+import { useActiveDashboardFeeds } from './useActiveDashboardFeeds';
 
 // The feed hooks own network polling. Record what the shell asks of them.
+// Injected through `hooks` so no module mock leaks into other test files.
 const calls: { feedEnabled: boolean[]; airdropsEnabled: boolean[]; refreshed: string[] } = {
   feedEnabled: [],
   airdropsEnabled: [],
@@ -9,7 +12,7 @@ const calls: { feedEnabled: boolean[]; airdropsEnabled: boolean[]; refreshed: st
 };
 let loading = { drops: false, airdrops: false };
 
-mock.module('./useFeed', () => ({
+const hooks = {
   useFeed: (_sort: string, enabled: boolean) => {
     calls.feedEnabled.push(enabled);
     return {
@@ -24,9 +27,6 @@ mock.module('./useFeed', () => ({
       getVisibleItems: () => [],
     };
   },
-}));
-
-mock.module('./useAirdropFeed', () => ({
   useAirdropFeed: (_onChange: unknown, enabled: boolean) => {
     calls.airdropsEnabled.push(enabled);
     return {
@@ -38,9 +38,6 @@ mock.module('./useAirdropFeed', () => ({
       getVisibleCards: () => [],
     };
   },
-}));
-
-mock.module('./useMarkets', () => ({
   useMarkets: () => ({
     sections: [],
     loading: false,
@@ -48,9 +45,6 @@ mock.module('./useMarkets', () => ({
     isLiveApi: false,
     refresh: () => calls.refreshed.push('markets'),
   }),
-}));
-
-mock.module('./useSourcesHealth', () => ({
   useSourcesHealth: () => ({
     sources: [],
     loading: false,
@@ -58,14 +52,12 @@ mock.module('./useSourcesHealth', () => ({
     isLiveApi: false,
     refresh: () => calls.refreshed.push('sources'),
   }),
-}));
-
-const { useActiveDashboardFeeds } = await import('./useActiveDashboardFeeds');
+} as unknown as FeedHooks;
 
 let latest: ReturnType<typeof useActiveDashboardFeeds> | undefined;
 
 function Probe({ tab }: { tab: string }) {
-  latest = useActiveDashboardFeeds({ tab, sort: 'score', onItemsChange() {}, onCardsChange() {} });
+  latest = useActiveDashboardFeeds({ tab, sort: 'score', onItemsChange() {}, onCardsChange() {}, hooks });
   return null;
 }
 

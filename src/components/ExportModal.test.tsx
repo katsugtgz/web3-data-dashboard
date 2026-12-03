@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as exportModel from '../lib/export/model';
 import { ExportModal, ReplaceConfirm, type ExportModalProps } from './ExportModal';
@@ -19,22 +19,21 @@ const renderModal = (over: Partial<ExportModalProps> = {}) =>
       toast={noop}
       onExportBackup={() => emptyBackup}
       onImportBackup={() => 0}
+      buildDataset={countingBuildDataset}
       {...over}
     />,
   );
 
 const RISK_LABEL = 'Include RISK-flagged catalog items';
 
-// Counts renders that build the export dataset during render.
+// Counts renders that build the export dataset during render. Injected through
+// the prop (not `mock.module`, which is process-global in Bun and would poison
+// other test files).
 const datasetBuilds = { count: 0 };
-const realBuildDataset = exportModel.buildDataset;
-mock.module('../lib/export/model', () => ({
-  ...exportModel,
-  buildDataset: (input: exportModel.BuildDatasetInput) => {
-    datasetBuilds.count += 1;
-    return realBuildDataset(input);
-  },
-}));
+const countingBuildDataset: typeof exportModel.buildDataset = input => {
+  datasetBuilds.count += 1;
+  return exportModel.buildDataset(input);
+};
 
 function createInteractiveModal(props: ExportModalProps) {
   const harness = createHookHarness();

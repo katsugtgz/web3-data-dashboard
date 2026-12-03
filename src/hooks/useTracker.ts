@@ -14,7 +14,6 @@ import {
   buildBackup,
   emptyEntry,
   entriesFromBackup,
-  isTaskKeyTracked,
   MAX_ENTRIES,
   mergeBackup,
   mergeEntries,
@@ -38,7 +37,7 @@ import {
   trackerKeyForDrop,
   writeTrackerStore,
 } from '../lib/trackerStorage';
-import { cardLegacyStorageKey, cardStorageKey, getCardTaskKeyPairs, getCardTasks } from './useWatchlist';
+import { cardLegacyStorageKey, cardStorageKey, getCardTaskKeyPairs, getCardTasks, migrateLegacySheetIds } from './useWatchlist';
 
 const LEGACY_SAVED_KEY = 'icq:saved-projects';
 const LEGACY_TASKS_KEY = 'icq:done-tasks';
@@ -141,12 +140,14 @@ function legacyEntry(
  */
 export function mergeLegacyIntoStore(
   store: TrackerStoreV1,
-  saved: ReadonlySet<string>,
-  doneTasks: ReadonlySet<string>,
+  savedInput: ReadonlySet<string>,
+  doneTasksInput: ReadonlySet<string>,
   cards: readonly Card[],
   now: number,
   dismissed?: ReadonlySet<string>,
 ): { store: TrackerStoreV1; skipped: number } {
+  // Pre-tracker sheet IDs (`asso7878:<slug>`, ...) only resolve once live cards exist.
+  const { saved, doneTasks } = migrateLegacySheetIds(savedInput, doneTasksInput, cards);
   const cardByKey = new Map<string, Card>();
   for (const card of cards) {
     cardByKey.set(cardStorageKey(card), card);
@@ -235,7 +236,7 @@ export interface TrackerApi {
   /** No-op once the store holds MAX_ENTRIES entries. */
   trackDrop: (item: FeedItem, radarIndex?: ReadonlyMap<string, Card> | null) => void;
   /** Tracks on demand, then toggles the task and re-derives the status. */
-  toggleTask: (key: string, taskKey: string, snapshot: TrackedSnapshot) => void;
+  toggleTask: (key: string, taskKey: string, snapshot: TrackedSnapshot, legacyTaskKey?: string) => void;
   /** Clears a manual status so the checklist drives it again. */
   resetStatus: (key: string) => void;
   untrack: (key: string) => void;
@@ -246,12 +247,9 @@ export interface TrackerApi {
   addCustomTask: (key: string, title: string) => void;
   toggleCustomTask: (key: string, id: string) => void;
   removeCustomTask: (key: string, id: string) => void;
-  /** Checklist progress for a card, derived from its live catalog tasks plus custom ones. */
-  cardProgress: (card: Card) => { done: number; total: number; percent: number };
   exportBackup: () => BackupPayload;
   /** Returns how many backup entries were left out because the store is full. */
   importBackup: (payload: BackupPayload, mode: 'merge' | 'replace') => number;
-  clearAll: () => void;
 }
 
 /**
@@ -379,8 +377,8 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
   );
 
   const toggleTask = useCallback(
-    (key: string, taskKey: string, snapshot: TrackedSnapshot) => {
-      updateEntry(key, snapshot, (entry, now) => syncAutoStatus(toggleTaskKey(entry, taskKey, now), now));
+    (key: string, taskKey: string, snapshot: TrackedSnapshot, legacyTaskKey?: string) => {
+      updateEntry(key, snapshot, (entry, now) => syncAutoStatus(toggleTaskKey(entry, taskKey, now, legacyTaskKey), now));
     },
     [updateEntry],
   );
@@ -402,22 +400,6 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
 
   const isTracked = useCallback((key: string) => Boolean(state.store.entries[key]), [state.store.entries]);
 
-  const cardProgress = useCallback(
-    (card: Card) => {
-      const entry = state.store.entries[trackerKeyForCard(card)];
-      const tasks = getCardTasks(card);
-      const pairs = getCardTaskKeyPairs(card, tasks);
-      const openPairs = pairs.filter((_, i) => tasks[i].status.trim().toUpperCase() !== 'CLOSED');
-      const done = openPairs.filter(pair => isTaskKeyTracked(entry, pair.primary) || isTaskKeyTracked(entry, pair.legacy ?? '')).length;
-      const custom = entry?.customTasks ?? [];
-      const customDone = custom.filter(t => t.done).length;
-      const total = openPairs.length + custom.length;
-      const totalDone = done + customDone;
-      return { done: totalDone, total, percent: total > 0 ? Math.round((totalDone / total) * 100) : 0 };
-    },
-    [state.store.entries],
-  );
-
   const exportBackup = useCallback(() => buildBackup(state.store, new Date()), [state.store]);
 
   const importBackup = useCallback((payload: BackupPayload, mode: 'merge' | 'replace'): number => {
@@ -429,12 +411,6 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
     }
     setState(prev => ({ rev: prev.rev + 1, store: result.store }));
     return result.skipped;
-  }, []);
-
-  const clearAll = useCallback(() => {
-    upgradeRanRef.current = true;
-    markLegacyUpgradeDone();
-    setState(prev => ({ rev: prev.rev + 1, store: { version: 1, entries: {} } }));
   }, []);
 
   // Folds drop entries into matched curated cards once the radar feed hydrates.
@@ -477,7 +453,7 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
           if (item) snapshot = snapshotFromDrop(item, now);
         }
         if (!snapshot) continue;
-        const refreshed = refreshEntrySnapshot(entry, snapshot);
+        const refreshed = syncAutoStatus(refreshEntrySnapshot(entry, snapshot), now);
         if (refreshed !== entry) {
           entries[key] = refreshed;
           changed = true;
@@ -504,9 +480,7 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
     addCustomTask: useCallback((key, title) => updateEntry(key, null, (entry, now) => syncAutoStatus(addCustomTaskTo(entry, title, now), now)), [updateEntry]),
     toggleCustomTask: useCallback((key, id) => updateEntry(key, null, (entry, now) => syncAutoStatus(toggleCustomTaskOn(entry, id, now), now)), [updateEntry]),
     removeCustomTask: useCallback((key, id) => updateEntry(key, null, (entry, now) => syncAutoStatus(removeCustomTaskFrom(entry, id, now), now)), [updateEntry]),
-    cardProgress,
     exportBackup,
     importBackup,
-    clearAll,
   };
 }

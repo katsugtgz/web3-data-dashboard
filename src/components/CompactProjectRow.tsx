@@ -54,6 +54,8 @@ function CompactProjectRow({
   const meta = new Map(buildCardMeta(c).map(pill => [pill.id, pill.value]));
   const projectHost = normalizeExternalUrl(c.url);
   const cell = (id: 'tvl' | 'apy' | 'deadline' | 'reward') => meta.get(id) ?? '—';
+  // The tracker control owns the star once it is wired; the legacy Save button is the fallback.
+  const trackerWired = Boolean(onTrackToggle && onStatusChange);
 
   return (
     <tr className={isRisk ? 'is-risk' : undefined}>
@@ -90,22 +92,24 @@ function CompactProjectRow({
       <td className="td-num mono">{c.sc}</td>
       <td className="compact-actions">
         <ParticipationFacts card={c} />
-        <button
-          type="button"
-          className="iconbtn starbtn"
-          aria-pressed={saved}
-          aria-label={`Save ${c.n} to watchlist`}
-          title={saved ? 'Remove from watchlist' : 'Save to watchlist'}
-          onClick={() => onToggleSaved(cardStorageKey(c), cardLegacyStorageKey(c))}
-        >
-          <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
-        </button>
-        {onTrackToggle && onStatusChange && (
+        {!trackerWired && (
+          <button
+            type="button"
+            className="iconbtn starbtn"
+            aria-pressed={saved}
+            aria-label={`Save ${c.n} to watchlist`}
+            title={saved ? 'Remove from watchlist' : 'Save to watchlist'}
+            onClick={() => onToggleSaved(cardStorageKey(c), cardLegacyStorageKey(c))}
+          >
+            <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
+          </button>
+        )}
+        {trackerWired && (
           <TrackerStatusControl
             entry={trackerEntry}
             tracked={Boolean(trackerEntry)}
-            onToggleTrack={onTrackToggle}
-            onChangeStatus={onStatusChange}
+            onToggleTrack={onTrackToggle!}
+            onChangeStatus={onStatusChange!}
             name={c.n}
           />
         )}

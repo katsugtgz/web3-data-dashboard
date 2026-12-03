@@ -6,6 +6,7 @@ import App from '../App';
 import { countPreTokenCards } from '../hooks/useAirdropFilters';
 import { DashboardFrame } from './DashboardFrame';
 import { createHookHarness } from './hookTestHarness';
+import { restoreGlobals, saveGlobals, setGlobal } from '../lib/testGlobals';
 
 const noop = () => {};
 const emptyIndex = { byName: new Map(), byDomain: new Map(), byTicker: new Map() };
@@ -170,25 +171,19 @@ function frameProps(): React.ComponentProps<typeof DashboardFrame> {
   };
 }
 
-/** Provides minimal read-only window globals for static App SSR in Bun. */
+/** Provides minimal window globals for static App SSR in Bun. */
 function withBrowserWindow<T>(fn: () => T): T {
-  const hadWindow = 'window' in globalThis;
-  const prevWindow = (globalThis as Record<string, unknown>).window;
   // Always install our own window: a leftover global from another test file may be
-  // read-only or incomplete (no matchMedia), and defineProperty keeps this assignable.
-  Object.defineProperty(globalThis, 'window', {
-    value: {
-      location: { hash: '' },
-      matchMedia: () => ({ matches: false }),
-    },
-    configurable: true,
-    writable: true,
+  // read-only or incomplete (no matchMedia).
+  const saved = saveGlobals(['window']);
+  setGlobal('window', {
+    location: { hash: '' },
+    matchMedia: () => ({ matches: false }),
   });
   try {
     return fn();
   } finally {
-    if (!hadWindow) delete (globalThis as Record<string, unknown>).window;
-    else Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
+    restoreGlobals(saved);
   }
 }
 
@@ -208,12 +203,7 @@ describe('DashboardFrame skip link', () => {
   });
 
   test('App computes footer preCount from loaded cards even before the Airdrops tab is visited', async () => {
-    const prevWindow = (globalThis as Record<string, unknown>).window;
-    const prevDocument = (globalThis as Record<string, unknown>).document;
-    const prevFetch = globalThis.fetch;
-    const prevRaf = globalThis.requestAnimationFrame;
-    const prevCancelRaf = globalThis.cancelAnimationFrame;
-
+    const savedGlobals = saveGlobals(['window', 'document', 'fetch', 'requestAnimationFrame', 'cancelAnimationFrame']);
     const sampleCards: Card[] = [
       {
         r: 1,
@@ -251,34 +241,26 @@ describe('DashboardFrame skip link', () => {
       },
     ];
 
-    // Other test files may have left a read-only global; defineProperty keeps this assignable.
-    Object.defineProperty(globalThis, 'window', {
-      value: {
-        location: { hash: '#tracker' },
-        matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }),
-        addEventListener: noop,
-        removeEventListener: noop,
-        setInterval: () => 1,
-        clearInterval: noop,
-        setTimeout: globalThis.setTimeout.bind(globalThis),
-        clearTimeout: globalThis.clearTimeout.bind(globalThis),
-      },
-      configurable: true,
-      writable: true,
+    // setGlobal defines a writable global, so a read-only left by another test file cannot break the assignment.
+    setGlobal('window', {
+      location: { hash: '#tracker' },
+      matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }),
+      addEventListener: noop,
+      removeEventListener: noop,
+      setInterval: () => 1,
+      clearInterval: noop,
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
     });
-    Object.defineProperty(globalThis, 'document', {
-      value: {
-        visibilityState: 'visible',
-        addEventListener: noop,
-        removeEventListener: noop,
-        querySelector: () => null,
-      },
-      configurable: true,
-      writable: true,
+    setGlobal('document', {
+      visibilityState: 'visible',
+      addEventListener: noop,
+      removeEventListener: noop,
+      querySelector: () => null,
     });
-    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
-    globalThis.cancelAnimationFrame = noop as typeof cancelAnimationFrame;
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    setGlobal('requestAnimationFrame', (() => 1) as unknown as typeof requestAnimationFrame);
+    setGlobal('cancelAnimationFrame', noop as typeof cancelAnimationFrame);
+    setGlobal('fetch', (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('airdrops.json')) {
         return new Response(JSON.stringify({ fetchedAt: Date.now(), cards: sampleCards, tge: [] }));
@@ -287,7 +269,7 @@ describe('DashboardFrame skip link', () => {
         return new Response(JSON.stringify({ generatedAt: Date.now(), items: [] }));
       }
       return new Response(JSON.stringify([]));
-    }) as unknown as typeof fetch;
+    }) as unknown as typeof fetch);
 
     const harness = createHookHarness();
     try {
@@ -308,13 +290,7 @@ describe('DashboardFrame skip link', () => {
       expect(frame!.props.footer.preCount).toBeGreaterThanOrEqual(1);
     } finally {
       harness.unmount();
-      if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
-      else Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true, writable: true });
-      if (prevDocument === undefined) delete (globalThis as Record<string, unknown>).document;
-      else Object.defineProperty(globalThis, 'document', { value: prevDocument, configurable: true, writable: true });
-      globalThis.fetch = prevFetch;
-      globalThis.requestAnimationFrame = prevRaf;
-      globalThis.cancelAnimationFrame = prevCancelRaf;
+      restoreGlobals(savedGlobals);
     }
   });
 });

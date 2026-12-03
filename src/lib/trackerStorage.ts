@@ -1,5 +1,5 @@
 import type { Card, CardTask, FeedItem, Grade, RiskLevel } from '../../shared/types';
-import { cardStorageKey, getCardTaskKeyPairs, getCardTasks, getTaskStorageKeys } from '../hooks/useWatchlist';
+import { cardStorageKey, getCardTasks, getTaskStorageKeys } from '../hooks/useWatchlist';
 import {
   TRACKER_BACKUP_SCHEMA,
   TRACKER_PRIORITIES,
@@ -241,23 +241,21 @@ export function toggleCustomTask(entry: TrackerEntry, id: string, now: number): 
 }
 
 /** Toggles a drop step or catalog task key stored on the entry. Un-ticking records a tombstone; ticking clears it. */
-export function toggleTaskKey(entry: TrackerEntry, taskKey: string, now: number): TrackerEntry {
-  const has = entry.doneTaskKeys.includes(taskKey);
+export function toggleTaskKey(entry: TrackerEntry, taskKey: string, now: number, legacyTaskKey?: string): TrackerEntry {
+  const legacy = legacyTaskKey && legacyTaskKey !== taskKey ? legacyTaskKey : undefined;
+  const has = entry.doneTaskKeys.includes(taskKey) || (legacy !== undefined && entry.doneTaskKeys.includes(legacy));
+  const removed = new Set(legacy ? [taskKey, legacy] : [taskKey]);
   return has
     ? {
         ...touch(entry, now),
-        doneTaskKeys: entry.doneTaskKeys.filter(k => k !== taskKey),
-        doneTaskTombstones: [...(entry.doneTaskTombstones ?? []), taskKey],
+        doneTaskKeys: entry.doneTaskKeys.filter(k => !removed.has(k)),
+        doneTaskTombstones: [...new Set([...(entry.doneTaskTombstones ?? []), ...removed])],
       }
     : {
         ...touch(entry, now),
-        doneTaskKeys: [...entry.doneTaskKeys, taskKey],
-        doneTaskTombstones: (entry.doneTaskTombstones ?? []).filter(k => k !== taskKey),
+        doneTaskKeys: [...new Set([...entry.doneTaskKeys, taskKey])],
+        doneTaskTombstones: (entry.doneTaskTombstones ?? []).filter(k => !removed.has(k)),
       };
-}
-
-export function isTaskKeyTracked(entry: TrackerEntry | undefined, taskKey: string): boolean {
-  return Boolean(entry?.doneTaskKeys.includes(taskKey));
 }
 
 /** Progress across catalog tasks and custom tasks, in one shape for UI and export. */
@@ -585,59 +583,6 @@ export function parseLegacyTaskKey(raw: string): { projectKey: string; title: st
 }
 
 /**
- * Lossless upgrade from the pre-tracker watchlist keys. Saved projects become
- * tracked entries; projects with done tasks become tracked entries whose status
- * reflects their progress. Unknown project keys keep a minimal snapshot so the
- * user's data is never dropped.
- */
-export function migrateLegacyWatchlist(
-  saved: ReadonlySet<string>,
-  doneTasks: ReadonlySet<string>,
-  cards: readonly Card[],
-  now: number,
-): TrackerStoreV1 {
-  const cardByKey = new Map<string, Card>();
-  for (const card of cards) cardByKey.set(cardStorageKey(card), card);
-
-  const doneByProject = new Map<string, string[]>();
-  for (const raw of doneTasks) {
-    const parsed = parseLegacyTaskKey(raw);
-    if (!parsed) continue;
-    const list = doneByProject.get(parsed.projectKey) ?? [];
-    list.push(raw);
-    doneByProject.set(parsed.projectKey, list);
-  }
-
-  const rawProjectKeys = [...new Set<string>([...saved, ...doneByProject.keys()])];
-  const projectKeys = [
-    ...rawProjectKeys.filter(pk => cardByKey.has(pk)),
-    ...rawProjectKeys.filter(pk => !cardByKey.has(pk)),
-  ];
-  const entries: Record<string, TrackerEntry> = {};
-  let count = 0;
-  for (const projectKey of projectKeys) {
-    if (count >= MAX_ENTRIES) break;
-    const card = cardByKey.get(projectKey);
-    const key = `airdrop:${projectKey}`;
-    const snapshot = card
-      ? snapshotFromCard(card, now)
-      : {
-          name: projectKey.slice(0, 160),
-          chains: [],
-          capturedAt: now,
-        };
-    const doneKeys = doneByProject.get(projectKey) ?? [];
-    const totalTasks = card ? getCardTaskKeyPairs(card, getCardTasks(card)).length : doneKeys.length;
-    entries[key] = {
-      ...emptyEntry(key, deriveAutoStatus(doneKeys.length, totalTasks), snapshot, now),
-      doneTaskKeys: doneKeys,
-    };
-    count += 1;
-  }
-  return { version: 1, entries };
-}
-
-/**
  * Folds `drop:<id>` entries into their matched `airdrop:` key once radar links
  * hydrate, keeping notes, wallet tags, status, and custom tasks.
  */
@@ -668,5 +613,45 @@ export function reconcileDropLinks(
 /** Replaces snapshot metadata for entries matched by a live feed item. */
 export function refreshEntrySnapshot(entry: TrackerEntry, snapshot: TrackedSnapshot): TrackerEntry {
   if (snapshot.capturedAt < entry.snapshot.capturedAt) return entry;
+  if (entry.snapshot.capturedAt > 0 && snapshotsEqual(entry.snapshot, snapshot)) return entry;
   return { ...entry, snapshot };
+}
+
+/** Content equality for snapshots, ignoring `capturedAt`. */
+export function snapshotsEqual(a: TrackedSnapshot, b: TrackedSnapshot): boolean {
+  if (a.name !== b.name) return false;
+  if ((a.ticker ?? null) !== (b.ticker ?? null)) return false;
+  if ((a.tier ?? null) !== (b.tier ?? null)) return false;
+  if ((a.funding ?? '') !== (b.funding ?? '')) return false;
+  if ((a.score ?? null) !== (b.score ?? null)) return false;
+  if ((a.deadline ?? null) !== (b.deadline ?? null)) return false;
+  if ((a.url ?? null) !== (b.url ?? null)) return false;
+  if ((a.source ?? '') !== (b.source ?? '')) return false;
+  if ((a.riskLevel ?? null) !== (b.riskLevel ?? null)) return false;
+  if (a.chains.length !== b.chains.length) return false;
+  for (let i = 0; i < a.chains.length; i += 1) if (a.chains[i] !== b.chains[i]) return false;
+  const at = a.tasks ?? [];
+  const bt = b.tasks ?? [];
+  if (at.length !== bt.length) return false;
+  for (let i = 0; i < at.length; i += 1) {
+    const x = at[i];
+    const y = bt[i];
+    if (x.key !== y.key || x.title !== y.title || x.type !== y.type) return false;
+    if ((x.cost ?? null) !== (y.cost ?? null)) return false;
+    if ((x.url ?? null) !== (y.url ?? null)) return false;
+    if (Boolean(x.closed) !== Boolean(y.closed)) return false;
+  }
+  return true;
+}
+
+/** Saved project keys and done task keys as the legacy watchlist exposed them, derived from airdrop entries. */
+export function deriveAirdropSets(entries: Record<string, TrackerEntry>): { saved: Set<string>; doneTasks: Set<string> } {
+  const saved = new Set<string>();
+  const doneTasks = new Set<string>();
+  for (const entry of Object.values(entries)) {
+    if (entry.kind !== 'airdrop') continue;
+    saved.add(entryTaskProjectKey(entry));
+    for (const key of entry.doneTaskKeys) doneTasks.add(key);
+  }
+  return { saved, doneTasks };
 }

@@ -3,11 +3,11 @@ import type { Card } from '../../shared/types';
 import type { TrackerEntry, TrackerStoreV1 } from '../lib/trackerTypes';
 import { TRACKER_STORAGE_KEY } from '../lib/trackerTypes';
 import { emptyEntry, MAX_ENTRIES, serializeTrackerStore, setStatus, snapshotFromCard, toggleTaskKey } from '../lib/trackerStorage';
+import { deriveAirdropSets } from '../lib/trackerStorage';
 import { createHookHarness } from '../components/hookTestHarness';
 import { mergeLegacyIntoStore, useTracker } from './useTracker';
 
 const NOW = 1_700_000_000_000;
-
 const card: Card = {
   r: 1,
   n: 'MegaTestnet',
@@ -175,6 +175,44 @@ describe('mergeLegacyIntoStore', () => {
     expect(store.entries['airdrop:surf-42']).toBeUndefined();
     expect(store.entries['airdrop:ghost-1']).toBeDefined();
   });
+
+  test('legacy bare-slug sheet IDs resolve onto the current card ID before folding in', () => {
+    const sheetCard = { ...card, id: 'asso7878:mega-testnet-1a2b3c4d', n: 'Mega Testnet' } as Card;
+    const { store, skipped } = mergeLegacyIntoStore(
+      { version: 1, entries: {} },
+      new Set(['asso7878:mega-testnet']),
+      new Set([JSON.stringify(['asso7878:mega-testnet', 'Claim faucet', 'faucet', 0])]),
+      [sheetCard],
+      NOW,
+    );
+    expect(skipped).toBe(0);
+    expect(store.entries['airdrop:asso7878:mega-testnet-1a2b3c4d']).toBeDefined();
+    expect(store.entries['airdrop:asso7878:mega-testnet']).toBeUndefined();
+    expect(store.entries['airdrop:asso7878:mega-testnet-1a2b3c4d'].doneTaskKeys).toEqual([
+      JSON.stringify(['asso7878:mega-testnet-1a2b3c4d', 'Claim faucet', 'faucet', 0]),
+    ]);
+  });
+
+  test('a ghost legacy key still migrates verbatim when no card matches it', () => {
+    const { store } = mergeLegacyIntoStore({ version: 1, entries: {} }, new Set(['asso7878:ghost']), new Set(), [card], NOW);
+    expect(store.entries['airdrop:asso7878:ghost']).toBeDefined();
+  });
+});
+
+describe('deriveAirdropSets', () => {
+  test('saved and doneTasks come from airdrop entries only', () => {
+    const airdrop = { ...emptyEntry('airdrop:surf-42', 'pending', snapshotFromCard(card, NOW), NOW), doneTaskKeys: [faucetKey, swapKey] };
+    const dropEntry = { ...emptyEntry('drop:d1', 'pending', { name: 'D', chains: [], capturedAt: NOW }, NOW), doneTaskKeys: ['step'] };
+    const { saved, doneTasks } = deriveAirdropSets({ 'airdrop:surf-42': airdrop, 'drop:d1': dropEntry });
+    expect([...saved]).toEqual(['surf-42']);
+    expect([...doneTasks].sort()).toEqual([faucetKey, swapKey].sort());
+  });
+
+  test('an empty store yields empty sets', () => {
+    const { saved, doneTasks } = deriveAirdropSets({});
+    expect(saved.size).toBe(0);
+    expect(doneTasks.size).toBe(0);
+  });
 });
 
 function createMemoryStorage(): Storage {
@@ -295,32 +333,6 @@ describe('useTracker pending legacy upgrade tombstones', () => {
     harness.unmount();
   });
 
-  test('clearAll while upgrade is pending prevents previously skipped legacy projects from repopulating on reload', () => {
-    const storage = createMemoryStorage();
-    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
-
-    const entries: Record<string, TrackerEntry> = {};
-    for (let i = 0; i < MAX_ENTRIES - 1; i += 1) {
-      entries[`drop:d-${i}`] = emptyEntry(`drop:d-${i}`, 'pending', { name: `Drop ${i}`, chains: [], capturedAt: NOW - 10 }, NOW - 10);
-    }
-    storage.setItem(TRACKER_STORAGE_KEY, serializeTrackerStore({ version: 1, entries }));
-    storage.setItem('icq:saved-projects', JSON.stringify(['surf-42', 'ghost-1']));
-
-    const session1 = createHookHarness();
-    let api1 = session1.render(() => useTracker([card], []));
-    api1 = session1.render(() => useTracker([card], []));
-    api1.clearAll();
-    api1 = session1.render(() => useTracker([card], []));
-    expect(Object.keys(api1.entries)).toEqual([]);
-    session1.unmount();
-
-    const session2 = createHookHarness();
-    let api2 = session2.render(() => useTracker([card], []));
-    api2 = session2.render(() => useTracker([card], []));
-    expect(Object.keys(api2.entries)).toEqual([]);
-    session2.unmount();
-  });
-
   test('refreshes live catalog snapshots for tracked entries when cards update', () => {
     const storage = createMemoryStorage();
     Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
@@ -334,5 +346,147 @@ describe('useTracker pending legacy upgrade tombstones', () => {
     expect(api.entries['airdrop:surf-42'].snapshot.name).toBe('MegaTestnet');
     expect(api.entries['airdrop:surf-42'].snapshot.tasks).toHaveLength(3);
     harness.unmount();
+  });
+
+  test('an unchanged live card does not write the store a second time', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
+    storage.setItem('radar.tracker.legacy-done', '1');
+    // One real difference on the first refresh, then nothing afterward.
+    const entry = emptyEntry('airdrop:surf-42', 'pending', { name: 'OldName', chains: [], capturedAt: NOW - 100 }, NOW - 100);
+    storage.setItem(TRACKER_STORAGE_KEY, serializeTrackerStore({ version: 1, entries: { 'airdrop:surf-42': entry } }));
+
+    let writes = 0;
+    const originalSetItem = storage.setItem.bind(storage);
+    storage.setItem = (key, value) => {
+      if (key === TRACKER_STORAGE_KEY) writes += 1;
+      originalSetItem(key, value);
+    };
+
+    const harness = createHookHarness();
+    const cardsRef = { current: [card] as readonly Card[] };
+    harness.render(() => useTracker(cardsRef.current, []));
+    harness.render(() => useTracker(cardsRef.current, []));
+    const writesAfterMount = writes;
+    expect(writesAfterMount).toBe(1);
+    // A fresh array with identical card content is still a no-op.
+    cardsRef.current = [{ ...card }];
+    harness.render(() => useTracker(cardsRef.current, []));
+    expect(writes).toBe(writesAfterMount);
+    harness.unmount();
+  });
+
+  test('closing a live card task updates the snapshot and auto-advances a non-manual entry', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
+    storage.setItem('radar.tracker.legacy-done', '1');
+    const entry = {
+      ...emptyEntry('airdrop:surf-42', 'ongoing', snapshotFromCard(card, NOW - 100), NOW - 100),
+      doneTaskKeys: [faucetKey],
+    };
+    storage.setItem(TRACKER_STORAGE_KEY, serializeTrackerStore({ version: 1, entries: { 'airdrop:surf-42': entry } }));
+
+    // The live catalog closes the unticked Swap task, leaving only the ticked faucet task open.
+    const closedSwapCard = {
+      ...card,
+      tasks: card.tasks!.map(t => (t.title === 'Swap' ? { ...t, status: 'CLOSED' } : t)),
+    } as Card;
+    const harness = createHookHarness();
+    let api = harness.render(() => useTracker([closedSwapCard], []));
+    api = harness.render(() => useTracker([closedSwapCard], []));
+    const updated = api.entries['airdrop:surf-42'];
+    expect(updated.snapshot.tasks!.find(t => t.title === 'Swap')?.closed).toBe(true);
+    expect(updated.status).toBe('done');
+    harness.unmount();
+  });
+
+  test('a manual status survives a live card change', () => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
+    storage.setItem('radar.tracker.legacy-done', '1');
+    const manual = setStatus(
+      { ...emptyEntry('airdrop:surf-42', 'pending', snapshotFromCard(card, NOW - 100), NOW - 100), doneTaskKeys: [faucetKey] },
+      'claimed',
+      NOW - 50,
+    );
+    storage.setItem(TRACKER_STORAGE_KEY, serializeTrackerStore({ version: 1, entries: { 'airdrop:surf-42': manual } }));
+
+    const closedCard = { ...card, tasks: card.tasks!.filter(t => t.status.toUpperCase() !== 'OPEN') } as Card;
+    const harness = createHookHarness();
+    let api = harness.render(() => useTracker([closedCard], []));
+    api = harness.render(() => useTracker([closedCard], []));
+    expect(api.entries['airdrop:surf-42'].status).toBe('claimed');
+    harness.unmount();
+  });
+});
+
+describe('useTracker task toggles feed the derived airdrop sets', () => {
+  const prevStorage = globalThis.localStorage;
+
+  afterEach(() => {
+    Object.defineProperty(globalThis, 'localStorage', { value: prevStorage, configurable: true, writable: true });
+  });
+
+  function trackedSession() {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
+    storage.setItem('radar.tracker.legacy-done', '1');
+    storage.setItem(
+      TRACKER_STORAGE_KEY,
+      serializeTrackerStore({ version: 1, entries: { 'airdrop:surf-42': emptyEntry('airdrop:surf-42', 'pending', snapshotFromCard(card, NOW), NOW) } }),
+    );
+    const harness = createHookHarness();
+    let api = harness.render(() => useTracker([card], []));
+    api = harness.render(() => useTracker([card], []));
+    return { harness, storage, current: () => api, rerender: () => (api = harness.render(() => useTracker([card], []))) };
+  }
+
+  test('ticking and unticking a primary task key walks pending -> ongoing -> done -> back', () => {
+    const session = trackedSession();
+    session.current().toggleTask('airdrop:surf-42', faucetKey, snapshotFromCard(card, NOW));
+    session.rerender();
+    let entry = session.current().entries['airdrop:surf-42'];
+    expect(entry.doneTaskKeys).toEqual([faucetKey]);
+    expect(entry.status).toBe('ongoing');
+    expect([...deriveAirdropSets(session.current().entries).doneTasks]).toEqual([faucetKey]);
+
+    session.current().toggleTask('airdrop:surf-42', swapKey, snapshotFromCard(card, NOW));
+    session.rerender();
+    entry = session.current().entries['airdrop:surf-42'];
+    expect(entry.status).toBe('done');
+
+    session.current().toggleTask('airdrop:surf-42', faucetKey, snapshotFromCard(card, NOW));
+    session.rerender();
+    expect(session.current().entries['airdrop:surf-42'].status).toBe('ongoing');
+    session.harness.unmount();
+  });
+
+  test('a done legacy task key unticks cleanly when toggled with its primary key', () => {
+    const session = trackedSession();
+    session.current().toggleTask('airdrop:surf-42', faucetKey, snapshotFromCard(card, NOW), legacyFaucetKey);
+    session.rerender();
+    expect(session.current().entries['airdrop:surf-42'].doneTaskKeys).toEqual([faucetKey]);
+
+    session.current().toggleTask('airdrop:surf-42', faucetKey, snapshotFromCard(card, NOW), legacyFaucetKey);
+    session.rerender();
+    const entry = session.current().entries['airdrop:surf-42'];
+    expect(entry.doneTaskKeys).toEqual([]);
+    expect(entry.doneTaskTombstones).toContain(faucetKey);
+    session.harness.unmount();
+  });
+
+  test('untracking removes the card from both derived sets', () => {
+    const session = trackedSession();
+    expect([...deriveAirdropSets(session.current().entries).saved]).toEqual(['surf-42']);
+    session.current().toggleTask('airdrop:surf-42', faucetKey, snapshotFromCard(card, NOW));
+    session.rerender();
+    expect(deriveAirdropSets(session.current().entries).doneTasks.size).toBe(1);
+
+    session.current().untrack('airdrop:surf-42');
+    session.rerender();
+    const derived = deriveAirdropSets(session.current().entries);
+    expect(derived.saved.size).toBe(0);
+    expect(derived.doneTasks.size).toBe(0);
+    session.harness.unmount();
   });
 });

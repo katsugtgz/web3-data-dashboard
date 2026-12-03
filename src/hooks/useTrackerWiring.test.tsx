@@ -5,6 +5,7 @@ import type { FormatTab } from '../components/ExportModal';
 import type { ToastState } from '../components/Toast';
 import type { ExportScope } from '../lib/export/model';
 import { TRACKER_BACKUP_SCHEMA } from '../lib/trackerTypes';
+import { restoreGlobals, saveGlobals } from '../lib/testGlobals';
 import type { TrackerApi } from './useTracker';
 import { type TrackerWiring, useTrackerWiring } from './useTrackerWiring';
 
@@ -107,7 +108,7 @@ describe('useTrackerWiring tracker actions', () => {
 
   test('Backup downloads a JSON blob from exportBackup and reports success toast', async () => {
     const { wiring, exportBackup, onBackupDone } = mount();
-    const origDocument = globalThis.document;
+    const savedDocument = saveGlobals(['document']);
     const origCreateObjectURL = URL.createObjectURL;
     const origRevokeObjectURL = URL.revokeObjectURL;
     const origSetTimeout = globalThis.setTimeout;
@@ -180,7 +181,7 @@ describe('useTrackerWiring tracker actions', () => {
       scheduledRevoke!();
       expect(revokedUrls).toEqual(['blob:mock-backup']);
     } finally {
-      Object.defineProperty(globalThis, 'document', { value: origDocument, configurable: true });
+      restoreGlobals(savedDocument);
       URL.createObjectURL = origCreateObjectURL;
       URL.revokeObjectURL = origRevokeObjectURL;
       globalThis.setTimeout = origSetTimeout;
