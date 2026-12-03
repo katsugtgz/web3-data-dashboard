@@ -1,3 +1,4 @@
+import { cardContentChanged } from './radar-ai-pilot-metrics';
 import { createDecisionShadow, CLEF_MODEL } from '../worker/src/normalize/aiDecision';
 import { decisionCases } from '../worker/test/fixtures/ai-decision-cases';
 import { parseDropPost } from '../worker/src/normalize/parse';
@@ -67,7 +68,7 @@ for (const c of await decisionCases()) {
   if (live && d.baselineVisible && d.recommendation!=='hard-block' && d.status!=='known-noise' && candidates.length) {
     const before=attempts.length;
     try { formatted=formatFromEvidence(original,candidates,await call('formatter',FORMAT_MODEL,formatRequest(candidates))); } catch { /* fail closed */ }
-    if (attempts.length>before) attempts.at(-1)!.usable=formatted!==original;
+    if (attempts.length>before) attempts.at(-1)!.usable=cardContentChanged(original,formatted);
   }
   rows.push({id:c.id,expected,baseline:d.baselineVisible,decision:d.status,recommendation:d.recommendation,
     route:review?'review':d.hypotheticalVisible?'publish':'hold',label:d.label,p:d.probability,
