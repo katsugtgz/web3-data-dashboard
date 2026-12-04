@@ -395,4 +395,64 @@ test('splits oversized AirdropFeed (>95KB SQL) into chunked statements and isola
   expect(loaded!.feed.cards[0].n).toBe('Project-0');
   expect(loaded!.feed.cards[239].n).toBe('Project-239');
   expect(loaded!.feed.tge.length).toBe(1);
+
+  // Shrinking back to a single-row unchunked feed cleans up stale :chunk:* rows.
+  const shrinkSql: string[] = [];
+  await runHeavyIngest({
+    nowMs: 1_800_000_060_000,
+    dryRun: false,
+    fetchJson: async url => (url.includes('protocols') ? SAMPLE_PROTOCOLS : SAMPLE_YIELDS),
+    fetchAsso7878: async (_url, ts) => ({
+      cards: bigCards.slice(0, 2) as unknown as import('../shared/types').Card[],
+      tge: [],
+      counts: { active: 2, preToken: 2 },
+      fetchedAt: ts,
+    }),
+    fetchArndxt: async () => {
+      throw new Error('skip');
+    },
+    executeSqlFile: async sqlPath => {
+      shrinkSql.push(await readFile(sqlPath, 'utf8'));
+    },
+    log: () => {},
+  });
+  for (const sql of shrinkSql) sqlite.exec(sql);
+  const remainingChunks = sqlite
+    .query("SELECT key FROM snapshots WHERE key LIKE 'airdrops:asso7878:chunk:%'")
+    .all() as { key: string }[];
+  expect(remainingChunks).toEqual([]);
+});
+
+test('skips optional feeds whose manifest exceeds D1 statement limit without aborting required snapshots', async () => {
+  const giantTge = Array.from({ length: 1200 }, (_, i) => ({
+    n: `GiantTgeProject-${i}`,
+    t: 'TGE',
+    d: '2026-12-30',
+    s: 'Upcoming',
+    url: `https://giant-${i}.example.com/${'x'.repeat(80)}`,
+    source: 'ASSO7878',
+  }));
+  const executedSqls: string[] = [];
+  const res = await runHeavyIngest({
+    nowMs: 1_800_000_000_000,
+    dryRun: false,
+    fetchJson: async url => (url.includes('protocols') ? SAMPLE_PROTOCOLS : SAMPLE_YIELDS),
+    fetchAsso7878: async (_url, ts) => ({
+      cards: [],
+      tge: giantTge as unknown as import('../shared/types').AirdropFeed['tge'],
+      counts: { active: 0, preToken: 0 },
+      fetchedAt: ts,
+    }),
+    fetchArndxt: async () => {
+      throw new Error('skip');
+    },
+    executeSqlFile: async sqlPath => {
+      executedSqls.push(await readFile(sqlPath, 'utf8'));
+    },
+    log: () => {},
+  });
+
+  expect(res.okKeys).toEqual(['markets:defi', 'markets:yields']);
+  expect(res.failedKeys).toEqual([]);
+  expect(executedSqls.length).toBe(2);
 });

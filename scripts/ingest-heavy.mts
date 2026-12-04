@@ -67,6 +67,29 @@ interface SnapshotWriteBatch {
   statements: string[];
 }
 
+async function tryPushOptionalFeedBatch(
+  batches: SnapshotWriteBatch[],
+  okKeys: string[],
+  summaryParts: string[],
+  key: string,
+  feed: AirdropFeed,
+  summaryLabel: string,
+  nowMs: number,
+): Promise<void> {
+  try {
+    batches.push({
+      key,
+      required: false,
+      isSuccess: true,
+      statements: await splitAirdropFeedForD1(key, feed, nowMs),
+    });
+    okKeys.push(key);
+    summaryParts.push(summaryLabel);
+  } catch (err) {
+    console.warn(`Optional snapshot split failed for ${key} (continuing): ${formatErrorMessage(err)}`);
+  }
+}
+
 type SectionSpec = {
   key: 'markets:defi' | 'markets:yields';
   label: string;
@@ -160,14 +183,15 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
         // Zero extra requests: reuse protocolsRaw to extract tokenless protocols (symbol === "-", TVL >= $5M).
         const defiLlamaAirdrops = extractDefiLlamaTokenlessAirdrops(outcome.value.raw, nowMs);
         if (defiLlamaAirdrops.cards.length > 0) {
-          batches.push({
-            key: 'airdrops:defillama',
-            required: false,
-            isSuccess: true,
-            statements: await splitAirdropFeedForD1('airdrops:defillama', defiLlamaAirdrops, nowMs),
-          });
-          okKeys.push('airdrops:defillama');
-          summaryParts.push(`Tokenless Airdrops: ${defiLlamaAirdrops.cards.length} cards`);
+          await tryPushOptionalFeedBatch(
+            batches,
+            okKeys,
+            summaryParts,
+            'airdrops:defillama',
+            defiLlamaAirdrops,
+            `Tokenless Airdrops: ${defiLlamaAirdrops.cards.length} cards`,
+            nowMs,
+          );
         }
       }
     } else {
@@ -184,24 +208,26 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
   }
 
   if (asso7878Feed && (asso7878Feed.cards.length > 0 || asso7878Feed.tge.length > 0)) {
-    batches.push({
-      key: 'airdrops:asso7878',
-      required: false,
-      isSuccess: true,
-      statements: await splitAirdropFeedForD1('airdrops:asso7878', asso7878Feed, nowMs),
-    });
-    okKeys.push('airdrops:asso7878');
-    summaryParts.push(`ASSO7878: ${asso7878Feed.cards.length} cards/${asso7878Feed.tge.length} tge`);
+    await tryPushOptionalFeedBatch(
+      batches,
+      okKeys,
+      summaryParts,
+      'airdrops:asso7878',
+      asso7878Feed,
+      `ASSO7878: ${asso7878Feed.cards.length} cards/${asso7878Feed.tge.length} tge`,
+      nowMs,
+    );
   }
   if (arndxtFeed && (arndxtFeed.cards.length > 0 || arndxtFeed.tge.length > 0)) {
-    batches.push({
-      key: 'airdrops:arndxt',
-      required: false,
-      isSuccess: true,
-      statements: await splitAirdropFeedForD1('airdrops:arndxt', arndxtFeed, nowMs),
-    });
-    okKeys.push('airdrops:arndxt');
-    summaryParts.push(`arndxt: ${arndxtFeed.cards.length} cards/${arndxtFeed.tge.length} tge`);
+    await tryPushOptionalFeedBatch(
+      batches,
+      okKeys,
+      summaryParts,
+      'airdrops:arndxt',
+      arndxtFeed,
+      `arndxt: ${arndxtFeed.cards.length} cards/${arndxtFeed.tge.length} tge`,
+      nowMs,
+    );
   }
   // Note: Dune snapshot ingestion (worker/src/sources/dune.ts) is deferred until
   // a Worker/frontend response consumer reads the airdrops:dune snapshot body.

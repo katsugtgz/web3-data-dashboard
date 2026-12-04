@@ -165,7 +165,7 @@ describe('market row sort contract', () => {
 
   });
 
-  test('fetchCryptoSection uses CoinGecko -> CoinPaprika -> Binance fallback chain, usdSort anchors, CJK strip, and body cancel', async () => {
+  test('fetchCryptoSection uses CoinGecko -> CoinLore -> OKX -> CoinPaprika -> Binance fallback chain, usdSort anchors, CJK strip, and body cancel', async () => {
     const prevFetch = globalThis.fetch;
     const prevWarn = console.warn;
     const warns: unknown[][] = [];

@@ -39,6 +39,14 @@ interface AirdropChunkPayload {
   cards: Card[];
 }
 
+function buildStaleChunksCleanupSql(key: string, keptKeys: readonly string[], nowMs: number): string {
+  const safeNowMs = Number.isFinite(nowMs) ? Math.trunc(nowMs) : 0;
+  const prefix = `${key}:chunk:`;
+  const prefixEnd = `${key}:chunk;`;
+  const notInClause = keptKeys.length > 0 ? ` AND key NOT IN (${keptKeys.map(sqlQuote).join(', ')})` : '';
+  return `DELETE FROM snapshots WHERE key >= ${sqlQuote(prefix)} AND key < ${sqlQuote(prefixEnd)}${notInClause} AND fetched_at <= ${safeNowMs};`;
+}
+
 /**
  * Emits one SQL statement when an AirdropFeed fits under D1's 100 KB per-statement
  * SQL limit, or splits `feed.cards` into bounded `<key>:chunk:<idx>` rows + a
@@ -53,7 +61,7 @@ export async function splitAirdropFeedForD1(
 ): Promise<string[]> {
   const singleSql = await buildSuccessSnapshotSql(key, feed, nowMs);
   if (utf8ByteLength(singleSql) <= maxSqlBytes) {
-    return [singleSql];
+    return [singleSql, buildStaleChunksCleanupSql(key, [], nowMs)];
   }
 
   const chunkStatements: string[] = [];
@@ -104,13 +112,7 @@ export async function splitAirdropFeedForD1(
     throw new Error(`Snapshot manifest ${key} exceeds D1 statement limit (${utf8ByteLength(manifestSql)} > ${maxSqlBytes} bytes)`);
   }
 
-  const safeNowMs = Number.isFinite(nowMs) ? Math.trunc(nowMs) : 0;
-  const prefix = `${key}:chunk:`;
-  const prefixEnd = `${key}:chunk;`;
-  const notInClause = chunkKeys.length > 0 ? ` AND key NOT IN (${chunkKeys.map(sqlQuote).join(', ')})` : '';
-  const cleanupSql = `DELETE FROM snapshots WHERE key >= ${sqlQuote(prefix)} AND key < ${sqlQuote(prefixEnd)}${notInClause} AND fetched_at <= ${safeNowMs};`;
-
-  return [...chunkStatements, manifestSql, cleanupSql];
+  return [...chunkStatements, manifestSql, buildStaleChunksCleanupSql(key, chunkKeys, nowMs)];
 }
 
 export async function readChunkedAirdropFeed(
