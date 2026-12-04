@@ -1687,8 +1687,19 @@ export async function fetchDropFeedPosts(src: SourceConfig, nowMs = Date.now()):
       return parseWpCalendarFeedPayload(raw);
     }
     case 'substack': {
-      const raw = await fetchJsonWithTimeout(src.url);
-      return parseSubstackArchive(raw);
+      try {
+        const raw = await fetchJsonWithTimeout(src.url);
+        if (!Array.isArray(raw) && !(raw && typeof raw === 'object' && Array.isArray((raw as { posts?: unknown }).posts))) {
+          throw new Error('Invalid Substack archive payload');
+        }
+        return parseSubstackArchive(raw);
+      } catch (archiveErr) {
+        const rssUrl = new URL('/feed', src.url).toString();
+        if (rssUrl === src.url) throw archiveErr;
+        console.warn(`substack-archive-fallback:${src.handle}`, archiveErr);
+        const { text: xml, url: finalUrl } = await fetchTextWithTimeout(rssUrl);
+        return parseRssOrAtomXml(xml, finalUrl).filter(post => SUBSTACK_DROP_RE.test(post.text.split('\n')[0] ?? ''));
+      }
     }
     case 'galxe':
       return parseGalxeCampaigns(await fetchGalxeTrendingRaw(src.url), nowMs);

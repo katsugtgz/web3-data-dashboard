@@ -2427,6 +2427,8 @@ const SOURCE_REGISTRY: ReadonlyArray<{ visual: SourceVisual; aliases: readonly s
   { visual: { id: 'sheet', label: 'Sheet', iconKind: 'sheet', color: '#16A34A' }, aliases: ['sheet', 'sheets', 'google sheets'] },
   { visual: { id: 'surf', label: 'Surf', iconKind: 'compass', color: '#0064E0' }, aliases: ['surf', 'asksurf', 'surf.ai', 'surf curated'] },
   { visual: { id: 'coingecko', label: 'CoinGecko', iconKind: 'coins', color: '#65A30D' }, aliases: ['coingecko', 'coin gecko'] },
+  { visual: { id: 'coinlore', label: 'CoinLore', iconKind: 'coins', color: '#0284C7' }, aliases: ['coinlore', 'coin lore'] },
+  { visual: { id: 'okx', label: 'OKX', iconKind: 'flame', color: '#111827' }, aliases: ['okx'] },
   { visual: { id: 'coinpaprika', label: 'CoinPaprika', iconKind: 'coins', color: '#E11D48' }, aliases: ['coinpaprika', 'coin paprika'] },
   { visual: { id: 'binance-vision', label: 'Binance Vision', iconKind: 'flame', color: '#D97706' }, aliases: ['binance vision', 'binance'] },
   { visual: { id: 'defillama', label: 'DefiLlama', iconKind: 'layers', color: '#2563EB' }, aliases: ['defillama', 'defi llama'] },

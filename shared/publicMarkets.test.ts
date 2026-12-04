@@ -39,5 +39,6 @@ describe('public market content policy', () => {
     expect(isPublicSnapshot('markets:crypto')).toBe(true);
     expect(isPublicSnapshot('markets:predictions')).toBe(false);
     expect(isPublicSnapshot('airdrops')).toBe(true);
+    expect(isPublicSnapshot('airdrops:asso7878:chunk:0')).toBe(false);
   });
 });

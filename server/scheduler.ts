@@ -183,7 +183,7 @@ export function createScheduler(jobs: SchedulerJob[], opts: SchedulerOptions = {
 }
 
 // ---------------------------------------------------------------------------
-// Heavy ingest (replaces the ingest-heavy GitHub Actions cron)
+// Heavy ingest for local SQLite (mirrors .github/workflows/ingest-heavy.yml which updates Cloudflare D1)
 // ---------------------------------------------------------------------------
 
 export type HeavyEnv = Pick<Env, 'ASSO7878_SHEET_URL' | 'ARNDXT_SHEET_URL'>;

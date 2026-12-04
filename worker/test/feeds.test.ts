@@ -129,6 +129,80 @@ describe('feeds parsers (RSS/Atom, WP Calendar, Substack, Galxe, Pendle, Merkl)'
     expect(posts[0].postUrl).toBe('https://www.thedefinvestor.com/p/the-biggest-airdrops-2026');
   });
 
+  test('fetchDropFeedPosts falls back to Substack /feed RSS XML when /api/v1/archive fails', async () => {
+    const prevFetch = globalThis.fetch;
+    const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0"><channel><title>DeFi Investor</title>
+        <item>
+          <title>Top Airdrops and Points Farms This Week</title>
+          <link>https://www.thedefinvestor.com/p/top-airdrops?utm_source=substack</link>
+          <guid>https://www.thedefinvestor.com/p/top-airdrops</guid>
+          <pubDate>Tue, 02 Dec 2026 10:00:00 GMT</pubDate>
+          <description><![CDATA[<p>Farm points at <a href="https://app.example.xyz/points">Example</a>.</p>]]></description>
+        </item>
+        <item>
+          <title>Macro Liquidity Thoughts</title>
+          <link>https://www.thedefinvestor.com/p/macro-liquidity</link>
+          <guid>https://www.thedefinvestor.com/p/macro-liquidity</guid>
+          <pubDate>Mon, 01 Dec 2026 10:00:00 GMT</pubDate>
+          <description><![CDATA[<p>Central bank liquidity mention of airdrop cycles in passing only.</p>]]></description>
+        </item>
+      </channel></rss>`;
+
+    try {
+      let archiveBody: { status: number; body: string } = { status: 403, body: 'Forbidden' };
+      const seenUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const u = String(input);
+        seenUrls.push(u);
+        if (u.includes('/api/v1/archive')) {
+          return new Response(archiveBody.body, { status: archiveBody.status });
+        }
+        if (u === 'https://www.thedefinvestor.com/feed') {
+          return new Response(rssXml, { status: 200, headers: { 'Content-Type': 'application/rss+xml' } });
+        }
+        return new Response('Not found', { status: 404 });
+      }) as unknown as typeof fetch;
+
+      const cfg = {
+        platform: 'feed' as const,
+        handle: 'definvestor_substack',
+        lang: 'en',
+        trust: 0.85,
+        tags: ['airdrop', 'drops'],
+        enabled: true,
+        url: 'https://www.thedefinvestor.com/api/v1/archive?sort=new&limit=10',
+        parser: 'substack' as const,
+      };
+      const prevWarn = console.warn;
+      const warns: unknown[][] = [];
+      console.warn = (...args: unknown[]) => warns.push(args);
+      try {
+        const posts = await fetchDropFeedPosts(cfg, NOW);
+        expect(seenUrls).toEqual([
+          'https://www.thedefinvestor.com/api/v1/archive?sort=new&limit=10',
+          'https://www.thedefinvestor.com/feed',
+        ]);
+        expect(posts.map(p => p.postUrl)).toEqual(['https://www.thedefinvestor.com/p/top-airdrops']);
+        expect(warns.some(w => String(w[0]).includes('substack-archive-fallback:definvestor_substack'))).toBe(true);
+
+        // An HTTP 200 error envelope without a posts array must also trigger RSS fallback.
+        seenUrls.length = 0;
+        archiveBody = { status: 200, body: JSON.stringify({ error: 'rate limited' }) };
+        const postsFromInvalidJson = await fetchDropFeedPosts(cfg, NOW);
+        expect(seenUrls).toEqual([
+          'https://www.thedefinvestor.com/api/v1/archive?sort=new&limit=10',
+          'https://www.thedefinvestor.com/feed',
+        ]);
+        expect(postsFromInvalidJson.map(p => p.postUrl)).toEqual(['https://www.thedefinvestor.com/p/top-airdrops']);
+      } finally {
+        console.warn = prevWarn;
+      }
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
   test('parses Galxe GraphQL campaigns and strictly filters space.followersCount >= 10000', () => {
     const payload = {
       data: {

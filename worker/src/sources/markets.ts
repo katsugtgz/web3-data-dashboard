@@ -12,6 +12,8 @@ export interface CryptoFetchResult {
 export interface MarketUrls {
   coingeckoMarkets?: string;
   coingeckoCategories?: string;
+  coinloreTickers?: string;
+  okxTickers?: string;
   coinpaprikaTickers?: string;
   binanceTickers?: string;
   dexBoosts?: string;
@@ -24,6 +26,8 @@ const DEFAULT_URLS = {
     'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1&sparkline=false&price_change_percentage=24h',
   coingeckoCategories:
     'https://api.coingecko.com/api/v3/coins/categories?order=market_cap_change_24h_desc',
+  coinloreTickers: 'https://api.coinlore.net/api/tickers/?start=0&limit=50',
+  okxTickers: 'https://www.okx.com/api/v5/market/tickers?instType=SPOT',
   coinpaprikaTickers: 'https://api.coinpaprika.com/v1/tickers?quotes=USD',
   binanceTickers: 'https://data-api.binance.vision/api/v3/ticker/24hr',
   dexBoosts: 'https://api.dexscreener.com/token-boosts/latest/v1',
@@ -76,6 +80,26 @@ interface CgCategory {
   market_cap_change_24h: number | null;
 }
 
+interface CoinLoreTicker {
+  id?: string;
+  symbol?: string;
+  name?: string;
+  nameid?: string;
+  rank?: number;
+  price_usd?: string | number;
+  percent_change_24h?: string | number;
+  volume24?: string | number;
+  market_cap_usd?: string | number;
+}
+
+interface OkxTicker {
+  instType?: string;
+  instId?: string;
+  last?: string;
+  open24h?: string;
+  volCcy24h?: string;
+}
+
 interface CoinPaprikaTicker {
   id?: string;
   name?: string;
@@ -99,6 +123,7 @@ interface BinanceTicker {
 }
 
 const SAFE_COINPAPRIKA_ID_RE = /^[a-z0-9]{2,12}-[a-z0-9][a-z0-9-]{1,60}$/i;
+const SAFE_COINLORE_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/i;
 const SAFE_LLAMA_SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,62}$/i;
 const SAFE_GH_OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const LLAMA_ICON_FALLBACK_PREFIX = 'https://icons.llamao.fi/icons/protocols/';
@@ -116,6 +141,8 @@ function finiteOrNull(v: number | null | undefined): number | null {
 export async function fetchCryptoSection(nowMs = Date.now(), urls: MarketUrls = {}): Promise<CryptoFetchResult> {
   const cgUrl = urls.coingeckoMarkets ?? DEFAULT_URLS.coingeckoMarkets;
   const catUrl = urls.coingeckoCategories ?? DEFAULT_URLS.coingeckoCategories;
+  const coinloreUrl = urls.coinloreTickers ?? DEFAULT_URLS.coinloreTickers;
+  const okxUrl = urls.okxTickers ?? DEFAULT_URLS.okxTickers;
   const paprikaUrl = urls.coinpaprikaTickers ?? DEFAULT_URLS.coinpaprikaTickers;
   const binUrl = urls.binanceTickers ?? DEFAULT_URLS.binanceTickers;
 
@@ -185,6 +212,105 @@ export async function fetchCryptoSection(nowMs = Date.now(), urls: MarketUrls = 
   } catch (err) {
     cgErr = err;
     console.warn('markets:crypto primary failed', err);
+  }
+
+  let clErr: unknown;
+  try {
+    const payload = await fetchJson<{ data?: CoinLoreTicker[] }>(coinloreUrl);
+    const tickers = Array.isArray(payload?.data) ? payload.data : [];
+    if (tickers.length === 0) throw new Error('Empty CoinLore tickers');
+    const ranked = tickers
+      .map(t => ({ t, mcap: Number(t.market_cap_usd ?? NaN) }))
+      .filter(entry => Number.isFinite(entry.mcap) && entry.mcap > 0)
+      .sort((a, b) => b.mcap - a.mcap || (a.t.rank ?? 9999) - (b.t.rank ?? 9999))
+      .slice(0, 50);
+    if (ranked.length === 0) throw new Error('No ranked CoinLore USD tickers');
+
+    const rows: MarketRow[] = ranked.map(({ t, mcap }) => {
+      const sym = (stripOrTranslateCjk(t.symbol ?? '') || 'COIN').toUpperCase();
+      const name = stripOrTranslateCjk(t.name ?? '') || sym;
+      const label = `${name} (${sym})`;
+      const slug = (t.nameid ?? '').trim().toLowerCase();
+      const id = stripOrTranslateCjk(slug || t.id || '') || stableFallbackId('coin', t.id || sym);
+      const price = Number(t.price_usd ?? NaN);
+      const change24h = finiteOrNull(Number(t.percent_change_24h ?? NaN));
+      const volume = Number(t.volume24 ?? NaN);
+      return {
+        id,
+        cells: [label, fmtPrice(price), fmtPct(change24h), fmtUsd(volume), fmtUsd(mcap)],
+        sortValues: [label, usdSort(price), change24h, usdSort(volume), usdSort(mcap)],
+        href: slug && SAFE_COINLORE_SLUG_RE.test(slug) ? `https://www.coinlore.com/coin/${encodeURIComponent(slug)}` : undefined,
+      };
+    });
+
+    return {
+      section: {
+        id: 'crypto',
+        title: 'Crypto Market',
+        blurb: 'Top 50 cryptocurrencies by market cap (CoinLore fallback).',
+        cols: ['Coin', 'Price', '24h', '24h volume', 'Market cap'],
+        rows,
+        source: 'CoinLore',
+        sourceUrl: 'https://www.coinlore.com',
+        fetchedAt: nowMs,
+        stale: false,
+      },
+      sectors: [],
+    };
+  } catch (err) {
+    clErr = err;
+    console.warn('markets:crypto coinlore fallback failed', err);
+  }
+
+  let okxErr: unknown;
+  try {
+    const payload = await fetchJson<{ code?: string; data?: OkxTicker[] }>(okxUrl);
+    const tickers = Array.isArray(payload?.data) ? payload.data : [];
+    if (tickers.length === 0) throw new Error('Empty OKX tickers');
+    const usdt = tickers
+      .filter(
+        t =>
+          typeof t.instId === 'string' &&
+          t.instId.endsWith('-USDT') &&
+          !/(?:3L|3S|5L|5S)-USDT$/i.test(t.instId),
+      )
+      .map(t => {
+        const rawBase = t.instId!.slice(0, -5);
+        const base = stripOrTranslateCjk(rawBase) || 'TOKEN';
+        const price = Number(t.last ?? NaN);
+        const open = Number(t.open24h ?? NaN);
+        const vol = Number(t.volCcy24h ?? NaN);
+        const change =
+          Number.isFinite(price) && Number.isFinite(open) && open > 0 ? ((price - open) / open) * 100 : null;
+        return { rawBase, base, price, change, vol };
+      })
+      .filter(t => Number.isFinite(t.vol) && t.vol > 0)
+      .sort((a, b) => b.vol - a.vol)
+      .slice(0, 50);
+    if (usdt.length === 0) throw new Error('No ranked OKX USDT tickers');
+
+    return {
+      section: {
+        id: 'crypto',
+        title: 'Crypto Market',
+        blurb: 'Top 50 USDT spot pairs by 24h quote volume (OKX public fallback).',
+        cols: ['Coin', 'Price', '24h', '24h volume', 'Pair'],
+        rows: usdt.map(t => ({
+          id: `${t.base}USDT`,
+          cells: [t.base, fmtPrice(t.price), fmtPct(t.change), fmtUsd(t.vol), `${t.base}/USDT`],
+          sortValues: [t.base, usdSort(t.price), t.change, usdSort(t.vol), `${t.base}/USDT`],
+          href: `https://www.okx.com/trade-spot/${encodeURIComponent(t.rawBase.toLowerCase())}-usdt`,
+        })),
+        source: 'OKX',
+        sourceUrl: 'https://www.okx.com',
+        fetchedAt: nowMs,
+        stale: false,
+      },
+      sectors: [],
+    };
+  } catch (err) {
+    okxErr = err;
+    console.warn('markets:crypto okx fallback failed', err);
   }
 
   let cpErr: unknown;
@@ -280,7 +406,7 @@ export async function fetchCryptoSection(nowMs = Date.now(), urls: MarketUrls = 
     };
   } catch (binErr) {
     throw new Error(
-      `Crypto market fetch failed — CoinGecko: ${errorSummary(cgErr)}; CoinPaprika: ${errorSummary(cpErr)}; Binance: ${errorSummary(binErr)}`,
+      `Crypto market fetch failed — CoinGecko: ${errorSummary(cgErr)}; CoinLore: ${errorSummary(clErr)}; OKX: ${errorSummary(okxErr)}; CoinPaprika: ${errorSummary(cpErr)}; Binance: ${errorSummary(binErr)}`,
     );
   }
 }

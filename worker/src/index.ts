@@ -12,6 +12,7 @@ import type {
   MarketSector,
 } from '../../shared/types';
 import { runIfDue } from './lib/cronGate';
+import { readChunkedAirdropFeed } from './lib/snapshotChunks';
 import {
   listSnapshotMeta,
   listSnapshotsByPrefix,
@@ -99,6 +100,7 @@ const CORS_HEADERS: Record<string, string> = {
 
 const utf8Encoder = new TextEncoder();
 
+const TEN_MIN_MS = 10 * 60_000;
 const THIRTY_MIN_MS = 30 * 60_000;
 const SIXTY_MIN_MS = 60 * 60_000;
 const SIX_H_MS = 6 * 3_600_000;
@@ -354,11 +356,8 @@ export async function runOneMinCron(env: Env, nowMs: number): Promise<void> {
 
 async function loadCachedDefiLlamaAirdrops(db: D1Database, nowMs: number): Promise<AirdropFeed | null> {
   try {
-    const row = await readSnapshot(db, 'airdrops:defillama');
-    if (!row?.body || row.body === '{}') return null;
-    if (nowMs - row.fetched_at > SIX_H_MS) return null;
-    const parsed = JSON.parse(row.body) as AirdropFeed;
-    return Array.isArray(parsed?.cards) ? parsed : null;
+    const loaded = await readChunkedAirdropFeed(db, 'airdrops:defillama', SIX_H_MS, nowMs);
+    return loaded?.feed ?? null;
   } catch (err) {
     console.error('cron-error:loadCachedDefiLlamaAirdrops', err);
     return null;
@@ -371,13 +370,7 @@ async function loadFreshCachedSheetFeed(
   nowMs: number,
 ): Promise<{ feed: AirdropFeed; fetchedAt: number } | null> {
   try {
-    const row = await readSnapshot(db, key);
-    if (!row || row.ok !== 1 || !row.body || row.body === '{}') return null;
-    if (nowMs - row.fetched_at > SIX_H_MS) return null;
-    const parsed = JSON.parse(row.body) as AirdropFeed;
-    const hasCards = Array.isArray(parsed?.cards) && parsed.cards.length > 0;
-    const hasTge = Array.isArray(parsed?.tge) && parsed.tge.length > 0;
-    return hasCards || hasTge ? { feed: parsed, fetchedAt: row.fetched_at } : null;
+    return await readChunkedAirdropFeed(db, key, SIX_H_MS, nowMs, { requireOk: true, requireNonEmpty: true });
   } catch (err) {
     console.error(`cron-error:loadFreshCachedSheetFeed:${key}`, err);
     return null;
@@ -617,7 +610,18 @@ export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
         }
       }
     })(),
-    runIsolated(env.DB, 'markets:crypto', nowMs, () => fetchCryptoSection(nowMs, urls)),
+    (async () => {
+      // Gate markets:crypto with a 10-min TTL (within the 15-min freshness
+      // budget) to reduce shared-IP CoinGecko rate pressure.
+      let prev: SnapshotMetaWithLenRow | null = null;
+      try {
+        prev = await readSnapshotMeta(env.DB, 'markets:crypto');
+      } catch (err) {
+        console.error('cron-error:readSnapshotMeta:markets:crypto', err);
+      }
+      if (prev && prev.ok === 1 && prev.body_len > 2 && nowMs - prev.fetched_at < TEN_MIN_MS) return;
+      await runIsolated(env.DB, 'markets:crypto', nowMs, () => fetchCryptoSection(nowMs, urls));
+    })(),
     runIsolated(env.DB, 'markets:trending', nowMs, () => fetchTrendingSection(nowMs, urls)),
     (async () => {
       // Transient D1 read failure must not abort the cron (domain seeding, X
