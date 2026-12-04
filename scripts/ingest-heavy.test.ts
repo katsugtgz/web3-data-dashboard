@@ -454,5 +454,17 @@ test('skips optional feeds whose manifest exceeds D1 statement limit without abo
 
   expect(res.okKeys).toEqual(['markets:defi', 'markets:yields']);
   expect(res.failedKeys).toEqual([]);
-  expect(executedSqls.length).toBe(2);
+  expect(executedSqls.length).toBe(3);
+
+  const { sqlite } = createTestD1();
+  for (const sql of executedSqls) sqlite.exec(sql);
+  const rows = sqlite
+    .query('SELECT key, ok, error FROM snapshots ORDER BY key')
+    .all() as { key: string; ok: number; error: string | null }[];
+  expect(rows.map(r => ({ key: r.key, ok: r.ok }))).toEqual([
+    { key: 'airdrops:asso7878', ok: 0 },
+    { key: 'markets:defi', ok: 1 },
+    { key: 'markets:yields', ok: 1 },
+  ]);
+  expect(rows[0].error).toMatch(/exceeds D1 statement limit/);
 });

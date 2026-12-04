@@ -48,9 +48,11 @@ function buildStaleChunksCleanupSql(key: string, keptKeys: readonly string[], no
 }
 
 /**
- * Emits one SQL statement when an AirdropFeed fits under D1's 100 KB per-statement
- * SQL limit, or splits `feed.cards` into bounded `<key>:chunk:<idx>` rows + a
- * manifest at `<key>` (written chunks-first so partial readers stay consistent).
+ * Keeps every D1 statement under the 100 KB per-statement SQL limit: when an
+ * AirdropFeed fits in one row, returns `[upsert, staleChunkDelete]`; otherwise
+ * splits `feed.cards` into bounded `<key>:chunk:<idx>` upserts followed by the
+ * manifest upsert at `<key>` (chunks-first so partial readers stay consistent)
+ * and a stale-chunk cleanup DELETE.
  */
 export async function splitAirdropFeedForD1(
   key: string,

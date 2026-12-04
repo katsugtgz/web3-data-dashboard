@@ -86,7 +86,15 @@ async function tryPushOptionalFeedBatch(
     okKeys.push(key);
     summaryParts.push(summaryLabel);
   } catch (err) {
-    console.warn(`Optional snapshot split failed for ${key} (continuing): ${formatErrorMessage(err)}`);
+    const errMsg = formatErrorMessage(err);
+    console.warn(`Optional snapshot split failed for ${key} (continuing): ${errMsg}`);
+    batches.push({
+      key,
+      required: false,
+      isSuccess: false,
+      statements: [buildErrorTelemetrySql(key, errMsg, nowMs)],
+    });
+    summaryParts.push(`${key}: FAILED`);
   }
 }
 
