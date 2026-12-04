@@ -1687,8 +1687,15 @@ export async function fetchDropFeedPosts(src: SourceConfig, nowMs = Date.now()):
       return parseWpCalendarFeedPayload(raw);
     }
     case 'substack': {
-      const raw = await fetchJsonWithTimeout(src.url);
-      return parseSubstackArchive(raw);
+      try {
+        const raw = await fetchJsonWithTimeout(src.url);
+        return parseSubstackArchive(raw);
+      } catch (archiveErr) {
+        const rssUrl = new URL('/feed', src.url).toString();
+        if (rssUrl === src.url) throw archiveErr;
+        const { text: xml, url: finalUrl } = await fetchTextWithTimeout(rssUrl);
+        return parseRssOrAtomXml(xml, finalUrl).filter(post => SUBSTACK_DROP_RE.test(post.text));
+      }
     }
     case 'galxe':
       return parseGalxeCampaigns(await fetchGalxeTrendingRaw(src.url), nowMs);

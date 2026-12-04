@@ -1,11 +1,16 @@
-import { SNAPSHOT_COLUMNS, ON_SUCCESS, ON_FAILURE } from '../worker/src/lib/snapshotSql';
+import {
+  D1_MAX_SQL_BYTES,
+  buildErrorTelemetrySql,
+  buildSuccessSnapshotSql,
+  splitAirdropFeedForD1,
+  utf8ByteLength,
+} from '../worker/src/lib/snapshotChunks';
 import { rmSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AirdropFeed, MarketSection } from '../shared/types';
 import { FETCH_TIMEOUT_MS, USER_AGENT } from '../worker/src/lib/format';
-import { sha1Hex } from '../worker/src/lib/hash';
 import { extractDefiLlamaTokenlessAirdrops } from '../worker/src/sources/curated';
 import { normalizeDefiProtocols, normalizeDefiYields } from '../worker/src/sources/markets';
 import { resolveCuratedSourceUrl } from '../worker/src/sources/registry';
@@ -51,27 +56,15 @@ async function defaultExecuteSqlFile(sqlPath: string): Promise<void> {
   if (result.exitCode !== 0) throw new Error(`D1 execution failed (exit ${result.exitCode}); see statement byte counts above`);
 }
 
-function sqlQuote(str: string): string {
-  return `'${str.replace(/\0/g, '').replace(/'/g, "''")}'`;
-}
-
 function formatErrorMessage(err: unknown): string {
   return (err instanceof Error ? err.message : String(err)).slice(0, 400);
 }
 
-function buildErrorTelemetrySql(key: string, errMsg: string, nowMs: number): string {
-  const safeNowMs = Number.isFinite(nowMs) ? Math.trunc(nowMs) : 0;
-  return `INSERT INTO snapshots ${SNAPSHOT_COLUMNS} VALUES (${sqlQuote(key)}, '{}', '"empty"', 0, 0, ${sqlQuote(errMsg)}, ${safeNowMs}) ${ON_FAILURE};`;
-}
-
-async function buildSuccessSql(key: string, section: unknown, nowMs: number): Promise<string> {
-  const body = JSON.stringify(section);
-  const etag = `"${await sha1Hex(body)}"`;
-  // Same fetched_at guard as the Worker's upsertSnapshot (worker/src/lib/db.ts):
-  // completion order != schedule order, so a delayed overlapping heavy run must
-  // never regress a newer snapshot. `fetched_at` is fixed per run, so older run
-  // loses, newer wins.
-  return `INSERT INTO snapshots ${SNAPSHOT_COLUMNS} VALUES (${sqlQuote(key)}, ${sqlQuote(body)}, ${sqlQuote(etag)}, ${nowMs}, 1, NULL, ${nowMs}) ${ON_SUCCESS};`;
+interface SnapshotWriteBatch {
+  key: string;
+  required: boolean;
+  isSuccess: boolean;
+  statements: string[];
 }
 
 type SectionSpec = {
@@ -146,7 +139,7 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
       : Promise.resolve(null),
   ]);
 
-  const statements: string[] = [];
+  const batches: SnapshotWriteBatch[] = [];
   const okKeys: string[] = [];
   const failedKeys: { key: string; error: string }[] = [];
   const summaryParts: string[] = [];
@@ -155,38 +148,71 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
     const spec = SECTION_SPECS[i];
     const outcome = settled[i];
     if (outcome.status === 'fulfilled') {
-      statements.push(await buildSuccessSql(spec.key, outcome.value.section, nowMs));
+      batches.push({
+        key: spec.key,
+        required: true,
+        isSuccess: true,
+        statements: [await buildSuccessSnapshotSql(spec.key, outcome.value.section, nowMs)],
+      });
       okKeys.push(spec.key);
       summaryParts.push(`${spec.label}: ${outcome.value.section.rows.length} rows`);
       if (spec.key === 'markets:defi') {
         // Zero extra requests: reuse protocolsRaw to extract tokenless protocols (symbol === "-", TVL >= $5M).
         const defiLlamaAirdrops = extractDefiLlamaTokenlessAirdrops(outcome.value.raw, nowMs);
         if (defiLlamaAirdrops.cards.length > 0) {
-          statements.push(await buildSuccessSql('airdrops:defillama', defiLlamaAirdrops, nowMs));
+          batches.push({
+            key: 'airdrops:defillama',
+            required: false,
+            isSuccess: true,
+            statements: await splitAirdropFeedForD1('airdrops:defillama', defiLlamaAirdrops, nowMs),
+          });
           okKeys.push('airdrops:defillama');
           summaryParts.push(`Tokenless Airdrops: ${defiLlamaAirdrops.cards.length} cards`);
         }
       }
     } else {
       const errMsg = formatErrorMessage(outcome.reason);
-      statements.push(buildErrorTelemetrySql(spec.key, errMsg, nowMs));
+      batches.push({
+        key: spec.key,
+        required: true,
+        isSuccess: false,
+        statements: [buildErrorTelemetrySql(spec.key, errMsg, nowMs)],
+      });
       failedKeys.push({ key: spec.key, error: errMsg });
       summaryParts.push(`${spec.label}: FAILED`);
     }
   }
 
   if (asso7878Feed && (asso7878Feed.cards.length > 0 || asso7878Feed.tge.length > 0)) {
-    statements.push(await buildSuccessSql('airdrops:asso7878', asso7878Feed, nowMs));
+    batches.push({
+      key: 'airdrops:asso7878',
+      required: false,
+      isSuccess: true,
+      statements: await splitAirdropFeedForD1('airdrops:asso7878', asso7878Feed, nowMs),
+    });
     okKeys.push('airdrops:asso7878');
     summaryParts.push(`ASSO7878: ${asso7878Feed.cards.length} cards/${asso7878Feed.tge.length} tge`);
   }
   if (arndxtFeed && (arndxtFeed.cards.length > 0 || arndxtFeed.tge.length > 0)) {
-    statements.push(await buildSuccessSql('airdrops:arndxt', arndxtFeed, nowMs));
+    batches.push({
+      key: 'airdrops:arndxt',
+      required: false,
+      isSuccess: true,
+      statements: await splitAirdropFeedForD1('airdrops:arndxt', arndxtFeed, nowMs),
+    });
     okKeys.push('airdrops:arndxt');
     summaryParts.push(`arndxt: ${arndxtFeed.cards.length} cards/${arndxtFeed.tge.length} tge`);
   }
   // Note: Dune snapshot ingestion (worker/src/sources/dune.ts) is deferred until
   // a Worker/frontend response consumer reads the airdrops:dune snapshot body.
+
+  const statements = batches.flatMap(b => b.statements);
+  for (let i = 0; i < statements.length; i++) {
+    const bytes = utf8ByteLength(statements[i]);
+    if (bytes > D1_MAX_SQL_BYTES) {
+      throw new Error(`D1 statement ${i + 1} exceeds safe SQL byte limit (${bytes} > ${D1_MAX_SQL_BYTES} bytes)`);
+    }
+  }
 
   log(`Heavy ingest summary — ${summaryParts.join(', ')}`);
 
@@ -202,7 +228,6 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
     // relabelled surf-owned domains (origin surf -> defi) every 30 minutes;
     // the Worker's 5-minute cron reseeds the table from both feeds.
     const tmpDir = await mkdtemp(join(tmpdir(), 'web3-radar-heavy-'));
-    const sqlPath = join(tmpDir, 'ingest.sql');
     const cleanupSync = () => {
       try {
         rmSync(tmpDir, { recursive: true, force: true });
@@ -222,8 +247,25 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
     process.once('SIGTERM', onSigTerm);
 
     try {
-      await writeFile(sqlPath, statements.join('\n'), 'utf8');
-      await executeSqlFile(sqlPath);
+      for (let i = 0; i < batches.length; i++) {
+        const batch = batches[i];
+        const sqlPath = join(tmpDir, `ingest-${i}.sql`);
+        await writeFile(sqlPath, batch.statements.join('\n'), 'utf8');
+        try {
+          await executeSqlFile(sqlPath);
+        } catch (err) {
+          const errMsg = formatErrorMessage(err);
+          const idx = okKeys.indexOf(batch.key);
+          if (idx >= 0) okKeys.splice(idx, 1);
+          if (batch.required) {
+            if (!failedKeys.some(f => f.key === batch.key)) {
+              failedKeys.push({ key: batch.key, error: errMsg });
+            }
+          } else {
+            console.warn(`Optional D1 write failed for ${batch.key} (continuing): ${errMsg}`);
+          }
+        }
+      }
       log(`Updated snapshots in remote D1 (ok=${okKeys.length}, errorTelemetry=${failedKeys.length}).`);
     } finally {
       process.off('SIGINT', onSigInt);
@@ -233,7 +275,7 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
   }
 
   if (failedKeys.length > 0) {
-    const detail = failedKeys.map(f => f.key).join('; ');
+    const detail = failedKeys.map(f => `${f.key}: ${f.error}`).join('; ');
     throw new Error(`Heavy ingest failed for ${failedKeys.length}/${SECTION_SPECS.length} section(s): ${detail}`);
   }
 

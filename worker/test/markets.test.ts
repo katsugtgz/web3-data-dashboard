@@ -222,11 +222,94 @@ describe('market row sort contract', () => {
       expect(cgRes.section.rows[0].sortValues).toEqual(['Bitcoin (BTC)', null, 2.5, null, 1_000_000_000]);
       expect(FORBIDDEN_CJK_RE.test(JSON.stringify(cgRes))).toBe(false);
 
-      // 2. CoinGecko fails -> logs warning and falls back to CoinPaprika sorted by market cap DESC.
+      // 2. CoinGecko fails -> logs warning and falls back to CoinLore sorted by market cap DESC.
       const cgFail = makeCancelledResp(429);
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         const u = String(input);
         if (u.includes('cg-markets')) return cgFail.res;
+        if (u.includes('coinlore')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: '80',
+                  symbol: 'ETH',
+                  name: 'Ethereum',
+                  nameid: 'ethereum',
+                  rank: 2,
+                  price_usd: '3000',
+                  percent_change_24h: '-1.5',
+                  volume24: 0,
+                  market_cap_usd: '360000000000',
+                },
+                {
+                  id: '90',
+                  symbol: 'BTC',
+                  name: 'Bitcoin 币',
+                  nameid: 'bitcoin',
+                  rank: 1,
+                  price_usd: '90000',
+                  percent_change_24h: '3.2',
+                  volume24: 25_000_000_000,
+                  market_cap_usd: '1800000000000',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response('nope', { status: 500 });
+      }) as unknown as typeof fetch;
+
+      const clRes = await fetchCryptoSection(1_700_000_000_000, {
+        coingeckoMarkets: 'https://mock.test/cg-markets',
+        coinloreTickers: 'https://mock.test/coinlore',
+        okxTickers: 'https://mock.test/okx',
+        coinpaprikaTickers: 'https://mock.test/paprika',
+        binanceTickers: 'https://mock.test/binance',
+      });
+      expect(cgFail.wasCancelled()).toBe(true);
+      expect(warns.some(w => String(w[0]).includes('markets:crypto primary failed'))).toBe(true);
+      expect(clRes.section.source).toBe('CoinLore');
+      expect(clRes.section.rows.map(r => r.id)).toEqual(['bitcoin', 'ethereum']);
+      expect(clRes.section.rows[1].sortValues).toEqual(['Ethereum (ETH)', 3000, -1.5, null, 360_000_000_000]);
+      expect(FORBIDDEN_CJK_RE.test(JSON.stringify(clRes))).toBe(false);
+
+      // 3. CoinGecko + CoinLore fail -> falls back to OKX spot USDT pairs sorted by 24h quote volume.
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const u = String(input);
+        if (u.includes('okx')) {
+          return new Response(
+            JSON.stringify({
+              code: '0',
+              data: [
+                { instType: 'SPOT', instId: 'SUI-USDT', last: '3.0', open24h: '2.5', volCcy24h: '120000000' },
+                { instType: 'SPOT', instId: 'JUP-USDT', last: '1.2', open24h: '1.0', volCcy24h: '90000000' },
+                { instType: 'SPOT', instId: 'BTC3L-USDT', last: '5.0', open24h: '4.5', volCcy24h: '500000000' },
+                { instType: 'SPOT', instId: 'BTC-USDT', last: '90000', open24h: '90000', volCcy24h: '800000000' },
+                { instType: 'SPOT', instId: 'ETH-EUR', last: '2800', open24h: '2700', volCcy24h: '900000000' },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response('down', { status: 402 });
+      }) as unknown as typeof fetch;
+
+      const okxRes = await fetchCryptoSection(1_700_000_000_000, {
+        coingeckoMarkets: 'https://mock.test/cg-markets',
+        coinloreTickers: 'https://mock.test/coinlore',
+        okxTickers: 'https://mock.test/okx',
+        coinpaprikaTickers: 'https://mock.test/paprika',
+        binanceTickers: 'https://mock.test/binance',
+      });
+      expect(okxRes.section.source).toBe('OKX');
+      expect(okxRes.section.rows.map(r => r.id)).toEqual(['BTCUSDT', 'SUIUSDT', 'JUPUSDT']);
+      expect(okxRes.section.rows[1].sortValues).toEqual(['SUI', 3, 20, 120_000_000, 'SUI/USDT']);
+
+      // 4. CoinGecko + CoinLore + OKX fail -> falls back to CoinPaprika sorted by market cap DESC.
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const u = String(input);
         if (u.includes('paprika')) {
           return new Response(
             JSON.stringify([
@@ -253,17 +336,17 @@ describe('market row sort contract', () => {
 
       const cpRes = await fetchCryptoSection(1_700_000_000_000, {
         coingeckoMarkets: 'https://mock.test/cg-markets',
+        coinloreTickers: 'https://mock.test/coinlore',
+        okxTickers: 'https://mock.test/okx',
         coinpaprikaTickers: 'https://mock.test/paprika',
         binanceTickers: 'https://mock.test/binance',
       });
-      expect(cgFail.wasCancelled()).toBe(true);
-      expect(warns.some(w => String(w[0]).includes('markets:crypto primary failed'))).toBe(true);
       expect(cpRes.section.source).toBe('CoinPaprika');
       expect(cpRes.section.rows.map(r => r.id)).toEqual(['btc-bitcoin', 'eth-ethereum']);
       expect(cpRes.section.rows[1].sortValues).toEqual(['Ethereum (ETH)', 3000, -1.5, null, 360_000_000_000]);
       expect(FORBIDDEN_CJK_RE.test(JSON.stringify(cpRes))).toBe(false);
 
-      // 3. CoinGecko + CoinPaprika fail -> falls back to Binance Vision.
+      // 5. CoinGecko + CoinLore + OKX + CoinPaprika fail -> falls back to Binance Vision.
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         const u = String(input);
         if (u.includes('binance')) {
@@ -279,21 +362,25 @@ describe('market row sort contract', () => {
 
       const binRes = await fetchCryptoSection(1_700_000_000_000, {
         coingeckoMarkets: 'https://mock.test/cg-markets',
+        coinloreTickers: 'https://mock.test/coinlore',
+        okxTickers: 'https://mock.test/okx',
         coinpaprikaTickers: 'https://mock.test/paprika',
         binanceTickers: 'https://mock.test/binance',
       });
       expect(binRes.section.source).toBe('Binance Vision');
       expect(binRes.section.rows[0].sortValues).toEqual(['SOL', null, 4.2, 500_000_000, 'SOL/USDT']);
 
-      // 4. All 3 fail -> error summarizes all providers.
+      // 6. All 5 fail -> error summarizes all providers.
       globalThis.fetch = (async () => new Response('blocked', { status: 403 })) as unknown as typeof fetch;
       await expect(
         fetchCryptoSection(1_700_000_000_000, {
           coingeckoMarkets: 'https://mock.test/cg-markets',
+          coinloreTickers: 'https://mock.test/coinlore',
+          okxTickers: 'https://mock.test/okx',
           coinpaprikaTickers: 'https://mock.test/paprika',
           binanceTickers: 'https://mock.test/binance',
         }),
-      ).rejects.toThrow(/CoinGecko.*CoinPaprika.*Binance/);
+      ).rejects.toThrow(/CoinGecko.*CoinLore.*OKX.*CoinPaprika.*Binance/);
 
       // 5. GitHub section strips CJK from id/full_name and rejects unsafe html_url.
       globalThis.fetch = (async () =>

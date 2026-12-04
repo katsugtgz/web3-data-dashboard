@@ -28,6 +28,7 @@ jobs:
           bun-version: 1.4.5
       - name: Refresh snapshots from the Worker
         env:
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
           WORKER_URL: ${{ vars.WORKER_URL }}
         run: bun scripts/snapshot.mts
       - name: Commit refreshed snapshots

@@ -1,9 +1,10 @@
 name: Heavy Market Ingest (DefiLlama)
 
-# Manual only. The Docker deployment (server/scheduler.ts) runs this ingest
-# in-process every 30 minutes; this workflow remains for writing to the
-# Cloudflare D1 database by hand.
+# Runs hourly inside the 90-minute DeFi/Yields freshness window and on manual
+# dispatch so Cloudflare D1 stays fresh while GitHub Pages targets the Worker.
 on:
+  schedule:
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:

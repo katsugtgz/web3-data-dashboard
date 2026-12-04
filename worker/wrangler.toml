@@ -5,7 +5,8 @@ compatibility_date = "2026-11-21"
 [vars]
 TG_BATCH_SIZE = "8"
 X_BATCH_SIZE = "3"
-AI_DAILY_MAX = "300"
+# Disabled after #43/#44 Workers Free pilot no-go and llama-3.1-8b-instruct deprecation.
+AI_DAILY_MAX = "0"
 AI_SUMMARY_CHUNK = "6"
 
 [ai]

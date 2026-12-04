@@ -106,4 +106,21 @@ describe('source auto-discovery', () => {
     expect(rows.results.length).toBe(20);
     expect(rows.results.map(r => r.handle)).toEqual(handles.slice(0, 20));
   });
+
+  test('getTopCandidates excludes legacy bot handles already stored in source_candidates', async () => {
+    const db = createSqliteD1();
+    const now = 1_795_240_000_000;
+    await db
+      .prepare(
+        `INSERT INTO source_candidates (handle, mentions, first_seen, last_seen, from_sources)
+         VALUES (?1, 5, ?2, ?2, '["telegram:ch1","telegram:ch2"]'),
+                (?3, 5, ?2, ?2, '["telegram:ch1","telegram:ch2"]'),
+                (?4, 4, ?2, ?2, '["telegram:ch1","telegram:ch2"]')`,
+      )
+      .bind('ppurestorebot', now, 'PromoBot', 'legit_alpha_channel')
+      .run();
+
+    const top = await getTopCandidates(db, 50);
+    expect(top.map(c => c.handle)).toEqual(['legit_alpha_channel']);
+  });
 });

@@ -1823,6 +1823,125 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
     expect(fetchedStale).toContain('https://arndxt.test/csv');
   });
 
+  test('*/5 cron reassembles chunked airdrops:asso7878 snapshots, rejects mismatched chunks, and gates markets:crypto with a 10m TTL', async () => {
+    const { db } = createTestD1();
+    const t0 = NOW;
+    const cachedAt = t0 - 5 * 60_000;
+    await ensureSourcesSynced(db);
+
+    const makeCard = (n: string, idx: number) => ({
+      r: idx,
+      n,
+      id: `asso7878:${n.toLowerCase()}`,
+      t: null,
+      g: 'A',
+      b: ['live'],
+      x: null,
+      img: '',
+      f: '—',
+      tk: '1/1',
+      h: 10,
+      u: 'today',
+      fit: ['zero'],
+      best: { n: 'Task', ty: 'testnet', c: 'Free', m: '5m' },
+      sc: 80,
+      sub: [8, 8, null],
+      url: `https://${n.toLowerCase()}.xyz/`,
+      source: 'ASSO7878',
+    });
+
+    await upsertSnapshot(
+      db,
+      'airdrops:asso7878',
+      { chunked: true, chunks: 2, tge: [], counts: { active: 2, preToken: 2 }, fetchedAt: cachedAt },
+      cachedAt,
+    );
+    await upsertSnapshot(db, 'airdrops:asso7878:chunk:0', { cards: [makeCard('ChunkCardZero', 1)] }, cachedAt);
+    await upsertSnapshot(db, 'airdrops:asso7878:chunk:1', { cards: [makeCard('ChunkCardOne', 2)] }, cachedAt);
+    await upsertSnapshot(
+      db,
+      'markets:crypto',
+      {
+        section: { id: 'crypto', title: 'Crypto Market', blurb: '', cols: ['Coin'], rows: [], source: 'CoinGecko', sourceUrl: 'https://www.coingecko.com', fetchedAt: cachedAt, stale: false },
+        sectors: [],
+      },
+      cachedAt,
+    );
+
+    const surfPayload = {
+      active: [
+        {
+          project_id: 'live-surf-chunk',
+          project_name: 'LiveSurfChunk',
+          grade: 'S',
+          score: 90,
+          best_task: { title: 'Swap', type: 'testnet', external_link: 'https://livesurfchunk.xyz/' },
+          tasks: [{ title: 'Swap', type: 'testnet', external_link: 'https://livesurfchunk.xyz/' }],
+        },
+      ],
+      tge: [],
+    };
+    const fetchedUrls: string[] = [];
+    await withStubbedFetch(
+      url => {
+        fetchedUrls.push(url);
+        if (url === 'https://surf.test/airdrops') {
+          return new Response(JSON.stringify(surfPayload), { status: 200 });
+        }
+        return new Response('offline', { status: 503 });
+      },
+      async () => {
+        await worker.scheduled(
+          { cron: '*/5 * * * *', scheduledTime: t0, noRetry() {} } as ScheduledController,
+          {
+            DB: db,
+            SURF_AIRDROPS_URL: 'https://surf.test/airdrops',
+            ASSO7878_SHEET_URL: 'https://asso.test/csv',
+            COINGECKO_MARKETS_URL: 'https://cg.test/markets',
+            X_BATCH_SIZE: '0',
+            FEED_BATCH_SIZE: '0',
+          },
+          makeExecCtx(),
+        );
+      },
+    );
+
+    const saved = JSON.parse((await readSnapshot(db, 'airdrops'))!.body) as { cards: { n: string }[] };
+    expect(saved.cards.map(c => c.n)).toContain('ChunkCardZero');
+    expect(saved.cards.map(c => c.n)).toContain('ChunkCardOne');
+    expect(fetchedUrls).not.toContain('https://asso.test/csv');
+    expect(fetchedUrls).not.toContain('https://cg.test/markets');
+
+    // Mismatched chunk fetched_at invalidates chunked assembly and falls back to live sheet fetch.
+    await upsertSnapshot(db, 'airdrops:asso7878:chunk:1', { cards: [makeCard('NewerUncommittedChunk', 2)] }, cachedAt + 1_000);
+    const fetchedMismatch: string[] = [];
+    await withStubbedFetch(
+      url => {
+        fetchedMismatch.push(url);
+        if (url === 'https://surf.test/airdrops') {
+          return new Response(JSON.stringify(surfPayload), { status: 200 });
+        }
+        return new Response('offline', { status: 503 });
+      },
+      async () => {
+        await worker.scheduled(
+          { cron: '*/5 * * * *', scheduledTime: t0 + 35 * 60_000, noRetry() {} } as ScheduledController,
+          {
+            DB: db,
+            SURF_AIRDROPS_URL: 'https://surf.test/airdrops',
+            ASSO7878_SHEET_URL: 'https://asso.test/csv',
+            COINGECKO_MARKETS_URL: 'https://cg.test/markets',
+            X_BATCH_SIZE: '0',
+            FEED_BATCH_SIZE: '0',
+          },
+          makeExecCtx(),
+        );
+      },
+    );
+    expect(fetchedMismatch).toContain('https://asso.test/csv');
+    expect(fetchedMismatch).toContain('https://cg.test/markets');
+  });
+
   test('*/5 cron ignores stale (>6h) airdrops:defillama snapshot and isolates pollXBatch / pollFeedBatch rejections', async () => {
     const { db } = createTestD1();
     const t0 = NOW;
