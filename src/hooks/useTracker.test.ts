@@ -490,3 +490,106 @@ describe('useTracker task toggles feed the derived airdrop sets', () => {
     session.harness.unmount();
   });
 });
+
+describe('useTracker synchronous cap and ref tracking', () => {
+  const prevStorage = globalThis.localStorage;
+
+  afterEach(() => {
+    Object.defineProperty(globalThis, 'localStorage', { value: prevStorage, configurable: true, writable: true });
+  });
+
+  const card2: Card = {
+    ...card,
+    r: 2,
+    id: 'surf-43',
+    n: 'SecondCard',
+    t: 'SEC',
+  };
+  const taskKey2 = JSON.stringify(['surf-43', 'Claim faucet', 'faucet', 0]);
+
+  function seedEntries(count: number, extra: Record<string, TrackerEntry> = {}): Record<string, TrackerEntry> {
+    const entries: Record<string, TrackerEntry> = { ...extra };
+    for (let i = 0; i < count; i += 1) {
+      entries[`drop:d-${i}`] = emptyEntry(`drop:d-${i}`, 'pending', { name: `Drop ${i}`, chains: [], capturedAt: NOW - 10 }, NOW - 10);
+    }
+    return entries;
+  }
+
+  function mountWith(initialEntries: Record<string, TrackerEntry>) {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
+    storage.setItem('radar.tracker.legacy-done', '1');
+    storage.setItem(TRACKER_STORAGE_KEY, serializeTrackerStore({ version: 1, entries: initialEntries }));
+    const harness = createHookHarness();
+    let api = harness.render(() => useTracker([card, card2], []));
+    api = harness.render(() => useTracker([card, card2], []));
+    return { harness, current: () => api, rerender: () => (api = harness.render(() => useTracker([card, card2], []))) };
+  }
+
+  test('consecutive trackCard calls in one tick respect MAX_ENTRIES and return false on the overflow write', () => {
+    const session = mountWith(seedEntries(MAX_ENTRIES - 1));
+    const api = session.current();
+
+    expect(api.trackCard(card)).toBe(true);
+    expect(api.trackCard(card2)).toBe(false);
+
+    session.rerender();
+    expect(session.current().entries['airdrop:surf-42']).toBeDefined();
+    expect(session.current().entries['airdrop:surf-43']).toBeUndefined();
+    expect(session.current().count).toBe(MAX_ENTRIES);
+    session.harness.unmount();
+  });
+
+  test('trackCard followed by toggleTask for another card in one tick rejects the second write at MAX_ENTRIES', () => {
+    const session = mountWith(seedEntries(MAX_ENTRIES - 1));
+    const api = session.current();
+
+    expect(api.trackCard(card)).toBe(true);
+    expect(api.toggleTask('airdrop:surf-43', taskKey2, snapshotFromCard(card2, NOW))).toBe(false);
+
+    session.rerender();
+    expect(session.current().entries['airdrop:surf-42']).toBeDefined();
+    expect(session.current().entries['airdrop:surf-43']).toBeUndefined();
+    expect(session.current().count).toBe(MAX_ENTRIES);
+    session.harness.unmount();
+  });
+
+  test('consecutive restoreEntry calls in one tick respect MAX_ENTRIES', () => {
+    const session = mountWith(seedEntries(MAX_ENTRIES - 1));
+    const api = session.current();
+    const e1 = emptyEntry('airdrop:surf-42', 'pending', snapshotFromCard(card, NOW), NOW);
+    const e2 = emptyEntry('airdrop:surf-43', 'pending', snapshotFromCard(card2, NOW), NOW);
+
+    expect(api.restoreEntry(e1)).toBe(true);
+    expect(api.restoreEntry(e2)).toBe(false);
+
+    session.rerender();
+    expect(session.current().entries['airdrop:surf-42']).toBeDefined();
+    expect(session.current().entries['airdrop:surf-43']).toBeUndefined();
+    expect(session.current().count).toBe(MAX_ENTRIES);
+    session.harness.unmount();
+  });
+
+  test('untrack followed by duplicate untrack and trackCard in one tick uses synchronous state', () => {
+    const session = mountWith(
+      seedEntries(MAX_ENTRIES - 1, {
+        'airdrop:surf-42': emptyEntry('airdrop:surf-42', 'pending', snapshotFromCard(card, NOW), NOW),
+      }),
+    );
+    const api = session.current();
+
+    const removed1 = api.untrack('airdrop:surf-42');
+    const removed2 = api.untrack('airdrop:surf-42');
+    const ok = api.trackCard(card2);
+
+    expect(removed1).not.toBeNull();
+    expect(removed2).toBeNull();
+    expect(ok).toBe(true);
+
+    session.rerender();
+    expect(session.current().entries['airdrop:surf-42']).toBeUndefined();
+    expect(session.current().entries['airdrop:surf-43']).toBeDefined();
+    expect(session.current().count).toBe(MAX_ENTRIES);
+    session.harness.unmount();
+  });
+});

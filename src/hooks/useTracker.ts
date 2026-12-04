@@ -279,14 +279,15 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
   }));
   const persistedRevRef = useRef(0);
   const indexRef = useRef<ReadonlyMap<string, Card>>(new Map());
-  // Latest committed store, for callbacks that must not close over a stale render.
-  const storeRef = useRef(state.store);
+  // Latest state (updated synchronously in commitNext), so consecutive calls in one tick see prior writes.
+  const stateRef = useRef(state);
   // Set inside the upgrade effect, never during render: React may replay render work.
   const upgradeRanRef = useRef(false);
 
-  useEffect(() => {
-    storeRef.current = state.store;
-  }, [state.store]);
+  const commitNext = useCallback((next: StoreState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
 
   const radarIndex = useMemo(() => {
     const index = new Map<string, Card>();
@@ -310,14 +311,13 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key !== null && event.key !== TRACKER_STORAGE_KEY) return;
-      setState(prev => {
-        if (prev.rev > persistedRevRef.current) return prev;
-        return { rev: prev.rev, store: { version: 1, entries: parseTrackerStore(event.newValue).entries } };
-      });
+      const prev = stateRef.current;
+      if (prev.rev > persistedRevRef.current) return;
+      commitNext({ rev: prev.rev, store: { version: 1, entries: parseTrackerStore(event.newValue).entries } });
     };
     globalThis.window?.addEventListener('storage', onStorage);
     return () => globalThis.window?.removeEventListener('storage', onStorage);
-  }, []);
+  }, [commitNext]);
 
   // One-time legacy watchlist upgrade. It waits for live cards so migrated
   // entries land on real keys with real snapshots, then merges into whatever
@@ -338,41 +338,38 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
     }
     const dismissed = readStringSet(LEGACY_DISMISSED_KEY);
     const now = Date.now();
-    const preview = mergeLegacyIntoStore(storeRef.current, saved, doneTasks, cards, now, dismissed);
-    if (preview.skipped === 0) {
+    const prev = stateRef.current;
+    const merged = mergeLegacyIntoStore(prev.store, saved, doneTasks, cards, now, dismissed);
+    if (merged.skipped === 0) {
       markLegacyUpgradeDone();
     } else {
       console.warn(
-        `[tracker] Legacy watchlist upgrade skipped ${preview.skipped} entries (store at ${MAX_ENTRIES} limit); keeping upgrade pending.`,
+        `[tracker] Legacy watchlist upgrade skipped ${merged.skipped} entries (store at ${MAX_ENTRIES} limit); keeping upgrade pending.`,
       );
     }
-    setState(prev => {
-      const merged = mergeLegacyIntoStore(prev.store, saved, doneTasks, cards, now, dismissed);
-      return merged.store === prev.store ? prev : { rev: prev.rev + 1, store: merged.store };
-    });
-  }, [cards]);
+    if (merged.store !== prev.store) {
+      commitNext({ rev: prev.rev + 1, store: merged.store });
+    }
+  }, [cards, commitNext]);
 
   /** Applies a reducer to one entry, creating it from `snapshot` when absent. Returns false when blocked by MAX_ENTRIES. */
   const updateEntry = useCallback(
     (key: string, snapshot: TrackedSnapshot | null, fn: (entry: TrackerEntry, now: number) => TrackerEntry): boolean => {
-      const current = storeRef.current.entries;
-      if (!current[key] && snapshot && Object.keys(current).length >= MAX_ENTRIES) return false;
+      const prev = stateRef.current;
+      const existing = prev.store.entries[key];
+      if (!existing && !snapshot) return true;
+      if (!existing && Object.keys(prev.store.entries).length >= MAX_ENTRIES) return false;
       const now = Date.now();
-      setState(prev => {
-        const existing = prev.store.entries[key];
-        if (!existing && !snapshot) return prev;
-        if (!existing && Object.keys(prev.store.entries).length >= MAX_ENTRIES) return prev;
-        const base = existing ?? emptyEntry(key, 'pending', snapshot as TrackedSnapshot, now);
-        const next = fn(base, now);
-        if (next === existing) return prev;
-        return {
-          rev: prev.rev + 1,
-          store: { version: 1, entries: { ...prev.store.entries, [key]: next } },
-        };
+      const base = existing ?? emptyEntry(key, 'pending', snapshot as TrackedSnapshot, now);
+      const next = fn(base, now);
+      if (next === existing) return true;
+      commitNext({
+        rev: prev.rev + 1,
+        store: { version: 1, entries: { ...prev.store.entries, [key]: next } },
       });
       return true;
     },
-    [],
+    [commitNext],
   );
 
   const trackCard = useCallback((card: Card): boolean => {
@@ -400,31 +397,33 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
     [updateEntry],
   );
 
-  const untrack = useCallback((key: string): TrackerEntry | null => {
-    const removed = storeRef.current.entries[key] ?? null;
-    recordLegacyDismissed([key]);
-    setState(prev => {
-      if (!prev.store.entries[key]) return prev;
+  const untrack = useCallback(
+    (key: string): TrackerEntry | null => {
+      recordLegacyDismissed([key]);
+      const prev = stateRef.current;
+      const removed = prev.store.entries[key] ?? null;
+      if (!removed) return null;
       const entries = { ...prev.store.entries };
       delete entries[key];
-      return { rev: prev.rev + 1, store: { version: 1, entries } };
-    });
-    return removed;
-  }, []);
+      commitNext({ rev: prev.rev + 1, store: { version: 1, entries } });
+      return removed;
+    },
+    [commitNext],
+  );
 
-  const restoreEntry = useCallback((entry: TrackerEntry): boolean => {
-    const current = storeRef.current.entries;
-    if (!current[entry.key] && Object.keys(current).length >= MAX_ENTRIES) return false;
-    clearLegacyDismissed(entry.key);
-    setState(prev => {
-      if (!prev.store.entries[entry.key] && Object.keys(prev.store.entries).length >= MAX_ENTRIES) return prev;
-      return {
+  const restoreEntry = useCallback(
+    (entry: TrackerEntry): boolean => {
+      const prev = stateRef.current;
+      if (!prev.store.entries[entry.key] && Object.keys(prev.store.entries).length >= MAX_ENTRIES) return false;
+      clearLegacyDismissed(entry.key);
+      commitNext({
         rev: prev.rev + 1,
         store: { version: 1, entries: { ...prev.store.entries, [entry.key]: entry } },
-      };
-    });
-    return true;
-  }, []);
+      });
+      return true;
+    },
+    [commitNext],
+  );
 
   const tracked = useMemo(
     () => Object.values(state.store.entries).sort((a, b) => b.updatedAt - a.updatedAt),
@@ -435,66 +434,68 @@ export function useTracker(cards: readonly Card[], drops: readonly FeedItem[]): 
 
   const exportBackup = useCallback(() => buildBackup(state.store, new Date()), [state.store]);
 
-  const importBackup = useCallback((payload: BackupPayload, mode: 'merge' | 'replace'): number => {
-    const result = mode === 'merge' ? mergeBackup(storeRef.current, payload) : entriesFromBackup(payload);
-    if (mode === 'replace') {
-      // Replace supersedes any pending or skipped legacy watchlist candidates.
-      upgradeRanRef.current = true;
-      markLegacyUpgradeDone();
-    }
-    setState(prev => ({ rev: prev.rev + 1, store: result.store }));
-    return result.skipped;
-  }, []);
+  const importBackup = useCallback(
+    (payload: BackupPayload, mode: 'merge' | 'replace'): number => {
+      const prev = stateRef.current;
+      const result = mode === 'merge' ? mergeBackup(prev.store, payload) : entriesFromBackup(payload);
+      if (mode === 'replace') {
+        // Replace supersedes any pending or skipped legacy watchlist candidates.
+        upgradeRanRef.current = true;
+        markLegacyUpgradeDone();
+      }
+      commitNext({ rev: prev.rev + 1, store: result.store });
+      return result.skipped;
+    },
+    [commitNext],
+  );
 
   // Folds drop entries into matched curated cards once the radar feed hydrates.
   useEffect(() => {
     if (drops.length === 0) return;
-    setState(prev => {
-      const store = reconcileDropLinks(prev.store, drops, radarIndex);
-      return store === prev.store ? prev : { rev: prev.rev + 1, store };
-    });
-  }, [drops, radarIndex]);
+    const prev = stateRef.current;
+    const store = reconcileDropLinks(prev.store, drops, radarIndex);
+    if (store !== prev.store) commitNext({ rev: prev.rev + 1, store });
+  }, [drops, radarIndex, commitNext]);
 
   // Refreshes catalog metadata only for tracked entries still present in the live feeds.
   useEffect(() => {
     if (cards.length === 0 && drops.length === 0) return;
-    setState(prev => {
-      const currentEntries = prev.store.entries;
-      const trackedKeys = Object.keys(currentEntries);
-      if (trackedKeys.length === 0) return prev;
-      const now = Date.now();
-      let cardByKey: Map<string, Card> | null = null;
-      let dropByKey: Map<string, FeedItem> | null = null;
-      let changed = false;
-      const entries = { ...currentEntries };
-      for (const key of trackedKeys) {
-        const entry = currentEntries[key];
-        let snapshot: TrackedSnapshot | null = null;
-        if (key.startsWith('airdrop:') && cards.length > 0) {
-          if (!cardByKey) {
-            cardByKey = new Map<string, Card>();
-            for (const card of cards) cardByKey.set(`airdrop:${cardStorageKey(card)}`, card);
-          }
-          const card = cardByKey.get(key);
-          if (card) snapshot = snapshotFromCard(card, now);
-        } else if (key.startsWith('drop:') && drops.length > 0) {
-          if (!dropByKey) {
-            dropByKey = new Map<string, FeedItem>();
-            for (const item of drops) dropByKey.set(`drop:${item.id}`, item);
-          }
-          const item = dropByKey.get(key);
-          if (item) snapshot = snapshotFromDrop(item, now);
+    const prev = stateRef.current;
+    const currentEntries = prev.store.entries;
+    const trackedKeys = Object.keys(currentEntries);
+    if (trackedKeys.length === 0) return;
+    const now = Date.now();
+    let cardByKey: Map<string, Card> | null = null;
+    let dropByKey: Map<string, FeedItem> | null = null;
+    let changed = false;
+    const entries = { ...currentEntries };
+    for (const key of trackedKeys) {
+      const entry = currentEntries[key];
+      let snapshot: TrackedSnapshot | null = null;
+      if (key.startsWith('airdrop:') && cards.length > 0) {
+        if (!cardByKey) {
+          cardByKey = new Map<string, Card>();
+          for (const card of cards) cardByKey.set(`airdrop:${cardStorageKey(card)}`, card);
         }
-        if (!snapshot) continue;
-        const refreshed = syncAutoStatus(refreshEntrySnapshot(entry, snapshot), now);
-        if (refreshed !== entry) {
-          entries[key] = refreshed;
-          changed = true;
+        const card = cardByKey.get(key);
+        if (card) snapshot = snapshotFromCard(card, now);
+      } else if (key.startsWith('drop:') && drops.length > 0) {
+        if (!dropByKey) {
+          dropByKey = new Map<string, FeedItem>();
+          for (const item of drops) dropByKey.set(`drop:${item.id}`, item);
         }
+        const item = dropByKey.get(key);
+        if (item) snapshot = snapshotFromDrop(item, now);
       }
-      return changed ? { rev: prev.rev + 1, store: { version: 1, entries } } : prev;
-    });
-  }, [cards, drops]);
+      if (!snapshot) continue;
+      const refreshed = syncAutoStatus(refreshEntrySnapshot(entry, snapshot), now);
+      if (refreshed !== entry) {
+        entries[key] = refreshed;
+        changed = true;
+      }
+    }
+    if (changed) commitNext({ rev: prev.rev + 1, store: { version: 1, entries } });
+  }, [cards, drops, commitNext]);
 
   return {
     entries: state.store.entries,

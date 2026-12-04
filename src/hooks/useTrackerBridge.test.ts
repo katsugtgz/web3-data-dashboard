@@ -273,4 +273,37 @@ describe('useTrackerBridge', () => {
     expect(toasts).toEqual([]);
     harness.unmount();
   });
+
+  test('back-to-back trackCard and toggleCardTask in one tick warns when the second crosses MAX_ENTRIES', () => {
+    const card2: Card = { ...card, r: 2, id: 'surf-43', n: 'SecondCard', t: 'SEC' };
+    const taskKey2 = JSON.stringify(['surf-43', 'Claim faucet', 'faucet', 0]);
+    const entries = fullStoreEntries();
+    delete entries[`drop:d-${MAX_ENTRIES - 1}`];
+
+    const storage = createMemoryStorage();
+    setGlobal('localStorage', storage);
+    storage.setItem('radar.tracker.legacy-done', '1');
+    storage.setItem(TRACKER_STORAGE_KEY, serializeTrackerStore({ version: 1, entries }));
+
+    const toasts: ToastState[] = [];
+    const harness = createHookHarness();
+    let bridge!: ReturnType<typeof useTrackerBridge>;
+    const render = () => {
+      harness.render(() => {
+        bridge = useTrackerBridge(useTracker([card, card2], []), [card, card2], toast => toasts.push(toast));
+        return null;
+      });
+      return bridge;
+    };
+    const active = render();
+
+    active.trackCard(card);
+    active.toggleCardTask(card2, taskKey2);
+
+    expect(toasts).toEqual([{ message: TRACKER_FULL_MESSAGE, tone: 'warn' }]);
+    const after = render();
+    expect([...after.saved]).toEqual(['surf-42']);
+    expect([...after.doneTasks]).toEqual([]);
+    harness.unmount();
+  });
 });

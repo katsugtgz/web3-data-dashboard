@@ -1979,6 +1979,7 @@ dialog#agent-profile-dialog::backdrop {
   border: 1px solid var(--color-border-emphasized);
   background: var(--color-background-surface);
   color: var(--color-text-primary);
+  font-family: inherit;
   font-size: var(--text-xs);
   font-weight: 600;
   cursor: pointer;
