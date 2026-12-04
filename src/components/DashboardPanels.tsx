@@ -3,6 +3,7 @@ import { TABS } from '../../shared/constants';
 import type { Card, FeedItem, MarketSection, MarketSector, Tge } from '../../shared/types';
 import type { AirdropFiltersState } from '../hooks/useAirdropFilters';
 import type { DropsFiltersState } from '../hooks/useDropsFilters';
+import { RADAR_TAB_IDS } from '../hooks/useDashboardTabs';
 import type { ProjectLogoIndex } from '../lib/visualAssets';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { DropsPanel } from './DropsPanel';
@@ -13,24 +14,26 @@ import {
   LayersIcon,
   PercentIcon,
   SparklesIcon,
+  TableIcon,
   TrendingUpIcon,
   ZapIcon,
   type IconProps,
 } from './Icons';
 
 const LazyAirdropPanel = lazy(() => import('./AirdropPanel').then(m => ({ default: m.AirdropPanel })));
+const LazyTrackerPanel = lazy(() => import('./TrackerPanel').then(m => ({ default: m.TrackerPanel })));
 const LazyMarketPanel = lazy(() => import('./MarketPanel').then(m => ({ default: m.MarketPanel })));
 
 const LazyMetaPanel = lazy(() => import('./MetaPanel').then(m => ({ default: m.MetaPanel })));
 
-const RADAR_IDS = new Set(['drops', 'airdrops']);
-const RADAR_TABS = TABS.filter(t => RADAR_IDS.has(t.id));
+const RADAR_TABS = TABS.filter(t => RADAR_TAB_IDS.has(t.id));
 const META_TABS = TABS.filter(t => t.id === 'meta');
-const MARKET_TABS = TABS.filter(t => !RADAR_IDS.has(t.id) && t.id !== 'meta');
+const MARKET_TABS = TABS.filter(t => !RADAR_TAB_IDS.has(t.id) && t.id !== 'meta');
 
 const TAB_ICON: Record<string, ComponentType<IconProps>> = {
   drops: ZapIcon,
   airdrops: SparklesIcon,
+  tracker: TableIcon,
   meta: BotIcon,
   crypto: CoinsIcon,
   defi: LayersIcon,
@@ -41,7 +44,7 @@ const TAB_ICON: Record<string, ComponentType<IconProps>> = {
 
 interface SidebarNavProps {
   tab: string;
-  counts: { drops: number; airdrops: number };
+  counts: { drops: number; airdrops: number; tracker: number };
   tabRefs: RefObject<Record<string, HTMLButtonElement | null>>;
   tabbarRef: RefObject<HTMLElement | null>;
   onSelectTab: (id: string) => void;
@@ -126,7 +129,9 @@ export function AppSidebarNav({
               id={t.id}
               label={t.label}
               selected={t.id === tab}
-              count={t.id === 'drops' ? counts.drops : counts.airdrops}
+              count={
+                t.id === 'drops' ? counts.drops : t.id === 'tracker' ? counts.tracker : counts.airdrops
+              }
               tabRefs={tabRefs}
               onSelectTab={onSelectTab}
             />
@@ -196,6 +201,11 @@ interface MainContentProps {
     onSelectDetail: (item: FeedItem) => void;
     onCopyBrief: (item: FeedItem) => void;
     onOpenRadar: (card: Card) => void;
+    trackerEntries?: Readonly<Record<string, import('../lib/trackerTypes').TrackerEntry>>;
+    onTrackDrop?: (item: FeedItem) => void;
+    onUntrack?: (key: string) => void;
+    onSetStatus?: (key: string, status: import('../lib/trackerTypes').TrackerStatus) => void;
+    onOpenExport?: (scope: 'tracked' | 'filtered' | 'all') => void;
   };
   airdropsProps: {
     filters: AirdropFiltersState;
@@ -214,7 +224,13 @@ interface MainContentProps {
     onToggleSaved: (name: string, legacyKey?: string) => void;
     onSelectDetail: (card: Card) => void;
     onCopyBrief: (card: Card) => void;
+    trackerEntries?: Readonly<Record<string, import('../lib/trackerTypes').TrackerEntry>>;
+    onTrackCard?: (card: Card) => void;
+    onUntrack?: (key: string) => void;
+    onSetStatus?: (key: string, status: import('../lib/trackerTypes').TrackerStatus) => void;
+    onOpenExport?: (scope: 'tracked' | 'filtered' | 'all') => void;
   };
+  trackerProps: import('./TrackerPanel').TrackerPanelProps;
   mountedMarkets: MarketSection[];
   marketsLoading: boolean;
   marketsFailed: boolean;
@@ -229,6 +245,7 @@ export function MainPanels({
   mainRef,
   dropsProps,
   airdropsProps,
+  trackerProps,
   mountedMarkets,
   marketsLoading,
   marketsFailed,
@@ -237,7 +254,11 @@ export function MainPanels({
   sectors,
 }: MainContentProps) {
   const missingMarketSection =
-    tab !== 'drops' && tab !== 'airdrops' && tab !== 'meta' && !mountedMarkets.some(s => s.id === tab);
+    tab !== 'drops' &&
+    tab !== 'airdrops' &&
+    tab !== 'tracker' &&
+    tab !== 'meta' &&
+    !mountedMarkets.some(s => s.id === tab);
 
   return (
     <main id="main" ref={mainRef} className="app-content" tabIndex={-1}>
@@ -264,6 +285,16 @@ export function MainPanels({
               )}
             </section>
           )}
+        </div>
+      )}
+
+      {visitedTabs.has('tracker') && (
+        <div hidden={tab !== 'tracker'}>
+          <ChunkErrorBoundary label="Tracker">
+            <Suspense fallback={<p className="note" role="status">Loading Tracker...</p>}>
+              <LazyTrackerPanel {...trackerProps} />
+            </Suspense>
+          </ChunkErrorBoundary>
         </div>
       )}
 

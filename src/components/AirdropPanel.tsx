@@ -3,6 +3,9 @@ import { CATEGORIES, FIT, TYPES } from '../../shared/constants';
 import type { Card, Tge } from '../../shared/types';
 import { PAGE_STEP, type AirdropFiltersState } from '../hooks/useAirdropFilters';
 import { cardStorageKey, isCardSaved } from '../hooks/useWatchlist';
+import { trackerKeyForCard } from '../lib/trackerStorage';
+import { DownloadIcon } from './Icons';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import { formatRelativeTime } from '../lib/format';
 import type { ProjectLogoIndex } from '../lib/visualAssets';
 import { summarizeCardMix } from '../lib/viz';
@@ -33,6 +36,12 @@ interface Props {
   onToggleSaved: (key: string, legacyKey?: string) => void;
   onSelectDetail: (card: Card) => void;
   onCopyBrief: (card: Card) => void;
+  /** Tracker entries keyed by `airdrop:<storageKey>`; absent means untracked. */
+  trackerEntries?: Readonly<Record<string, TrackerEntry>>;
+  onTrackCard?: (card: Card) => void;
+  onUntrack?: (key: string) => void;
+  onSetStatus?: (key: string, status: TrackerStatus) => void;
+  onOpenExport?: (scope: 'tracked' | 'filtered' | 'all') => void;
 }
 
 export function AirdropPanel({
@@ -50,6 +59,11 @@ export function AirdropPanel({
   onToggleSaved,
   onSelectDetail,
   onCopyBrief,
+  trackerEntries,
+  onTrackCard,
+  onUntrack,
+  onSetStatus,
+  onOpenExport,
 }: Props) {
   const isStale = freshness('airdrops', fetchedAt, failed, Date.now()) === 'stale';
   const [view, selectView] = useViewMode(AIRDROPS_VIEW_KEY);
@@ -106,6 +120,12 @@ export function AirdropPanel({
             Reset filters
           </button>
         )}
+        {onOpenExport && (
+          <button type="button" className="chip airdrop-export-btn" onClick={() => onOpenExport('filtered')}>
+            <DownloadIcon size={13} />
+            <span>Export</span>
+          </button>
+        )}
         <ViewToggle view={view} onChange={selectView} label="airdrops" />
       </div>
 
@@ -120,6 +140,10 @@ export function AirdropPanel({
             onToggleSaved={onToggleSaved}
             onSelectDetail={onSelectDetail}
             onCopyBrief={onCopyBrief}
+            trackerEntries={trackerEntries}
+            onTrackCard={onTrackCard}
+            onUntrack={onUntrack}
+            onSetStatus={onSetStatus}
           />
           {filters.remaining > 0 && (
             <div className="loadmore-bar">
@@ -182,10 +206,27 @@ interface ProjectListProps {
   onToggleSaved: (key: string, legacyKey?: string) => void;
   onSelectDetail: (card: Card) => void;
   onCopyBrief: (card: Card) => void;
+  trackerEntries?: Readonly<Record<string, TrackerEntry>>;
+  onTrackCard?: (card: Card) => void;
+  onUntrack?: (key: string) => void;
+  onSetStatus?: (key: string, status: TrackerStatus) => void;
 }
 
 /** Curated projects as cards or as a compact table, per the view toggle. */
-function ProjectList({ view, cards, saved, doneTasks, logoIndex, onToggleSaved, onSelectDetail, onCopyBrief }: ProjectListProps) {
+function ProjectList({
+  view,
+  cards,
+  saved,
+  doneTasks,
+  logoIndex,
+  onToggleSaved,
+  onSelectDetail,
+  onCopyBrief,
+  trackerEntries,
+  onTrackCard,
+  onUntrack,
+  onSetStatus,
+}: ProjectListProps) {
   if (view === 'compact') {
     return (
       <CompactProjectsTable
@@ -196,6 +237,10 @@ function ProjectList({ view, cards, saved, doneTasks, logoIndex, onToggleSaved, 
         onToggleSaved={onToggleSaved}
         onDetails={onSelectDetail}
         onCopyBrief={onCopyBrief}
+        trackerEntries={trackerEntries}
+        onTrackCard={onTrackCard}
+        onUntrack={onUntrack}
+        onSetStatus={onSetStatus}
       />
     );
   }
@@ -213,6 +258,16 @@ function ProjectList({ view, cards, saved, doneTasks, logoIndex, onToggleSaved, 
           onToggleSaved={onToggleSaved}
           onDetails={onSelectDetail}
           onCopyBrief={onCopyBrief}
+          trackerEntry={trackerEntries?.[trackerKeyForCard(c)]}
+          onTrackToggle={
+            trackerEntries && onTrackCard && onUntrack
+              ? () =>
+                  trackerEntries[trackerKeyForCard(c)]
+                    ? onUntrack(trackerKeyForCard(c))
+                    : onTrackCard(c)
+              : undefined
+          }
+          onStatusChange={onSetStatus ? status => onSetStatus(trackerKeyForCard(c), status) : undefined}
         />
       ))}
     </div>

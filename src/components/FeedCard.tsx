@@ -27,6 +27,8 @@ import { FeedStepsPreview } from './FeedStepsPreview';
 import { DomainPill } from './DomainPill';
 import { OgPreview } from './OgPreview';
 import { RiskBadge } from './RiskBadge';
+import { TrackerStatusControl } from './TrackerStatusControl';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import { BriefBadge } from './BriefActions';
 import {
   AlertTriangleIcon,
@@ -56,6 +58,9 @@ interface Props {
   onDetails: (item: FeedItem) => void;
   onCopyBrief: (item: FeedItem) => void;
   onOpenRadar: (card: Card) => void;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 function buildSummaryPreview(text: string, limit: number): string {
@@ -212,6 +217,95 @@ function FeedSourceRefs({ sources }: { sources: FeedItem['sources'] }) {
   );
 }
 
+interface FeedCardHeadProps {
+  item: FeedItem;
+  title: string;
+  visual: ReturnType<typeof resolveEntityVisual>;
+  resolvedTicker: string | null;
+  riskNotes: DisplayRiskNote[];
+  trackerEntry?: TrackerEntry;
+  onDetails: (item: FeedItem) => void;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
+}
+
+/** Avatar, title, ticker/domain chips, tier and risk badges, and the track control. */
+function FeedCardHead({
+  item,
+  title,
+  visual,
+  resolvedTicker,
+  riskNotes,
+  trackerEntry,
+  onDetails,
+  onTrackToggle,
+  onStatusChange,
+}: FeedCardHeadProps) {
+  return (
+    <div className="feed-head">
+      <div className="feed-head-left">
+        <EntityAvatar name={title} resolved={visual} size={38} />
+        <div className="feed-title-wrap">
+          <h3 className="feed-title">
+            <button type="button" className="feed-title-btn" onClick={() => onDetails(item)}>
+              {title}
+            </button>
+          </h3>
+          <div className="ticker">
+            {resolvedTicker ? (
+              <CryptoTickerPill ticker={resolvedTicker} size={13} />
+            ) : (
+              <span className="ticker-status mono">Pre-token</span>
+            )}
+            {item.domain && (
+              <span className="feed-domain-chip mono" title={`Domain: ${item.domain}`}>
+                <GlobeIcon size={11} className="feed-domain-icon" />
+                <span>{item.domain}</span>
+              </span>
+            )}
+            <DomainPill verified={item.verifiedDomain} domain={item.domain} />
+            {hasFeedSourcePlatform(item.sources, 'x') && <PlatformBadge source="x" label="X source" size={11} />}
+            {item.summarySource === 'ai' && (
+              <span className="ai-tag">
+                <SparklesIcon size={11} />
+                <span>AI summary</span>
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="card-actions feed-head-right">
+        {item.surf?.tier && (
+          <span className={`gradetip tier-pill ${item.surf.tier}`} title={`Curated Tier ${item.surf.tier}`}>
+            Tier {item.surf.tier}
+          </span>
+        )}
+        <RiskBadge level={item.risk.level} notes={riskNotes} />
+        {onTrackToggle && onStatusChange && (
+          <TrackerStatusControl
+            entry={trackerEntry}
+            tracked={Boolean(trackerEntry)}
+            onToggleTrack={onTrackToggle}
+            onChangeStatus={onStatusChange}
+            name={title}
+          />
+        )}
+        {item.curated ? (
+          <span className="feed-score-pill mono" title="Reviewed checklist from the official docs, not a tracked signal">
+            Reviewed
+          </span>
+        ) : (
+          <span className="feed-score-pill mono" title={`Signal confidence score ${item.score.toFixed(2)}`}>
+            <span className="feed-score-lbl">Score</span>
+            <span className="feed-score-val">{item.score.toFixed(2)}</span>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function FeedCard({
   item,
   logoIndex,
@@ -219,6 +313,9 @@ export function FeedCard({
   onDetails,
   onCopyBrief,
   onOpenRadar,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: Props) {
   const [showSources, setShowSources] = useState(false);
   const isRisk = item.risk.level === 'risk';
@@ -249,58 +346,17 @@ export function FeedCard({
     <article className={feedCardClass(isRisk, Boolean(ogPreview?.image))}>
       <OgPreview preview={ogPreview} variant="strip" />
 
-      <div className="feed-head">
-        <div className="feed-head-left">
-          <EntityAvatar name={title} resolved={visual} size={38} />
-          <div className="feed-title-wrap">
-            <h3 className="feed-title">
-              <button type="button" className="feed-title-btn" onClick={() => onDetails(item)}>
-                {title}
-              </button>
-            </h3>
-            <div className="ticker">
-              {resolvedTicker ? (
-                <CryptoTickerPill ticker={resolvedTicker} size={13} />
-              ) : (
-                <span className="ticker-status mono">Pre-token</span>
-              )}
-              {item.domain && (
-                <span className="feed-domain-chip mono" title={`Domain: ${item.domain}`}>
-                  <GlobeIcon size={11} className="feed-domain-icon" />
-                  <span>{item.domain}</span>
-                </span>
-              )}
-              <DomainPill verified={item.verifiedDomain} domain={item.domain} />
-              {hasFeedSourcePlatform(item.sources, 'x') && <PlatformBadge source="x" label="X source" size={11} />}
-              {item.summarySource === 'ai' && (
-                <span className="ai-tag">
-                  <SparklesIcon size={11} />
-                  <span>AI summary</span>
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="card-actions feed-head-right">
-          {item.surf?.tier && (
-            <span className={`gradetip tier-pill ${item.surf.tier}`} title={`Curated Tier ${item.surf.tier}`}>
-              Tier {item.surf.tier}
-            </span>
-          )}
-          <RiskBadge level={item.risk.level} notes={riskNotes} />
-          {item.curated ? (
-            <span className="feed-score-pill mono" title="Reviewed checklist from the official docs, not a tracked signal">
-              Reviewed
-            </span>
-          ) : (
-            <span className="feed-score-pill mono" title={`Signal confidence score ${item.score.toFixed(2)}`}>
-              <span className="feed-score-lbl">Score</span>
-              <span className="feed-score-val">{item.score.toFixed(2)}</span>
-            </span>
-          )}
-        </div>
-      </div>
+      <FeedCardHead
+        item={item}
+        title={title}
+        visual={visual}
+        resolvedTicker={resolvedTicker}
+        riskNotes={riskNotes}
+        trackerEntry={trackerEntry}
+        onDetails={onDetails}
+        onTrackToggle={onTrackToggle}
+        onStatusChange={onStatusChange}
+      />
 
       <MetaPills pills={buildFeedMeta(item)} deadline={describeDeadline(item.deadline)}>
         {radarCard && <RadarPill card={radarCard} onOpen={onOpenRadar} />}

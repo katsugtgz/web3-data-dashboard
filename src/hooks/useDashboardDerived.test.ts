@@ -223,4 +223,27 @@ describe('deriveDashboardHeaderState', () => {
       isMarketTab: false,
     });
   });
+
+  test('tracker tab reports the tracked count and borrows no feed status', () => {
+    const res = deriveDashboardHeaderState({
+      tab: 'tracker',
+      marketSections: [makeSection()],
+      dropsCount: 42,
+      dropsGeneratedAt: NOW - 30_000,
+      dropsFailed: true,
+      airdropsFetchedAt: NOW - 120_000,
+      airdropsFailed: true,
+      cardsCount: 373,
+      trackerCount: 7,
+      now: NOW,
+    });
+    expect(res).toEqual({
+      totalCount: 7,
+      headerFetchedAt: null,
+      headerFailed: false,
+      headerIsLiveApi: false,
+      headerStale: false,
+      isMarketTab: false,
+    });
+  });
 });

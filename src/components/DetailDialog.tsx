@@ -34,6 +34,8 @@ import {
 import { ModalDrawer } from './ModalDrawer';
 import { OgPreview } from './OgPreview';
 import { BadgeChip } from './ProjectCard';
+import { TrackerStatusControl } from './TrackerStatusControl';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 
 function resolveCardChains(card: Card): string[] {
   if (card.chains?.length) return card.chains;
@@ -214,7 +216,7 @@ interface TaskRowProps {
 }
 
 function formatTaskCost(cost: number): string {
-  if (!Number.isFinite(cost) || cost < 0) return 'Tidak diketahui';
+  if (!Number.isFinite(cost) || cost < 0) return 'Unknown';
   return cost > 0 ? `$${cost}` : 'Free';
 }
 
@@ -406,6 +408,101 @@ interface BodyProps {
   onCopyBrief: (card: Card) => void;
   onDismiss: () => void;
   copyStatus: CopyStatus | null;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
+}
+
+/** Avatar, title, ticker/rank/tier chips, save button, and the risk badges. */
+function DetailDialogHead({
+  card,
+  icon,
+  chains,
+  resolvedTicker,
+  saved,
+  logoIndex,
+  onToggleSaved,
+  onDismiss,
+  showSave,
+}: {
+  card: Card;
+  icon: string;
+  chains: readonly string[];
+  resolvedTicker: string | null;
+  saved: boolean;
+  logoIndex?: ProjectLogoIndex | null;
+  onToggleSaved: (name: string, legacyKey?: string) => void;
+  onDismiss: () => void;
+  /** False when the tracker control owns the star; the legacy Save chip is the fallback. */
+  showSave: boolean;
+}) {
+  return (
+    <div className="dlg-sticky-head">
+      <div className="dlg-head">
+        <div className="dlg-title-group">
+          <EntityAvatar
+            key={icon || card.n}
+            name={card.n}
+            allowReviewedMark={!card.b.includes('risk')}
+            img={card.img}
+            ticker={resolvedTicker}
+            url={card.url}
+            chain={chains[0]}
+            source={card.source}
+            sectionId="airdrops"
+            logoIndex={logoIndex}
+            size={44}
+            shape="rounded"
+            className="dlg-entity-avatar"
+          />
+          <div className="dlg-title-meta">
+            <h2 id="detail-title">{card.n}</h2>
+            <div className="dlg-subtitle">
+              {resolvedTicker ? (
+                <CryptoTickerPill ticker={resolvedTicker} size={13} />
+              ) : (
+                <span className="dlg-token-status mono">{cardStatusLabel(card)}</span>
+              )}
+              <span className="dlg-meta-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="dlg-meta-item mono">Rank #{card.r}</span>
+              <span className="dlg-meta-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className={`gradetip dlg-tier-pill ${card.g}`}>Tier {card.g}</span>
+              <DomainPill verified={card.verifiedDomain} domain={cardDomainHost(card)} />
+            </div>
+          </div>
+        </div>
+        <div className="dlg-head-actions">
+          {showSave && (
+            <button
+              type="button"
+              className="chip dlg-save-btn"
+              aria-pressed={saved}
+              onClick={() => onToggleSaved(cardStorageKey(card), cardLegacyStorageKey(card))}
+            >
+              <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
+              <span>{saved ? 'Saved' : 'Save'}</span>
+            </button>
+          )}
+          <button type="button" className="dlg-x" onClick={onDismiss} aria-label="Close details">
+            <XIcon size={16} />
+          </button>
+        </div>
+      </div>
+
+      {(card.b.length > 0 || card.x) && (
+        <div className="badges dlg-head-badges">
+          {card.b.map(k => (
+            <BadgeChip key={k} k={k} riskLabel={card.riskLabel} />
+          ))}
+          {card.x && <span className="codechip">{card.x}</span>}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function DetailDialogBody({
@@ -420,6 +517,9 @@ function DetailDialogBody({
   onCopyBrief,
   onDismiss,
   copyStatus,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: BodyProps) {
   const [showBrief, setShowBrief] = useState(false);
   const icon = card.img ?? '';
@@ -433,74 +533,32 @@ function DetailDialogBody({
 
   return (
     <div className="dlg-inner">
-      <div className="dlg-sticky-head">
-        <div className="dlg-head">
-          <div className="dlg-title-group">
-            <EntityAvatar
-              key={icon || card.n}
-              name={card.n}
-              allowReviewedMark={!card.b.includes('risk')}
-              img={card.img}
-              ticker={resolvedTicker}
-              url={card.url}
-              chain={chains[0]}
-              source={card.source}
-              sectionId="airdrops"
-              logoIndex={logoIndex}
-              size={44}
-              shape="rounded"
-              className="dlg-entity-avatar"
-            />
-            <div className="dlg-title-meta">
-              <h2 id="detail-title">{card.n}</h2>
-              <div className="dlg-subtitle">
-                {resolvedTicker ? (
-                  <CryptoTickerPill ticker={resolvedTicker} size={13} />
-                ) : (
-                  <span className="dlg-token-status mono">
-                    {cardStatusLabel(card)}
-                  </span>
-                )}
-                <span className="dlg-meta-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span className="dlg-meta-item mono">Rank #{card.r}</span>
-                <span className="dlg-meta-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span className={`gradetip dlg-tier-pill ${card.g}`}>Tier {card.g}</span>
-                <DomainPill verified={card.verifiedDomain} domain={cardDomainHost(card)} />
-              </div>
-            </div>
-          </div>
-          <div className="dlg-head-actions">
-            <button
-              type="button"
-              className="chip dlg-save-btn"
-              aria-pressed={saved}
-              onClick={() => onToggleSaved(cardStorageKey(card), cardLegacyStorageKey(card))}
-            >
-              <StarIcon size={14} fill={saved ? 'currentColor' : 'none'} />
-              <span>{saved ? 'Saved' : 'Save'}</span>
-            </button>
-            <button type="button" className="dlg-x" onClick={onDismiss} aria-label="Close details">
-              <XIcon size={16} />
-            </button>
-          </div>
-        </div>
-
-        {(card.b.length > 0 || card.x) && (
-          <div className="badges dlg-head-badges">
-            {card.b.map(k => (
-              <BadgeChip key={k} k={k} riskLabel={card.riskLabel} />
-            ))}
-            {card.x && <span className="codechip">{card.x}</span>}
-          </div>
-        )}
-      </div>
+      <DetailDialogHead
+        card={card}
+        icon={icon}
+        chains={chains}
+        resolvedTicker={resolvedTicker}
+        saved={saved}
+        logoIndex={logoIndex}
+        onToggleSaved={onToggleSaved}
+        onDismiss={onDismiss}
+        showSave={!(onTrackToggle && onStatusChange)}
+      />
 
       <div className="dlg-scroll-body">
         <CopyStatusBanner status={copyStatus} />
+
+        {onTrackToggle && onStatusChange && (
+          <div className="dlg-tracker-bar">
+            <TrackerStatusControl
+              entry={trackerEntry}
+              tracked={Boolean(trackerEntry)}
+              onToggleTrack={onTrackToggle}
+              onChangeStatus={onStatusChange}
+              name={card.n}
+            />
+          </div>
+        )}
 
         <ParticipationFacts card={card} />
         <BriefActions<Card>
@@ -583,6 +641,9 @@ interface Props {
   onCopyBrief: (card: Card) => void;
   onClose: () => void;
   copyStatus: CopyStatus | null;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 export function DetailDialog({
@@ -597,6 +658,9 @@ export function DetailDialog({
   onCopyBrief,
   onClose,
   copyStatus,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: Props) {
   return (
     <ModalDrawer id="detail" labelledBy="detail-title" open={card !== null} onClose={onClose}>
@@ -615,6 +679,9 @@ export function DetailDialog({
             onCopyBrief={onCopyBrief}
             onDismiss={dismiss}
             copyStatus={copyStatus}
+            trackerEntry={trackerEntry}
+            onTrackToggle={onTrackToggle}
+            onStatusChange={onStatusChange}
           />
         )
       }

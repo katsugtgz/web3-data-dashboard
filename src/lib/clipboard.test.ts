@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { restoreGlobals, saveGlobals, setGlobal } from './testGlobals';
 import { copyText } from './clipboard';
 
 interface FakeNode {
@@ -64,20 +65,15 @@ function makeFakeElement(
   return node;
 }
 
-const origNavigator = globalThis.navigator;
-const origDocument = globalThis.document;
+const savedGlobals = saveGlobals(['navigator', 'document']);
 
 afterEach(() => {
-  Object.defineProperty(globalThis, 'navigator', { value: origNavigator, configurable: true });
-  Object.defineProperty(globalThis, 'document', { value: origDocument, configurable: true });
+  restoreGlobals(savedGlobals);
 });
 
 describe('copyText fallback inside modals', () => {
   test('mounts fallback textarea inside open dialog, verifies focus before execCommand, and restores prior focus', async () => {
-    Object.defineProperty(globalThis, 'navigator', {
-      value: { clipboard: { writeText: async () => { throw new Error('denied'); } } },
-      configurable: true,
-    });
+    setGlobal('navigator', { clipboard: { writeText: async () => { throw new Error('denied'); } } });
 
     const docState: { activeElement: FakeNode | null } = { activeElement: null };
     const body = makeFakeElement('BODY', docState);
@@ -89,8 +85,7 @@ describe('copyText fallback inside modals', () => {
     const copyState: { mountedParent: FakeNode | null } = { mountedParent: null };
     let execCalled = 0;
 
-    Object.defineProperty(globalThis, 'document', {
-      value: {
+    setGlobal('document', {
         body,
         get activeElement() {
           return docState.activeElement;
@@ -107,8 +102,6 @@ describe('copyText fallback inside modals', () => {
           copyState.mountedParent = createdTa?.parent ?? null;
           return cmd === 'copy';
         },
-      },
-      configurable: true,
     });
 
     const ok = await copyText('hello brief');
@@ -122,10 +115,7 @@ describe('copyText fallback inside modals', () => {
   });
 
   test('returns false without calling execCommand when fallback textarea cannot take focus (inert modal)', async () => {
-    Object.defineProperty(globalThis, 'navigator', {
-      value: { clipboard: { writeText: async () => { throw new Error('denied'); } } },
-      configurable: true,
-    });
+    setGlobal('navigator', { clipboard: { writeText: async () => { throw new Error('denied'); } } });
 
     const docState: { activeElement: FakeNode | null } = { activeElement: null };
     const body = makeFakeElement('BODY', docState);
@@ -133,8 +123,7 @@ describe('copyText fallback inside modals', () => {
     docState.activeElement = triggerBtn;
     let execCalled = 0;
 
-    Object.defineProperty(globalThis, 'document', {
-      value: {
+    setGlobal('document', {
         body,
         get activeElement() {
           return docState.activeElement;
@@ -149,8 +138,6 @@ describe('copyText fallback inside modals', () => {
           execCalled += 1;
           return true;
         },
-      },
-      configurable: true,
     });
 
     const ok = await copyText('hello brief');

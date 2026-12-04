@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { restoreGlobals, saveGlobals, setGlobal } from './testGlobals';
 import { fallbackEligible, getJson, readPrefetched } from './api';
 
 const SAME_ORIGIN = { apiBase: 'same-origin', snapshotBase: '/data' };
-const origFetch = globalThis.fetch;
 
 interface FetchCall {
   url: string;
@@ -33,10 +33,10 @@ const offline = () => () => {
   throw new TypeError('Network request failed');
 };
 
-const origWindow = globalThis.window;
+const savedGlobals = saveGlobals(['window', 'fetch']);
 
 afterEach(() => {
-  Object.defineProperty(globalThis, 'window', { value: origWindow, configurable: true });
+  restoreGlobals(savedGlobals);
 });
 
 describe('getJson snapshot fallback eligibility', () => {
@@ -57,7 +57,7 @@ describe('readPrefetched single-deadline caching and eviction', () => {
     const win = {
       __RADAR_PREFETCH__: { feed: Promise.resolve({ generatedAt: 100, items: [] }) },
     } as unknown as Window;
-    Object.defineProperty(globalThis, 'window', { value: win, configurable: true });
+    setGlobal('window', win);
 
     const peeked = await readPrefetched<{ generatedAt: number; items: unknown[] }>('feed', undefined, false);
     expect(peeked).toEqual({ generatedAt: 100, items: [] });
@@ -74,7 +74,7 @@ describe('readPrefetched single-deadline caching and eviction', () => {
     const win = {
       __RADAR_PREFETCH__: { feed: neverResolving },
     } as unknown as Window;
-    Object.defineProperty(globalThis, 'window', { value: win, configurable: true });
+    setGlobal('window', win);
 
     const peeked = await readPrefetched('feed', undefined, false, 20);
     expect(peeked).toBeNull();
@@ -89,7 +89,7 @@ describe('readPrefetched single-deadline caching and eviction', () => {
 
 describe('getJson transport modes', () => {
   afterEach(() => {
-    globalThis.fetch = origFetch;
+    restoreGlobals(savedGlobals);
   });
 
   test('same-origin mode fetches the live endpoint on this origin and returns its ETag', async () => {

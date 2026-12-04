@@ -520,6 +520,20 @@
   gap: 11px;
 }
 
+/* A tracked card adds the status select; wrap actions onto their own row whenever the card is too narrow so the title keeps room on both phones and multi-column grids. */
+.project-card .cardrow:has(.tracker-status-select) {
+  flex-wrap: wrap;
+}
+
+.project-card .cardrow:has(.tracker-status-select) .cardtitle-wrap {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.project-card .cardrow:has(.tracker-status-select) .card-actions {
+  margin-left: auto;
+}
+
 .project-card .chip-row {
   margin-top: 10px;
   gap: 5px;
@@ -620,6 +634,11 @@
 
 /* Mobile Refinements (390x844 balanced rows, zero wrapping orphans) */
 @media (max-width: 640px) {
+  /* Reserve four lines for the async timestamp and X-status suffix so the filter dock stays steady on mobile. */
+  #panel-drops .section-head .note {
+    min-height: 4lh;
+  }
+
   .dock-primary {
     flex-direction: column;
     align-items: stretch;
@@ -682,6 +701,12 @@
   .project-card .card-actions {
     gap: 4px;
     flex-shrink: 0;
+  }
+
+  /* On phones, keep a tracked card's action group on its own right-aligned row. */
+  .project-card .cardrow:has(.tracker-status-select) .card-actions {
+    flex: 1 0 100%;
+    justify-content: flex-end;
   }
 
   .project-card .gradetip.tier-pill {

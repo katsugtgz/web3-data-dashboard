@@ -37,8 +37,10 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function downloadMarkdown(filename: string, content: string): void {
-  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+/** Downloads any payload. Binary data (xlsx, zip) passes as a Uint8Array. */
+export function downloadBlob(filename: string, data: BlobPart | Uint8Array<ArrayBufferLike>, mimeType: string): void {
+  const part = data instanceof Uint8Array ? new Uint8Array(data) : data;
+  const blob = new Blob([part as BlobPart], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -49,4 +51,8 @@ export function downloadMarkdown(filename: string, content: string): void {
   // Defer the revoke: browsers may not have started the download when
   // click() returns, and an immediate revoke can abort it.
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function downloadMarkdown(filename: string, content: string): void {
+  downloadBlob(filename, content, 'text/markdown;charset=utf-8');
 }

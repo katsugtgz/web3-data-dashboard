@@ -26,6 +26,8 @@ import {
   DropsDetailTimeline,
 } from './DropsDetailSections';
 import { ModalDrawer } from './ModalDrawer';
+import { TrackerStatusControl } from './TrackerStatusControl';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 
 const EMPTY_INDEX: ReadonlyMap<string, Card> = new Map();
 
@@ -36,11 +38,16 @@ interface Props {
   profile: AgentProfile;
   /** Any active copy outcome, whatever region it was addressed to; only the detail one is shown here. */
   copyStatus: CopyOutcome | null;
+  /** Tracker feedback shown inside the top-layer dialog when no copy outcome is active. */
+  trackerStatus?: CopyStatus | null;
   logoIndex?: ProjectLogoIndex | null;
   onCopyBrief: (item: FeedItem) => void;
   /** Switches to the Airdrops tab and opens the matched curated card. */
   onOpenRadar: (card: Card) => void;
   onClose: () => void;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 interface BodyProps {
@@ -52,6 +59,9 @@ interface BodyProps {
   onCopyBrief: (item: FeedItem) => void;
   onOpenRadar: (card: Card) => void;
   onDismiss: () => void;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 function DropsDetailBody({
@@ -63,6 +73,9 @@ function DropsDetailBody({
   onCopyBrief,
   onOpenRadar,
   onDismiss,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: BodyProps) {
   const [showBrief, setShowBrief] = useState(false);
   const title = formatProjectTitle(item.project);
@@ -96,6 +109,18 @@ function DropsDetailBody({
 
       <div className="dlg-scroll-body">
         <CopyStatusBanner status={copyStatus} />
+
+        {onTrackToggle && onStatusChange && (
+          <div className="dlg-tracker-bar">
+            <TrackerStatusControl
+              entry={trackerEntry}
+              tracked={Boolean(trackerEntry)}
+              onToggleTrack={onTrackToggle}
+              onChangeStatus={onStatusChange}
+              name={title}
+            />
+          </div>
+        )}
 
         <BriefActions<FeedItem>
           target={item}
@@ -139,10 +164,14 @@ export function DropsDetailDialog({
   radarIndex = EMPTY_INDEX,
   profile,
   copyStatus,
+  trackerStatus = null,
   logoIndex,
   onCopyBrief,
   onOpenRadar,
   onClose,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
 }: Props) {
   return (
     <ModalDrawer id="drops-detail" labelledBy="drops-detail-title" open={item !== null} onClose={onClose}>
@@ -154,10 +183,13 @@ export function DropsDetailDialog({
             radarIndex={radarIndex}
             profile={profile}
             logoIndex={logoIndex}
-            copyStatus={copyStatus?.target === 'detail' ? copyStatus : null}
+            copyStatus={(copyStatus?.target === 'detail' ? copyStatus : null) ?? trackerStatus}
             onCopyBrief={onCopyBrief}
             onOpenRadar={onOpenRadar}
             onDismiss={dismiss}
+            trackerEntry={trackerEntry}
+            onTrackToggle={onTrackToggle}
+            onStatusChange={onStatusChange}
           />
         )
       }

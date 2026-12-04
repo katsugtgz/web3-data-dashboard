@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { describeStatus } from '../lib/feedStatus';
 import type { NavGroup } from '../hooks/useDashboardTabs';
 import { formatRelativeTime } from '../lib/format';
@@ -14,6 +14,8 @@ interface Props {
   isLiveApi: boolean;
   isStale?: boolean;
   isMarketTab?: boolean;
+  /** The tab shows local state (Tracker): the pill gives the count, not a feed status. */
+  localOnly?: boolean;
   resolvedTheme: 'light' | 'dark';
   onRefresh: () => void;
   onOpenContribution: () => void;
@@ -74,6 +76,7 @@ export function DashboardHeader({
   failed,
   isLiveApi,
   isStale = false,
+  localOnly = false,
   resolvedTheme,
   onRefresh,
   onOpenContribution,
@@ -84,13 +87,20 @@ export function DashboardHeader({
   const headerRef = useRef<HTMLElement>(null);
 
   // Publish the topbar's rendered height so the sticky mobile tab strip sits directly beneath it.
-  useLayoutEffect(() => {
+  useEffect(() => {
     const header = headerRef.current;
     const shell = header?.closest<HTMLElement>('.app-shell');
     if (!header || !shell || typeof ResizeObserver === 'undefined') return;
-    const sync = () => shell.style.setProperty('--topbar-offset', `${header.offsetHeight}px`);
-    sync();
-    const observer = new ResizeObserver(sync);
+    let lastHeight = 0;
+    const observer = new ResizeObserver(entries => {
+      const entry = entries[0];
+      if (!entry) return;
+      const height = Math.round(entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height);
+      if (height > 0 && height !== lastHeight) {
+        lastHeight = height;
+        shell.style.setProperty('--topbar-offset', `${height}px`);
+      }
+    });
     observer.observe(header);
     return () => {
       observer.disconnect();
@@ -124,6 +134,10 @@ export function DashboardHeader({
         <div className="top-controls">
           {isMeta ? (
             <div className="feed-pill">Curated</div>
+          ) : localOnly ? (
+            <div className="feed-pill" role="status">
+              {cardCount} tracked
+            </div>
           ) : (
             <FeedStatusPill
               cardCount={cardCount}

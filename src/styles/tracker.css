@@ -1,0 +1,431 @@
+/* Tracker tab, status controls, and the export dialog. */
+
+.tracker-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+.tracker-status-select,
+.tracker-priority-select,
+.tracker-filter {
+  font: inherit;
+  font-size: var(--text-xs);
+  color: var(--color-text-primary);
+  background-color: var(--color-input-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  padding: 2px var(--spacing-2);
+  cursor: pointer;
+  appearance: none;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 4px center;
+  background-size: 12px;
+  padding-right: 18px;
+}
+
+.tracker-status-select:focus-visible,
+.tracker-priority-select:focus-visible,
+.tracker-filter:focus-visible,
+.tracker-inline-input:focus-visible,
+.tracker-add-task input:focus-visible {
+  outline: var(--focus-outline-width) solid var(--color-accent);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.tracker-status-select.status-pending {
+  background-color: var(--color-background-muted);
+  color: var(--color-text-secondary);
+}
+
+.tracker-status-select.status-ongoing {
+  background-color: var(--color-status-warning-bg);
+  border-color: transparent;
+  color: var(--color-status-warning);
+}
+
+.tracker-status-select.status-done {
+  background-color: var(--color-status-success-bg);
+  border-color: transparent;
+  color: var(--color-status-success);
+}
+
+.tracker-status-select.status-claimed {
+  background-color: var(--color-status-info-bg);
+  border-color: transparent;
+  color: var(--color-status-info);
+}
+
+.tracker-status-select.status-skipped {
+  color: var(--color-text-supporting);
+  opacity: 0.85;
+}
+
+.starbtn.is-tracked {
+  color: var(--color-accent);
+}
+
+/* KPI strip */
+.tracker-kpi-strip {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.tracker-kpi {
+  text-align: left;
+  padding: var(--spacing-3);
+  gap: 2px;
+}
+
+.tracker-kpi .kpi-val {
+  font-size: var(--text-xl);
+}
+
+.tracker-kpi.tone-ongoing {
+  border-left: 3px solid var(--color-status-warning);
+}
+
+.tracker-kpi.tone-done {
+  border-left: 3px solid var(--color-status-success);
+}
+
+.tracker-kpi.tone-claimed {
+  border-left: 3px solid var(--color-status-info);
+}
+
+.tracker-kpi.tone-pending {
+  border-left: 3px solid var(--color-segment-neutral);
+}
+
+@media (max-width: 720px) {
+  .tracker-kpi-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Toolbar */
+.tracker-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  align-items: center;
+  margin: var(--spacing-3) 0;
+  padding: var(--spacing-3);
+  background: var(--color-background-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-card);
+}
+
+.tracker-search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  flex: 1 1 220px;
+  min-width: 180px;
+  padding: 4px var(--spacing-3);
+  background: var(--color-input-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  color: var(--color-text-supporting);
+}
+
+.tracker-search input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+  min-width: 0;
+}
+
+.tracker-search input:focus-visible {
+  outline: none;
+}
+
+/* The wrapper draws the focus ring so the borderless input shows one ring, not two. */
+.tracker-search:focus-within {
+  outline: var(--focus-outline-width) solid var(--color-accent);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.tracker-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+/* Table */
+.tracker-table-wrap {
+  overflow-x: auto;
+}
+
+.tracker-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-sm);
+}
+
+.tracker-table th,
+.tracker-table td {
+  padding: var(--spacing-2) var(--spacing-3);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.tracker-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-background-muted);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-supporting);
+}
+
+.tracker-table tbody tr:hover {
+  background: var(--color-overlay-hover);
+}
+
+.tracker-row.is-skipped {
+  opacity: 0.6;
+}
+
+.tracker-table.hide-telemetry .td-num,
+.tracker-table.hide-telemetry .th-num,
+.tracker-table.hide-telemetry .tracker-updated,
+.tracker-table.hide-telemetry .th-updated {
+  display: none;
+}
+
+.tracker-expand-cell {
+  width: 32px;
+  padding-right: 0;
+}
+
+.tracker-expand-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.tracker-project {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+  white-space: normal;
+}
+
+.tracker-project-name {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.tracker-project-name a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.tracker-project-name a:hover {
+  text-decoration: underline;
+}
+
+.tracker-project-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-supporting);
+}
+
+.tracker-progress-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--color-text-secondary);
+}
+
+.tracker-progress-bar {
+  display: inline-block;
+  width: 56px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-background-muted);
+  overflow: hidden;
+}
+
+.tracker-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+  border-radius: inherit;
+}
+
+.tracker-progress-text {
+  font-size: var(--text-xs);
+  min-width: 34px;
+}
+
+.tracker-inline-input {
+  width: 100%;
+  min-width: 90px;
+  max-width: 220px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: var(--radius-inner);
+  padding: 2px var(--spacing-1);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+}
+
+.tracker-inline-input:hover,
+.tracker-inline-input:focus {
+  border-color: var(--color-border);
+  background: var(--color-input-bg);
+}
+
+.tracker-updated {
+  font-size: var(--text-xs);
+  color: var(--color-text-supporting);
+}
+
+.tracker-actions {
+  display: flex;
+  gap: var(--spacing-1);
+}
+
+/* Checklist sub-row */
+.tracker-detail-row > td {
+  background: var(--color-background-muted);
+  padding: var(--spacing-3) var(--spacing-4);
+  white-space: normal;
+}
+
+.tracker-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+}
+
+.tracker-custom-tasks .task-title {
+  font-weight: 500;
+}
+
+.tracker-task-remove {
+  color: var(--color-text-supporting);
+}
+
+.tracker-add-task {
+  display: inline-flex;
+  gap: var(--spacing-2);
+  align-items: center;
+  max-width: 420px;
+}
+
+.tracker-add-task input {
+  flex: 1;
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 4px var(--spacing-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element);
+  background: var(--color-input-bg);
+  color: var(--color-text-primary);
+}
+
+.tracker-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  justify-content: center;
+  margin-top: var(--spacing-3);
+}
+
+.tracker-foot-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  margin-top: var(--spacing-3);
+}
+
+/* Detail dialog tracker bar */
+.dlg-tracker-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: var(--spacing-2) 0;
+}
+
+/* Export dialog */
+.export-modal-inner {
+  max-width: 560px;
+}
+
+.export-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  padding: var(--spacing-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.export-section h3 {
+  font-size: var(--text-sm);
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.export-section .btn {
+  align-self: flex-start;
+}
+
+.export-tabs {
+  margin: var(--spacing-3) 0;
+  flex-wrap: wrap;
+}
+
+.export-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.export-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.export-field textarea {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  padding: var(--spacing-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element);
+  background: var(--color-input-bg);
+  color: var(--color-text-primary);
+  resize: vertical;
+}
+
+@media (max-width: 720px) {
+  .tracker-table.hide-telemetry .tracker-progress-cell,
+  .tracker-table.hide-telemetry .th-progress {
+    display: none;
+  }
+}

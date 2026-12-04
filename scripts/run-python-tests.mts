@@ -1,5 +1,5 @@
 // Runs the web3-radar-task unittest suite with the first Python 3.9+ interpreter it finds.
-const VERSION_CHECK = 'import sys; SystemExit(0 if sys.version_info >= (3, 9) else 1)';
+const VERSION_CHECK = 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)';
 const INTERPRETERS: Array<[command: string, prefix: string[]]> = [
   ['python3', []],
   ['py', ['-3']],

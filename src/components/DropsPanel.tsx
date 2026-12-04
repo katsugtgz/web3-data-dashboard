@@ -1,5 +1,7 @@
 import { useMemo, type RefObject } from 'react';
 import type { Card, FeedItem } from '../../shared/types';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
+import { trackerKeyForDrop } from '../lib/trackerStorage';
 import { DROPS_PAGE_STEP, type DropsFiltersState } from '../hooks/useDropsFilters';
 import { summarizeDrops, type DropsSummary } from '../lib/dropsSummary';
 import { matchRadarCard } from '../lib/feedDisplay';
@@ -9,7 +11,7 @@ import { summarizeDropMix, type DropMix } from '../lib/viz';
 import { CompactDropsTable } from './CompactDropRow';
 import { DropsFilterDock } from './DropsFilterDock';
 import { FeedCard } from './FeedCard';
-import { CheckCircle2Icon, LayersIcon, ShieldAlertIcon, ShieldCheckIcon, ZapIcon } from './Icons';
+import { CheckCircle2Icon, DownloadIcon, LayersIcon, ShieldAlertIcon, ShieldCheckIcon, ZapIcon } from './Icons';
 import { KpiActivity, MiniBars } from './KpiSparkline';
 import { useViewMode, ViewToggle } from './ViewToggle';
 
@@ -33,6 +35,11 @@ interface Props {
   onSelectDetail: (item: FeedItem) => void;
   onCopyBrief: (item: FeedItem) => void;
   onOpenRadar: (card: Card) => void;
+  trackerEntries?: Readonly<Record<string, TrackerEntry>>;
+  onTrackDrop?: (item: FeedItem) => void;
+  onUntrack?: (key: string) => void;
+  onSetStatus?: (key: string, status: TrackerStatus) => void;
+  onOpenExport?: (scope: 'tracked' | 'filtered' | 'all') => void;
 }
 
 function DropsKpiStrip({
@@ -167,6 +174,10 @@ interface BodyProps {
   onSelectDetail: (item: FeedItem) => void;
   onCopyBrief: (item: FeedItem) => void;
   onOpenRadar: (card: Card) => void;
+  trackerEntries?: Readonly<Record<string, TrackerEntry>>;
+  onTrackDrop?: (item: FeedItem) => void;
+  onUntrack?: (key: string) => void;
+  onSetStatus?: (key: string, status: TrackerStatus) => void;
 }
 
 const EMPTY_INDEX: ReadonlyMap<string, Card> = new Map();
@@ -182,6 +193,10 @@ function DropsBody({
   onSelectDetail,
   onCopyBrief,
   onOpenRadar,
+  trackerEntries,
+  onTrackDrop,
+  onUntrack,
+  onSetStatus,
 }: BodyProps) {
   if (loading && totalCount === 0) {
     return <DropsSkeleton />;
@@ -216,6 +231,10 @@ function DropsBody({
           onDetails={onSelectDetail}
           onCopyBrief={onCopyBrief}
           onOpenRadar={onOpenRadar}
+          trackerEntries={trackerEntries}
+          onTrackDrop={onTrackDrop}
+          onUntrack={onUntrack}
+          onSetStatus={onSetStatus}
         />
       ) : (
         <div className="grid">
@@ -228,6 +247,19 @@ function DropsBody({
               onDetails={onSelectDetail}
               onCopyBrief={onCopyBrief}
               onOpenRadar={onOpenRadar}
+              trackerEntry={trackerEntries?.[trackerKeyForDrop(item, radarIndex)]}
+              onTrackToggle={
+                trackerEntries && onTrackDrop && onUntrack
+                  ? () => {
+                      const key = trackerKeyForDrop(item, radarIndex);
+                      if (trackerEntries[key]) onUntrack(key);
+                      else onTrackDrop(item);
+                    }
+                  : undefined
+              }
+              onStatusChange={
+                onSetStatus ? status => onSetStatus(trackerKeyForDrop(item, radarIndex), status) : undefined
+              }
             />
           ))}
         </div>
@@ -262,6 +294,11 @@ export function DropsPanel({
   onSelectDetail,
   onCopyBrief,
   onOpenRadar,
+  trackerEntries,
+  onTrackDrop,
+  onUntrack,
+  onSetStatus,
+  onOpenExport,
 }: Props) {
   const [view, selectView] = useViewMode(DROPS_VIEW_KEY);
   const summary = useMemo(() => summarizeDrops(filters.visible), [filters.visible]);
@@ -290,7 +327,7 @@ export function DropsPanel({
         )}
       </div>
 
-      <DropsFilterDock filters={filters} searchRef={searchRef} />
+      <DropsFilterDock filters={filters} searchRef={searchRef} loading={loading && totalCount === 0} />
 
       <div className="results-bar">
         <p className="note" role="status" id="drops-search-scope">
@@ -302,6 +339,12 @@ export function DropsPanel({
           {filters.hasAnyFilter && (
             <button type="button" className="link-btn" onClick={filters.resetFilters}>
               Reset filters
+            </button>
+          )}
+          {onOpenExport && (
+            <button type="button" className="chip drops-export-btn" onClick={() => onOpenExport('filtered')}>
+              <DownloadIcon size={13} />
+              <span>Export</span>
             </button>
           )}
           <ViewToggle view={view} onChange={selectView} label="drops" />
@@ -319,6 +362,10 @@ export function DropsPanel({
         onSelectDetail={onSelectDetail}
         onCopyBrief={onCopyBrief}
         onOpenRadar={onOpenRadar}
+        trackerEntries={trackerEntries}
+        onTrackDrop={onTrackDrop}
+        onUntrack={onUntrack}
+        onSetStatus={onSetStatus}
       />
     </section>
   );

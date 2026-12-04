@@ -16,6 +16,8 @@ import { ChainBadge, EntityAvatar, PlatformBadge } from './EntityVisual';
 import { DomainPill } from './DomainPill';
 import { RiskBadge } from './RiskBadge';
 import { describeBrief } from '../lib/agentBrief';
+import { trackerKeyForDrop } from '../lib/trackerStorage';
+import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import {
   ChevronRightIcon,
   CopyIcon,
@@ -23,6 +25,7 @@ import {
   RadarIcon,
   TagIcon,
 } from './Icons';
+import { TrackerStatusControl } from './TrackerStatusControl';
 
 const META_COLUMN: readonly FeedMetaId[] = ['reward', 'cost'];
 
@@ -33,11 +36,24 @@ interface RowProps {
   onDetails: (item: FeedItem) => void;
   onCopyBrief: (item: FeedItem) => void;
   onOpenRadar: (card: Card) => void;
+  trackerEntry?: TrackerEntry;
+  onTrackToggle?: () => void;
+  onStatusChange?: (status: TrackerStatus) => void;
 }
 
 const EMPTY_INDEX: ReadonlyMap<string, Card> = new Map();
 
-function CompactDropRow({ item, logoIndex, radarIndex, onDetails, onCopyBrief, onOpenRadar }: RowProps) {
+function CompactDropRow({
+  item,
+  logoIndex,
+  radarIndex,
+  onDetails,
+  onCopyBrief,
+  onOpenRadar,
+  trackerEntry,
+  onTrackToggle,
+  onStatusChange,
+}: RowProps) {
   const title = formatProjectTitle(item.project);
   const chains = dedupeStrings(item.chains);
   const sources = dedupeFeedSources(item.sources);
@@ -140,6 +156,15 @@ function CompactDropRow({ item, logoIndex, radarIndex, onDetails, onCopyBrief, o
             <RadarIcon size={14} />
           </button>
         )}
+        {onTrackToggle && onStatusChange && (
+          <TrackerStatusControl
+            entry={trackerEntry}
+            tracked={Boolean(trackerEntry)}
+            onToggleTrack={onTrackToggle}
+            onChangeStatus={onStatusChange}
+            name={title}
+          />
+        )}
         {isRisk ? (
           <span className="iconbtn is-blocked" title="Brief blocked: high risk" role="img" aria-label="Brief blocked: high risk">
             <LockIcon size={14} />
@@ -177,6 +202,11 @@ interface TableProps {
   onDetails: (item: FeedItem) => void;
   onCopyBrief: (item: FeedItem) => void;
   onOpenRadar: (card: Card) => void;
+  /** Tracker entries keyed by `trackerKeyForDrop`; absent means untracked. */
+  trackerEntries?: Readonly<Record<string, TrackerEntry>>;
+  onTrackDrop?: (item: FeedItem) => void;
+  onUntrack?: (key: string) => void;
+  onSetStatus?: (key: string, status: TrackerStatus) => void;
 }
 
 /** Dense one-line-per-drop table used by the Compact view. */
@@ -187,6 +217,10 @@ export function CompactDropsTable({
   onDetails,
   onCopyBrief,
   onOpenRadar,
+  trackerEntries,
+  onTrackDrop,
+  onUntrack,
+  onSetStatus,
 }: TableProps) {
   return (
     <div tabIndex={0} role="region" aria-label="Live drops table" className="table-wrap compact-table-wrap">
@@ -210,17 +244,31 @@ export function CompactDropsTable({
           </tr>
         </thead>
         <tbody>
-          {items.map(item => (
-            <CompactDropRow
-              key={item.id}
-              item={item}
-              logoIndex={logoIndex}
-              radarIndex={radarIndex ?? EMPTY_INDEX}
-              onDetails={onDetails}
-              onCopyBrief={onCopyBrief}
-              onOpenRadar={onOpenRadar}
-            />
-          ))}
+          {items.map(item => {
+            const index = radarIndex ?? EMPTY_INDEX;
+            const key = trackerKeyForDrop(item, index);
+            return (
+              <CompactDropRow
+                key={item.id}
+                item={item}
+                logoIndex={logoIndex}
+                radarIndex={index}
+                onDetails={onDetails}
+                onCopyBrief={onCopyBrief}
+                onOpenRadar={onOpenRadar}
+                trackerEntry={trackerEntries?.[key]}
+                onTrackToggle={
+                  trackerEntries && onTrackDrop && onUntrack
+                    ? () => {
+                        if (trackerEntries[key]) onUntrack(key);
+                        else onTrackDrop(item);
+                      }
+                    : undefined
+                }
+                onStatusChange={onSetStatus ? status => onSetStatus(key, status) : undefined}
+              />
+            );
+          })}
         </tbody>
       </table>
     </div>

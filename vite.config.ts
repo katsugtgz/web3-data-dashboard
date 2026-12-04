@@ -7,7 +7,7 @@ import { createDevLocalhostCspPlugin } from './src/lib/devCsp';
 
 const BASE = process.env.VITE_BASE || (process.env.GITHUB_ACTIONS ? '/web3-data-dashboard/' : '/');
 
-function buildPrefetchScript(base: string): string {
+export function buildPrefetchScript(base: string): string {
   const urls = {
     feed: `${base}data/feed.json`,
     airdrops: `${base}data/airdrops.json`,
@@ -20,12 +20,36 @@ function buildPrefetchScript(base: string): string {
     '    return fetch(url).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });',
     '  }',
     "  var tab = location.hash.slice(1).split('?')[0];",
-    `  var markets = ${JSON.stringify(TABS.filter(t => !['drops','airdrops','meta'].includes(t.id)).map(t => t.id))};`,
+    `  var markets = ${JSON.stringify(TABS.filter(t => !['drops','airdrops','meta','tracker'].includes(t.id)).map(t => t.id))};`,
     "  var key = tab === 'meta' ? null : tab === 'airdrops' ? 'airdrops' : markets.includes(tab) ? 'markets' : 'feed';",
+    // The Tracker reads both radar feeds.
+    "  if (tab === 'tracker') return { feed: load(u.feed), airdrops: load(u.airdrops) };",
     '  return key ? { [key]: load(u[key]) } : {};',
     `})(${JSON.stringify(urls)});`,
     '',
   ].join('\n');
+}
+
+/**
+ * Injects the deferred snapshot prefetch script after any CSP meta tag and before
+ * the module entry script so it never blocks rendering yet always populates
+ * `window.__RADAR_PREFETCH__` before app startup.
+ */
+export function injectPrefetchScriptTag(html: string, base: string): string {
+  const tag = `<script src="${base}prefetch-static.js" defer></script>`;
+  const headCloseIdx = html.search(/<\/head>/i);
+  const headSlice = headCloseIdx >= 0 ? html.slice(0, headCloseIdx) : html;
+  const cspMatch = /<meta\b[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>/i.exec(headSlice);
+  const searchStart = cspMatch ? cspMatch.index + cspMatch[0].length : 0;
+  const moduleMatch = /<script\b[^>]*\btype=["']module["']/i.exec(headSlice.slice(searchStart));
+  if (moduleMatch) {
+    const insertAt = searchStart + moduleMatch.index;
+    return `${html.slice(0, insertAt)}${tag}\n  ${html.slice(insertAt)}`;
+  }
+  if (headCloseIdx >= 0) {
+    return `${html.slice(0, headCloseIdx)}  ${tag}\n${html.slice(headCloseIdx)}`;
+  }
+  return `${tag}\n${html}`;
 }
 
 function prefetchStaticSnapshots(): Plugin {
@@ -60,15 +84,9 @@ function prefetchStaticSnapshots(): Plugin {
         source: buildPrefetchScript(resolvedBase),
       });
     },
-    transformIndexHtml() {
-      if (!isStatic) return [];
-      return [
-        {
-          tag: 'script',
-          attrs: { src: `${resolvedBase}prefetch-static.js` },
-          injectTo: 'head',
-        },
-      ];
+    transformIndexHtml(html) {
+      if (!isStatic) return html;
+      return injectPrefetchScriptTag(html, resolvedBase);
     },
   };
 }

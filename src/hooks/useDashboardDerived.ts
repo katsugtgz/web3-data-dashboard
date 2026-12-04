@@ -20,6 +20,8 @@ export interface DashboardHeaderDerivedInput {
   airdropsFailed?: boolean;
   airdropsIsLiveApi?: boolean;
   cardsCount: number;
+  /** Entries in the tracker store; the Tracker tab has no feed to describe. */
+  trackerCount?: number;
   now?: number;
 }
 
@@ -50,6 +52,7 @@ export function deriveDashboardHeaderState(input: DashboardHeaderDerivedInput): 
     airdropsFailed = false,
     airdropsIsLiveApi = false,
     cardsCount,
+    trackerCount,
     now = Date.now(),
   } = input;
 
@@ -74,6 +77,18 @@ export function deriveDashboardHeaderState(input: DashboardHeaderDerivedInput): 
       headerFailed: airdropsFailed,
       headerIsLiveApi: airdropsIsLiveApi,
       headerStale: stale,
+      isMarketTab: false,
+    };
+  }
+
+  // The Tracker is local state; the header pill reports the tracked count instead of a feed status.
+  if (tab === 'tracker') {
+    return {
+      totalCount: trackerCount ?? 0,
+      headerFetchedAt: null,
+      headerFailed: false,
+      headerIsLiveApi: false,
+      headerStale: false,
       isMarketTab: false,
     };
   }
