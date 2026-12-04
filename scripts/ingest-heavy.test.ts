@@ -433,6 +433,7 @@ test('skips optional feeds whose manifest exceeds D1 statement limit without abo
     source: 'ASSO7878',
   }));
   const executedSqls: string[] = [];
+  const logs: string[] = [];
   const res = await runHeavyIngest({
     nowMs: 1_800_000_000_000,
     dryRun: false,
@@ -449,12 +450,13 @@ test('skips optional feeds whose manifest exceeds D1 statement limit without abo
     executeSqlFile: async sqlPath => {
       executedSqls.push(await readFile(sqlPath, 'utf8'));
     },
-    log: () => {},
+    log: msg => logs.push(msg),
   });
 
   expect(res.okKeys).toEqual(['markets:defi', 'markets:yields']);
   expect(res.failedKeys).toEqual([]);
   expect(executedSqls.length).toBe(3);
+  expect(logs.some(l => l.includes('ok=2, errorTelemetry=1'))).toBe(true);
 
   const { sqlite } = createTestD1();
   for (const sql of executedSqls) sqlite.exec(sql);

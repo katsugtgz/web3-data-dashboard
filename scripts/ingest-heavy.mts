@@ -254,8 +254,9 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
   statements.forEach((sql, i) => log(`D1 statement ${i+1}: ${Buffer.byteLength(sql, 'utf8')} UTF-8 bytes`));
 
   if (dryRun) {
+    const errorTelemetryKeys = batches.filter(b => !b.isSuccess).map(b => b.key);
     log(
-      `Dry-run complete (skipping D1 remote write; would execute ${statements.length} statements: ok=[${okKeys.join(', ')}], failed=[${failedKeys.map(f => f.key).join(', ')}]).`,
+      `Dry-run complete (skipping D1 remote write; would execute ${statements.length} statements: ok=[${okKeys.join(', ')}], errorTelemetry=[${errorTelemetryKeys.join(', ')}], requiredFailed=[${failedKeys.map(f => f.key).join(', ')}]).`,
     );
   } else {
     // known_domains is NOT touched here: without the surf input this loop
@@ -281,12 +282,14 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
     process.once('SIGTERM', onSigTerm);
 
     try {
+      let errorTelemetryWrites = 0;
       for (let i = 0; i < batches.length; i++) {
         const batch = batches[i];
         const sqlPath = join(tmpDir, `ingest-${i}.sql`);
         await writeFile(sqlPath, batch.statements.join('\n'), 'utf8');
         try {
           await executeSqlFile(sqlPath);
+          if (!batch.isSuccess) errorTelemetryWrites++;
         } catch (err) {
           const errMsg = formatErrorMessage(err);
           const idx = okKeys.indexOf(batch.key);
@@ -300,7 +303,7 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
           }
         }
       }
-      log(`Updated snapshots in remote D1 (ok=${okKeys.length}, errorTelemetry=${failedKeys.length}).`);
+      log(`Updated snapshots in remote D1 (ok=${okKeys.length}, errorTelemetry=${errorTelemetryWrites}).`);
     } finally {
       process.off('SIGINT', onSigInt);
       process.off('SIGTERM', onSigTerm);
