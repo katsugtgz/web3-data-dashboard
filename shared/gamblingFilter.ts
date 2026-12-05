@@ -371,6 +371,10 @@ export const GAMBLING_TEXT_RE =
 const GAMBLING_NEGATION_RE =
   /\bno\s+(?:\w+\s+){0,2}(?:wager\w*|deposits?|bets?|buy[- ]?ins?|house\s+edge)\b/gi;
 
+function isMyAgeTimeTower(text: string): boolean {
+  return /\btime\s+tower\b/i.test(text) && /\bmy\s+age\b|@(?:appmyage|myageapp)\b|\$AGE\b/i.test(text);
+}
+
 /**
  * Counts how many separate lines of a text match the gambling vocabulary.
  * Digest posts (16+ drops per message) need line-level attribution so a
@@ -387,14 +391,17 @@ export function countGamblingTextLines(text?: string | null): number {
 
 /**
  * Whole-post gambling verdict that is digest-aware: a LONG text (>600 chars)
- * is only gambling when its own identity is gambling (project name, domain,
- * or a gambling destination URL) or when 2+ separate lines carry gambling
- * vocabulary. Short posts keep the strict whole-text verdict.
+ * is only gambling when its identity or headline identifies a gambling
+ * product or when 2+ separate lines carry gambling vocabulary. Short posts
+ * keep the strict whole-text verdict.
  */
 export function isGamblingPostDigestAware(input: GamblingPostInput): boolean {
   const whole = isGamblingPost(input);
   if (!whole || !input.text || input.text.length <= 600) return whole;
   if (isGamblingPost({ project: input.project, domain: input.domain, text: '', urls: input.urls })) return true;
+  // Time Tower announcements can be long. A match in the opening line
+  // identifies the subject, while a mention inside a roundup counts as one line.
+  if (isMyAgeTimeTower(input.text.trimStart().split(/\r?\n/, 1)[0] ?? '')) return true;
   return countGamblingTextLines(input.text) >= 2;
 }
 
@@ -525,7 +532,7 @@ export function isGamblingText(text?: string | null): boolean {
   // A negated mention ("no wagering", "no deposits") states the opposite of a
   // gambling promo — strip those clauses before matching.
   const stripped = text.replace(GAMBLING_NEGATION_RE, ' ');
-  return GAMBLING_TEXT_RE.test(stripped) || GAMBLING_CJK_RE.test(stripped);
+  return GAMBLING_TEXT_RE.test(stripped) || GAMBLING_CJK_RE.test(stripped) || isMyAgeTimeTower(stripped);
 }
 
 export function isGamblingProjectName(name?: string | null): boolean {
