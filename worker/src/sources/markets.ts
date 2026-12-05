@@ -26,6 +26,7 @@ const DEFAULT_URLS = {
     'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1&sparkline=false&price_change_percentage=24h',
   coingeckoCategories:
     'https://api.coingecko.com/api/v3/coins/categories?order=market_cap_change_24h_desc',
+  coingeckoTrending: 'https://api.coingecko.com/api/v3/search/trending',
   coinloreTickers: 'https://api.coinlore.net/api/tickers/?start=0&limit=50',
   okxTickers: 'https://www.okx.com/api/v5/market/tickers?instType=SPOT',
   coinpaprikaTickers: 'https://api.coinpaprika.com/v1/tickers?quotes=USD',
@@ -487,14 +488,63 @@ export function normalizeTrendingRows(items: DexTokenEntry[]): MarketRow[] {
   });
 }
 
+interface CgTrendingCoin {
+  id?: string;
+  name?: string;
+  symbol?: string;
+  thumb?: string;
+  data?: { price?: number; price_change_percentage_24h?: { usd?: number } };
+}
+
+async function fetchCoinGeckoTrendingSection(nowMs: number): Promise<MarketSection> {
+  const payload = await fetchJson<{ coins?: { item?: CgTrendingCoin }[] }>(DEFAULT_URLS.coingeckoTrending);
+  const rows: MarketRow[] = [];
+  const entries = Array.isArray(payload?.coins) ? payload.coins : [];
+  for (const entry of entries) {
+    const coin = entry?.item;
+    if (typeof coin?.id !== 'string' || !coin.id.trim()) continue;
+    const name = typeof coin.name === 'string' ? stripOrTranslateCjk(coin.name) : '';
+    const symbol = typeof coin.symbol === 'string' ? stripOrTranslateCjk(coin.symbol).toUpperCase() : '';
+    if (!name && !symbol) continue;
+    const label = name && symbol ? `${name} (${symbol})` : name || symbol;
+    const price = usdSort(finiteOrNull(coin.data?.price));
+    const change = finiteOrNull(coin.data?.price_change_percentage_24h?.usd);
+    const icon = safeHttpsUrl(coin.thumb);
+    rows.push({
+      id: coin.id,
+      cells: [label, fmtPrice(price ?? 0), fmtPct(change)],
+      sortValues: [label, price, change],
+      href: `https://www.coingecko.com/en/coins/${encodeURIComponent(coin.id)}`,
+      ...(icon ? { icon } : {}),
+    });
+  }
+  if (!rows.length) throw new Error('Empty CoinGecko trending feed');
+  return {
+    id: 'trending',
+    title: 'Trending Tokens',
+    blurb: 'Coins with the most CoinGecko searches in the last 24 hours.',
+    cols: ['Token', 'Price', '24h'],
+    rows,
+    source: 'CoinGecko',
+    sourceUrl: 'https://www.coingecko.com',
+    fetchedAt: nowMs,
+    stale: false,
+  };
+}
+
 export async function fetchTrendingSection(nowMs = Date.now(), urls: MarketUrls = {}): Promise<MarketSection> {
-  const [boosts, profiles] = await Promise.all([
+  // Either DexScreener endpoint can supply rows for the current refresh.
+  const results = await Promise.allSettled([
     fetchJson<DexTokenEntry[]>(urls.dexBoosts ?? DEFAULT_URLS.dexBoosts),
-    fetchJson<DexTokenEntry[]>(urls.dexProfiles ?? DEFAULT_URLS.dexProfiles).catch(() => [] as DexTokenEntry[]),
+    fetchJson<DexTokenEntry[]>(urls.dexProfiles ?? DEFAULT_URLS.dexProfiles),
   ]);
+  const entries = results.flatMap(result =>
+    result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : [],
+  );
   const merged = new Map<string, DexTokenEntry>();
-  for (const entry of [...(Array.isArray(boosts) ? boosts : []), ...(Array.isArray(profiles) ? profiles : [])]) {
-    if (!entry.chainId || !entry.tokenAddress) continue;
+  for (const entry of entries) {
+    if (typeof entry?.chainId !== 'string' || !entry.chainId.trim() ||
+        typeof entry.tokenAddress !== 'string' || !entry.tokenAddress.trim()) continue;
     const key = `${entry.chainId}:${entry.tokenAddress.toLowerCase()}`;
     const prev = merged.get(key);
     if (!prev) {
@@ -523,7 +573,17 @@ export async function fetchTrendingSection(nowMs = Date.now(), urls: MarketUrls 
     }
   }
   const items = [...merged.values()].slice(0, 30);
-  if (items.length === 0) throw new Error('Empty DexScreener feed');
+  if (items.length === 0) {
+    try {
+      return await fetchCoinGeckoTrendingSection(nowMs);
+    } catch (err) {
+      const dexErrors = results
+        .filter(result => result.status === 'rejected')
+        .map(result => errorSummary(result.reason));
+      const dexFailure = dexErrors.join('; ') || 'Empty DexScreener feed';
+      throw new Error(`${dexFailure}; ${errorSummary(err)}`);
+    }
+  }
 
   return {
     id: 'trending',
