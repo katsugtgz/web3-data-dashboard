@@ -1,0 +1,22 @@
+worker/src/sources/markets.ts
+  s_30ed138b8d31bd::t_a7c01c44fa6d16 29,491-502,505-534,536-537,539,541-543,545-547,576-586
+  s_30ed138b8d31bd::t_6324f1f79602c6 503-504
+worker/test/markets.test.ts
+  s_30ed138b8d31bd::t_12709f5e6fb2f9 168-233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "60f6e25ac76f35bf93c5f652b6104218e590cc06",
+  "prompts": {},
+  "sessions": {
+    "s_30ed138b8d31bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24320-2b9b-7ed2-bcd5-d16a482f8a0c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
