@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TYPE_MAP, TYPES } from '../../shared/constants';
-import { findGamblingAirdropViolations } from '../../shared/gamblingFilter';
+import { findGamblingAirdropViolations, isGamblingPost, isGamblingPostDigestAware } from '../../shared/gamblingFilter';
 import type { AirdropFeed, Card, FeedResponse } from '../../shared/types';
 import { checkNoGamblingInDir } from '../../scripts/check-no-gambling.mts';
 import worker from '../src/index';
@@ -196,6 +196,45 @@ describe('gambling / betting / casino end-to-end hard filters', () => {
     // Clean staking / testnet drop must still pass
     const cleanPost = parseDropPost('Aztec testnet & staking airdrop live! Claim faucet at https://testnet.stake.aztec.network/faucet');
     expect(cleanPost.isRelevantDrop).toBe(true);
+  });
+
+  test('classifies the public My Age Time Tower announcement as gambling', () => {
+    // https://t.me/AppMyAge/172
+    const text = `The first $AGE game is live in My Age: Time Tower. Eight floors, one cracked glass on each, and wins of up to x248.
+
+Pick a stake from 1,000 to 10,000 $AGE and start climbing. Every floor has hourglasses, and the glass of one of them is cracked. Pick a whole one, and you climb higher while your win grows. Pick the cracked one, and your stake burns.
+
+You can take your win on any floor, or risk it and keep climbing. The top floor pays out automatically.
+
+There are two modes. In Normal, each floor has three hourglasses and the top pays x24.86. In Risky, there are two, and the top pays x248.
+
+Part of all the $AGE staked in the tower burns, so the more players climb it, the fewer tokens remain in circulation by the listing.
+
+Play in @MyAgeApp : Games on the Home screen.`;
+    const urls = ['https://t.me/MyAgeApp'];
+    const input = { text, urls };
+
+    expect(classifyDropRelevance({ ...input, taskTypes: ['stake'] })).toEqual({
+      isDrop: false,
+      reason: 'gambling-or-betting',
+    });
+    expect(isGamblingPost(input)).toBe(true);
+  });
+
+  test('keeps ordinary staking and a roundup with a single Time Tower mention', () => {
+    const text = 'Stake ETH in the Aztec validator pool to earn airdrop rewards.';
+    const url = 'https://stake.aztec.network/';
+    expect(parseDropPost(text, [url]).isRelevantDrop).toBe(true);
+    expect(isGamblingPostDigestAware({
+      text: 'My Age staking update: lock $AGE for 30 days to earn validator rewards.',
+      urls: ['https://t.me/MyAgeApp'],
+    })).toBe(false);
+    expect(isGamblingPostDigestAware({
+      text: 'Explore Time Tower, a free puzzle game.',
+    })).toBe(false);
+
+    const roundup = ['Weekly roundup', 'My Age: Time Tower is live', text.repeat(12)].join('\n');
+    expect(isGamblingPostDigestAware({ text: roundup })).toBe(false);
   });
 
   test('live Worker /airdrops.json and /feed.json strip stale pre-deploy gambling entries at read time', async () => {
