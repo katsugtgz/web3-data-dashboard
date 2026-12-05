@@ -165,6 +165,72 @@ describe('market row sort contract', () => {
 
   });
 
+  test('keeps fresh DexScreener profiles when boosts are rate limited', async () => {
+    const prevFetch = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.endsWith('/boosts')) return new Response('', { status: 429 });
+      return Response.json([{ chainId: 'solana', tokenAddress: 'test-token' }]);
+    }) as typeof fetch;
+
+    try {
+      const now = 1_700_000_000_000;
+      const section = await fetchTrendingSection(now, {
+        dexBoosts: 'https://mock.test/boosts',
+        dexProfiles: 'https://mock.test/profiles',
+      });
+      expect(section).toMatchObject({ source: 'DexScreener', fetchedAt: now, stale: false });
+      expect(section.rows.map(row => row.cells)).toEqual([['test-token', 'Solana', 'Profile', '—']]);
+      expect(calls).toEqual(['https://mock.test/boosts', 'https://mock.test/profiles']);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('uses real CoinGecko trending rows when both DexScreener endpoints are limited', async () => {
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (!String(input).endsWith('/search/trending')) return new Response('', { status: 429 });
+      return Response.json({ coins: [
+        { item: { id: 'solana', name: 'Solana', symbol: 'SOL', data: { price: 123.45, price_change_percentage_24h: { usd: -2.5 } } } },
+        { item: { name: 'Missing id' } },
+      ] });
+    }) as typeof fetch;
+
+    try {
+      const now = 1_700_000_000_000;
+      const section = await fetchTrendingSection(now);
+      expect(section).toMatchObject({
+        id: 'trending', source: 'CoinGecko', fetchedAt: now, stale: false,
+        cols: ['Token', 'Price', '24h'],
+      });
+      expect(section.rows).toEqual([{
+        id: 'solana',
+        cells: ['Solana (SOL)', '$123.45', '-2.50%'],
+        sortValues: ['Solana (SOL)', 123.45, -2.5],
+        href: 'https://www.coingecko.com/en/coins/solana',
+      }]);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('reports the upstream failure when trending has no usable data from either provider', async () => {
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      String(input).endsWith('/search/trending')
+        ? Response.json({ coins: [] })
+        : new Response('', { status: 429 })) as typeof fetch;
+
+    try {
+      await expect(fetchTrendingSection()).rejects.toThrow(/HTTP 429.*Empty CoinGecko trending feed/);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
   test('fetchCryptoSection uses CoinGecko -> CoinLore -> OKX -> CoinPaprika -> Binance fallback chain, usdSort anchors, CJK strip, and body cancel', async () => {
     const prevFetch = globalThis.fetch;
     const prevWarn = console.warn;
