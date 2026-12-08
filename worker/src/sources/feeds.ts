@@ -893,17 +893,46 @@ interface GalxeCampaign {
   } | null;
 }
 
+interface GalxeSpaceIdentity {
+  spaceId: string | undefined;
+  cleanAlias: string;
+  cleanName: string;
+  spaceKey: string;
+  questSlug: string;
+}
+
+function normalizeGalxeSpaceIdentity(space: NonNullable<GalxeCampaign['space']>): GalxeSpaceIdentity {
+  const rawId: unknown = space.id;
+  const trimmedId = typeof rawId === 'string' ? rawId.trim() : '';
+  const spaceId =
+    trimmedId.length > 0
+      ? trimmedId
+      : typeof rawId === 'number' && Number.isFinite(rawId)
+        ? String(rawId)
+        : undefined;
+  const cleanAlias = typeof space.alias === 'string' ? stripOrTranslateCjk(space.alias).trim() : '';
+  const cleanName = typeof space.name === 'string' ? stripOrTranslateCjk(space.name).trim() : '';
+  const spaceKey = spaceId ?? (cleanAlias || cleanName);
+  const questSlug = cleanAlias || spaceKey;
+  return { spaceId, cleanAlias, cleanName, spaceKey, questSlug };
+}
+
 export function parseGalxeCampaigns(raw: unknown, nowMs = Date.now()): ParsedFeedPost[] {
   const list = (raw as { data?: { campaigns?: { list?: GalxeCampaign[] } } } | null)?.data?.campaigns?.list;
   const out: ParsedFeedPost[] = [];
   if (!Array.isArray(list)) return out;
 
-  for (const c of list) {
-    if (!c?.id || !c.name || !c.space) continue;
-    if (c.space.isVerified !== true) continue;
+  for (const rawItem of list as unknown[]) {
+    if (!isPlainObject(rawItem)) continue;
+    const c = rawItem as GalxeCampaign;
+    const space = c.space;
+    if (typeof c.id !== 'string' || !c.id || typeof c.name !== 'string' || !c.name || !isPlainObject(space)) continue;
+    if (space.isVerified !== true) continue;
     if (c.status !== 'Active') continue;
     // Strict spam gate: require >= 10,000 verified space followers.
-    if (typeof c.space.followersCount !== 'number' || c.space.followersCount < 10_000) continue;
+    if (typeof space.followersCount !== 'number' || !Number.isFinite(space.followersCount) || space.followersCount < 10_000) {
+      continue;
+    }
 
     const startSec = Number(c.startTime);
     if (!Number.isFinite(startSec) || startSec <= 0) continue;
@@ -917,14 +946,14 @@ export function parseGalxeCampaigns(raw: unknown, nowMs = Date.now()): ParsedFee
     const { id, legacyId } = normalizePostIdPair(c.id);
     if (!id) continue;
 
-    const cleanAlias = stripOrTranslateCjk(c.space.alias ?? '');
-    const spaceName = stripOrTranslateCjk(c.space.name ?? '') || cleanAlias || 'Galxe Space';
+    const { spaceId, cleanAlias, cleanName } = normalizeGalxeSpaceIdentity(space);
+    const spaceName = cleanName || cleanAlias || 'Galxe Space';
     const campaignName = stripOrTranslateCjk(c.name) || 'Verified Campaign';
-    const spaceSlug = cleanAlias || c.space.id || '';
+    const spaceSlug = cleanAlias || spaceId || '';
     if (!spaceSlug) continue;
 
     const postUrl = `https://app.galxe.com/quest/${encodeURIComponent(spaceSlug)}/${encodeURIComponent(c.id)}`;
-    const chainLabel = c.chain ? GALXE_CHAIN_NAMES[c.chain.toUpperCase()] : undefined;
+    const chainLabel = typeof c.chain === 'string' ? GALXE_CHAIN_NAMES[c.chain.toUpperCase()] : undefined;
     const chainSuffix = chainLabel ? ` on ${chainLabel}` : '';
     const text = `${spaceName} — ${campaignName} (Galxe verified quest${chainSuffix})`;
 
@@ -1008,13 +1037,19 @@ export function parseGalxeCampaignsToAirdropFeed(raw: unknown, nowMs = Date.now(
   type QualifiedCampaign = GalxeCampaign & { id: string; participants: { participantsCount: number } };
   const candidates: QualifiedCampaign[] = [];
   for (const item of list) {
-    if (!item || typeof item !== 'object') continue;
+    if (!isPlainObject(item)) continue;
     const c = item as GalxeCampaign;
     const space = c.space;
-    if (typeof c.id !== 'string' || !c.id || !space || space.isVerified !== true) continue;
+    if (typeof c.id !== 'string' || !c.id || !isPlainObject(space) || space.isVerified !== true) continue;
     if (c.status !== 'Active' || typeof c.type !== 'string' || GALXE_CURATED_SKIP_TYPES.has(c.type)) continue;
-    if (typeof space.followersCount !== 'number' || space.followersCount < GALXE_CURATED_MIN_FOLLOWERS) continue;
-    const name = stripOrTranslateCjk(c.name ?? '').trim();
+    if (
+      typeof space.followersCount !== 'number' ||
+      !Number.isFinite(space.followersCount) ||
+      space.followersCount < GALXE_CURATED_MIN_FOLLOWERS
+    ) {
+      continue;
+    }
+    const name = typeof c.name === 'string' ? stripOrTranslateCjk(c.name).trim() : '';
     if (!name) continue;
     const participants = c.participants?.participantsCount;
     if (typeof participants !== 'number' || !Number.isFinite(participants) || participants < GALXE_CURATED_MIN_PARTICIPANTS) {
@@ -1034,16 +1069,14 @@ export function parseGalxeCampaignsToAirdropFeed(raw: unknown, nowMs = Date.now(
   for (const c of candidates) {
     if (cards.length >= GALXE_CURATED_MAX_CARDS) break;
     const space = c.space!;
-    const spaceKey = String(space.id ?? space.alias ?? space.name ?? '');
-    const questSlug = stripOrTranslateCjk(space.alias ?? '').trim() || spaceKey;
+    const { spaceId, cleanAlias, cleanName, spaceKey, questSlug } = normalizeGalxeSpaceIdentity(space);
     if (!questSlug) continue;
     if ((perSpace.get(spaceKey) ?? 0) >= GALXE_CURATED_MAX_PER_SPACE) continue;
     perSpace.set(spaceKey, (perSpace.get(spaceKey) ?? 0) + 1);
 
     const participants = c.participants.participantsCount;
-    const campaignName = stripOrTranslateCjk(c.name ?? '').trim();
-    const projectName =
-      stripOrTranslateCjk(space.name ?? '').trim() || stripOrTranslateCjk(space.alias ?? '').trim() || campaignName;
+    const campaignName = stripOrTranslateCjk(c.name as string).trim();
+    const projectName = cleanName || cleanAlias || campaignName;
     const questUrl = `https://app.galxe.com/quest/${encodeURIComponent(questSlug)}/${encodeURIComponent(c.id)}`;
     const projectSite = galxeProjectSite(space.links);
     const isProjectSite = Boolean(projectSite && isCleanProjectDomain(projectSite, projectName));
@@ -1066,12 +1099,12 @@ export function parseGalxeCampaignsToAirdropFeed(raw: unknown, nowMs = Date.now(
     cards.push({
       r: cards.length + 1,
       n: projectName,
-      id: `galxe:${space.id ?? slugify(spaceKey)}`,
+      id: `galxe:${spaceId ?? slugify(spaceKey)}`,
       t: null,
       g: grade,
       b: ['live'],
       x: null,
-      img: safeHttpsUrl(space.thumbnail) ?? '',
+      img: typeof space.thumbnail === 'string' ? (safeHttpsUrl(space.thumbnail) ?? '') : '',
       f: '—',
       raiseNum: 0,
       tk: '1/1',
@@ -1580,22 +1613,104 @@ export async function fetchWpCalendarAirdrops(
   return feed;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function extractGalxeGraphqlError(errors: unknown): string | null {
+  if (errors == null) return null;
+  if (Array.isArray(errors)) {
+    if (errors.length === 0) return null;
+    const first = errors[0];
+    if (isPlainObject(first) && typeof first.message === 'string' && first.message.trim()) {
+      return first.message;
+    }
+    return 'GraphQL error';
+  }
+  if (typeof errors === 'string' && errors.trim()) return errors;
+  if (isPlainObject(errors) && typeof errors.message === 'string' && errors.message.trim()) {
+    return errors.message;
+  }
+  return 'GraphQL error';
+}
+
+const GALXE_NUMERIC_EPOCH_RE = /^-?\d+(?:\.\d+)?$/;
+
+function isValidGalxeStartTime(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return GALXE_NUMERIC_EPOCH_RE.test(trimmed) && Number.isFinite(Number(trimmed));
+  }
+  return false;
+}
+
+function isGalxeCampaignRecord(item: unknown): boolean {
+  if (!isPlainObject(item)) return false;
+  if (typeof item.id !== 'string' || item.id.trim().length === 0) return false;
+  if (typeof item.name !== 'string') return false;
+  if (typeof item.status !== 'string' || item.status.trim().length === 0) return false;
+  if (typeof item.type !== 'string' || item.type.trim().length === 0) return false;
+  if (!isValidGalxeStartTime(item.startTime)) return false;
+  if (!isPlainObject(item.space) || typeof item.space.isVerified !== 'boolean') return false;
+  if (
+    item.space.followersCount !== undefined &&
+    item.space.followersCount !== null &&
+    (typeof item.space.followersCount !== 'number' || !Number.isFinite(item.space.followersCount))
+  ) {
+    return false;
+  }
+  if (item.participants !== undefined && item.participants !== null) {
+    if (!isPlainObject(item.participants) || !('participantsCount' in item.participants)) return false;
+    const count = item.participants.participantsCount;
+    if (count !== null && (typeof count !== 'number' || !Number.isFinite(count))) return false;
+  }
+  return true;
+}
+
 async function fetchGalxeTrendingRaw(url: string): Promise<unknown> {
-  const raw = (await fetchJsonWithTimeout(url, {
+  const raw = await fetchJsonWithTimeout(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query: GALXE_TRENDING_QUERY }),
-  })) as { errors?: unknown; data?: unknown } | null;
-  if (!raw || (Array.isArray(raw.errors) && raw.errors.length > 0) || raw.data == null) {
-    const firstErr =
-      Array.isArray(raw?.errors) && raw.errors.length > 0
-        ? typeof (raw.errors[0] as { message?: unknown })?.message === 'string'
-          ? (raw.errors[0] as { message: string }).message
-          : 'GraphQL error'
-        : 'Missing data payload';
-    throw new Error(`Galxe GraphQL error: ${firstErr}`);
+  });
+  if (!isPlainObject(raw)) {
+    throw new Error('Galxe GraphQL error: Missing data payload');
   }
-  return raw;
+  const errMsg = extractGalxeGraphqlError(raw.errors);
+  if (errMsg !== null) {
+    throw new Error(`Galxe GraphQL error: ${errMsg}`);
+  }
+  if (raw.data == null) {
+    throw new Error('Galxe GraphQL error: Missing data payload');
+  }
+  if (!isPlainObject(raw.data)) {
+    throw new Error('Galxe GraphQL error: Malformed data payload');
+  }
+  if (!isPlainObject(raw.data.campaigns)) {
+    throw new Error('Galxe GraphQL error: Missing campaigns payload');
+  }
+  const list = raw.data.campaigns.list;
+  if (!Array.isArray(list)) {
+    throw new Error('Galxe GraphQL error: Missing campaigns.list array');
+  }
+  const validList = list.filter(isGalxeCampaignRecord);
+  if (list.length > 0 && validList.length === 0) {
+    throw new Error('Galxe GraphQL error: Malformed campaign entries');
+  }
+  if (validList.length === list.length) {
+    return raw;
+  }
+  return {
+    ...raw,
+    data: {
+      ...raw.data,
+      campaigns: {
+        ...raw.data.campaigns,
+        list: validList,
+      },
+    },
+  };
 }
 
 /** Resolves with zero cards (not an error) when no trending campaign passes the high-signal gate. */

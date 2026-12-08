@@ -16,7 +16,11 @@ describe('worker/sources.json registry', () => {
     expect(enabledTg.length).toBe(37);
     expect(enabledX.length).toBe(30);
     expect(enabledSheet.length).toBe(2);
-    expect(enabledFeed.length).toBe(8);
+    expect(enabledFeed.length).toBe(7);
+
+    // Galxe Quest wound down (campaigns ended Dec 5, 2026); feed stays registered but disabled.
+    const galxeFeed = validated.find(s => s.platform === 'feed' && s.handle === 'galxe_trending');
+    expect(galxeFeed?.enabled).toBe(false);
 
     // Pure news/wire/whale-bot/newsletter/blog channels must stay disabled.
     const disabledHandles = new Set(disabledTg.map(d => d.handle));

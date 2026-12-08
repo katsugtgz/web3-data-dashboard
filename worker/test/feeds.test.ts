@@ -1938,7 +1938,7 @@ describe('structured curated enrichment (Pendle, Merkl, AirdropAlert active aird
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
     try {
-      globalThis.fetch = (async () => json({ data: { campaigns: { list: [{ id: 'GCx', name: 'Quiet', space: { isVerified: true, followersCount: 12 } }] } } })) as unknown as typeof fetch;
+      globalThis.fetch = (async () => json({ data: { campaigns: { list: [{ id: 'GCx', name: 'Quiet', type: 'Points', status: 'Active', startTime: Math.floor(NOW / 1000), space: { isVerified: true, followersCount: 12 } }] } } })) as unknown as typeof fetch;
       const quiet = await fetchGalxeCampaignsToAirdropFeed('https://galxe.test/query', NOW);
       expect(quiet.cards).toEqual([]);
 

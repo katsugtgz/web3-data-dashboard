@@ -1,5 +1,3 @@
-import { URL_SHORTENERS } from '../safety/shorteners';
-
 /** Social / messaging platforms — never a project's canonical domain. */
 export const SOCIAL_PLATFORM_DOMAINS = new Set<string>([
   't.me',
@@ -257,6 +255,115 @@ export const BENIGN_DNS_IPS = new Set<string>([
 /** App-wrapper domains whose first subdomain label identifies the project (e.g. topnod.onelink.me). */
 const SUBDOMAIN_PROJECT_WRAPPERS = new Set<string>(['onelink.me', 'gitbook.io']);
 
+/** Dedicated outbound redirect-wrapper hosts that are never a project's own destination. */
+const REDIRECT_WRAPPER_HOSTS = new Set<string>([
+  'knto.cc',
+  'l.facebook.com',
+  'lm.facebook.com',
+  'l.instagram.com',
+  'out.reddit.com',
+  'link.zhihu.com',
+  't.umblr.com',
+]);
+
+interface RedirectWrapperRule {
+  pathRe?: RegExp;
+  params: readonly string[];
+}
+
+const KNOWN_REDIRECT_RULES: Record<string, RedirectWrapperRule> = {
+  'knto.cc': { pathRe: /^\/(?:r|redirect|out|go)\/?$/i, params: ['url'] },
+  'l.facebook.com': { pathRe: /^\/l\.php$/i, params: ['u'] },
+  'lm.facebook.com': { pathRe: /^\/l\.php$/i, params: ['u'] },
+  'l.instagram.com': { params: ['u'] },
+  'out.reddit.com': { params: ['url'] },
+  'link.zhihu.com': { params: ['target'] },
+  't.umblr.com': { pathRe: /^\/redirect\/?$/i, params: ['z'] },
+  'google.com': { pathRe: /^\/url\/?$/i, params: ['q', 'url'] },
+  'youtube.com': { pathRe: /^\/redirect\/?$/i, params: ['q'] },
+};
+
+const STRICT_REDIRECT_PATH_RE = /^\/(?:r|redirect|redir|out|away|exit)\/?$/i;
+const WRAPPER_TRACKING_PARAM_RE =
+  /^(?:tag|ref|ref_.*|utm_.*|src|source|via|campaign|channel|from|aff(?:_id)?|affiliate|subid|medium|content|fbclid|gclid|igshid|si|mc_cid|mc_eid)$/i;
+const MAX_REDIRECT_UNWRAP_DEPTH = 2;
+
+function isRedirectWrapperHost(hostRaw: string): boolean {
+  const host = normalizeDnsHost(hostRaw);
+  if (!host) return false;
+  if (REDIRECT_WRAPPER_HOSTS.has(host)) return true;
+  const reg = registrableFromHost(host);
+  return Boolean(reg && REDIRECT_WRAPPER_HOSTS.has(reg));
+}
+
+/**
+ * True when `rawOrUrl` points at a dedicated outbound redirect-wrapper host
+ * (including subdomain wrappers such as `l.facebook.com` or `t.umblr.com`).
+ */
+export function isRedirectWrapperUrl(rawOrUrl: string | URL): boolean {
+  try {
+    const u = typeof rawOrUrl === 'string' ? new URL(rawOrUrl) : rawOrUrl;
+    return isRedirectWrapperHost(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function extractRedirectTarget(u: URL): { matched: boolean; target: string | null } {
+  const host = normalizeDnsHost(u.hostname);
+  if (!host) return { matched: false, target: null };
+  const rule = Object.hasOwn(KNOWN_REDIRECT_RULES, host) ? KNOWN_REDIRECT_RULES[host] : undefined;
+  if (rule) {
+    if (!rule.pathRe || rule.pathRe.test(u.pathname)) {
+      for (const param of rule.params) {
+        const raw = u.searchParams.get(param)?.trim();
+        if (raw) return { matched: true, target: raw };
+      }
+      if (REDIRECT_WRAPPER_HOSTS.has(host)) {
+        return { matched: true, target: null };
+      }
+    }
+    return { matched: false, target: null };
+  }
+
+  if (STRICT_REDIRECT_PATH_RE.test(u.pathname) && u.searchParams.has('url')) {
+    const raw = u.searchParams.get('url')?.trim() ?? '';
+    if (!raw) return { matched: false, target: null };
+    for (const key of u.searchParams.keys()) {
+      if (key.toLowerCase() === 'url') continue;
+      if (!WRAPPER_TRACKING_PARAM_RE.test(key)) return { matched: false, target: null };
+    }
+    if (/^(?:https?|javascript|data|vbscript):/i.test(raw)) {
+      return { matched: true, target: raw };
+    }
+  }
+
+  return { matched: false, target: null };
+}
+
+function unwrapRedirectUrl(initial: URL): URL | null {
+  let current = initial;
+  const seen = new Set<string>([current.toString()]);
+  for (let depth = 0; depth < MAX_REDIRECT_UNWRAP_DEPTH; depth++) {
+    const { matched, target } = extractRedirectTarget(current);
+    if (!matched) return current;
+    if (!target) return null;
+    try {
+      const next = new URL(decodeAmpEntities(target));
+      if (next.protocol !== 'http:' && next.protocol !== 'https:') return null;
+      if (next.username || next.password) return null;
+      const serialized = next.toString();
+      if (seen.has(serialized)) return null;
+      seen.add(serialized);
+      current = next;
+    } catch {
+      return null;
+    }
+  }
+  const trailing = extractRedirectTarget(current);
+  return trailing.matched ? null : current;
+}
+
 // Curated slice of the Public Suffix List covering multipart ccTLDs seen in feed URLs.
 const MULTI_PART_TLDS = new Set([
   'co.uk',
@@ -291,51 +398,10 @@ const ELLIPSIS_RE = /\u2026|%E2%80%A6/i;
 const BARE_DOMAIN_PATH_RE =
   /(?<![:/@.\w-])(?:www\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|io|xyz|fun|app|gg|ai|org|net|co|me|site|wtf|voyage|cc|one|pro|network|finance|exchange|market|markets|systems|bot|live|club|fi|sh|so|to|id|dev|tech|world|games|game|quest|money|trade|art|digital|cloud|run|zone|space|land|link|click|page|win|top|bet|tv|fm|vc|is|ch|de|uk|fr|jp|kr|sg|au|ca|in|us|eu|info|biz|news|media|studio|labs|foundation|protocol|capital|ventures|dao|nft|crypto|eth)(?:\/[^\s<>"'`\]).,;!?][^\s<>"'`\]]*|\/?\?[^\s<>"'`\]).,;!?][^\s<>"'`\]]*)/gi;
 
-const ACTIONABLE_PATH_RANK_RE =
-  /\/(?:claim|mint|waitlist|whitelist|faucet|quest|quests|apply|campaign|checker|rewards|early-access)/;
-
 const GLOBAL_STRIP_PARAMS_RE =
   /^(?:utm_.*|fbclid|gclid|igshid|si|mc_cid|mc_eid|ref|ref_.*|referral|referralcode|referral_code|refcode|ref_code|referrer|invite|invitecode|invite_code|inviter|aff_id|affiliate|via)$/i;
 const X_SHARE_PARAMS_RE = /^(?:s|t|a|mx)$/i;
 const REFERRAL_SHORT_CODE_RE = /^[A-Za-z0-9_-]{4,24}$/;
-const REFERRAL_CODE_PATH_RE = /^\/(?:r|ref|invite)\/([A-Za-z0-9_-]{3,24})\/?$/i;
-const JOIN_PATH_RE = /^\/join\/([A-Za-z0-9_-]{3,24})\/?$/i;
-const CLEAN_SUBPATH_WORDS = new Set([
-  'creator',
-  'creators',
-  'waitlist',
-  'whitelist',
-  'rewards',
-  'beta',
-  'early-access',
-  'quest',
-  'airdrop',
-]);
-
-type ReferralPathKind = 'root' | 'join' | 'invite';
-
-function referralPathKind(pathname: string): ReferralPathKind | null {
-  const refMatch = pathname.match(REFERRAL_CODE_PATH_RE);
-  if (refMatch) {
-    if (CLEAN_SUBPATH_WORDS.has(refMatch[1].toLowerCase())) return null;
-    return /^\/invite\//i.test(pathname) ? 'invite' : 'root';
-  }
-  const joinMatch = pathname.match(JOIN_PATH_RE);
-  if (!joinMatch) return null;
-  const seg = joinMatch[1];
-  const isCode = /\d/.test(seg) || seg.length <= 3 || (/[A-Z]/.test(seg) && /[a-z]/.test(seg));
-  return isCode ? 'join' : null;
-}
-
-function cleanEquivalentPath(kind: ReferralPathKind): string {
-  if (kind === 'join') return '/join';
-  if (kind === 'invite') return '/invite';
-  return '/';
-}
-
-function normalizePathname(pathname: string): string {
-  return pathname.replace(/\/+/g, '/').replace(/\/$/, '').toLowerCase() || '/';
-}
 
 function matchesDomainSet(domain: string, set: ReadonlySet<string>): boolean {
   let d = domain.toLowerCase();
@@ -593,7 +659,8 @@ function stripTrailingUrlNoise(raw: string): string {
   return cleaned;
 }
 
-interface CleanedUrlParts {
+/** @internal Sibling helper type for linkAttribution.ts. */
+export interface CleanedUrlParts {
   url: URL;
   href: string;
   host: string;
@@ -636,6 +703,7 @@ function tryFastCleanHttpsUrl(cleaned: string): string | null {
   const tldFirst = cleaned.charCodeAt(lastDotIdx + 1);
   if (tldFirst < 97 || tldFirst > 122) return null;
   if (cleaned.indexOf('xn--', 8) !== -1 && cleaned.indexOf('xn--', 8) < hostEnd) return null;
+  if (isRedirectWrapperHost(cleaned.slice(8, hostEnd))) return null;
 
   if (hostEnd === len) {
     return `${cleaned}/`;
@@ -678,7 +746,8 @@ function tryFastCleanHttpsUrl(cleaned: string): string | null {
 
 const TRAILING_ENCODED_PUNCT_RE = /(?:%(?:2C|2E|29|3B|3A|21|3F|22|27))+$/i;
 
-function cleanUrlParts(raw: string): CleanedUrlParts | null {
+/** @internal Sibling helper for linkAttribution.ts. */
+export function cleanUrlParts(raw: string): CleanedUrlParts | null {
   try {
     let cleaned = raw.trim();
     if (!cleaned) return null;
@@ -698,9 +767,12 @@ function cleanUrlParts(raw: string): CleanedUrlParts | null {
       cleaned = cleaned.replace(TRAILING_ENCODED_PUNCT_RE, '');
     }
 
-    const u = new URL(cleaned);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    if (u.username || u.password) return null;
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+
+    const u = unwrapRedirectUrl(parsed);
+    if (!u) return null;
 
     // Trim glued prose after long numeric ID path segments (`.../status/<id>Update`),
     // operating strictly on pathname while skipping pure hex slugs and YYYYMMDD date slugs.
@@ -729,8 +801,16 @@ function cleanUrlParts(raw: string): CleanedUrlParts | null {
       const isSubstack = reg === 'substack.com';
       const isTelegram = reg === 't.me' || reg === 'telegram.me';
       const isRoot = u.pathname === '/' || u.pathname === '';
+      const isStrictRedirectCandidate =
+        STRICT_REDIRECT_PATH_RE.test(u.pathname) &&
+        /^(?:https?|javascript|data|vbscript):/i.test(u.searchParams.get('url')?.trim() ?? '');
 
       for (const key of [...u.searchParams.keys()]) {
+        // Retain parameters that prevented strict wrapper classification so a
+        // subsequent cleaning pass cannot unwrap an app route like /redirect?url=...&invite=...
+        if (isStrictRedirectCandidate && key.toLowerCase() !== 'url' && !WRAPPER_TRACKING_PARAM_RE.test(key)) {
+          continue;
+        }
         if (GLOBAL_STRIP_PARAMS_RE.test(key)) {
           u.searchParams.delete(key);
           continue;
@@ -761,7 +841,7 @@ function cleanUrlParts(raw: string): CleanedUrlParts | null {
     if (u.pathname.length > 1 && u.pathname.endsWith('/')) {
       u.pathname = u.pathname.replace(/\/+$/, '');
     }
-    if (u.hash === '#') {
+    if (u.hash === '#' || /^#update$/i.test(u.hash)) {
       u.hash = '';
     }
 
@@ -832,14 +912,19 @@ export function extractSuspiciousRawIpUrls(text: string, htmlUrls: string[] = []
     const cleaned = stripTrailingUrlNoise(raw);
     if (!cleaned) continue;
     try {
-      const u = new URL(cleaned);
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
-      const host = u.hostname.toLowerCase();
-      if (!isRawIpHost(host) || BENIGN_DNS_IPS.has(host)) continue;
-      const serialized = u.toString();
-      if (seen.has(serialized)) continue;
-      seen.add(serialized);
-      out.push(serialized);
+      const parsed = new URL(cleaned);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      const candidates: URL[] = [parsed];
+      const unwrapped = unwrapRedirectUrl(parsed);
+      if (unwrapped && unwrapped !== parsed) candidates.push(unwrapped);
+      for (const u of candidates) {
+        const host = u.hostname.toLowerCase();
+        if (!isRawIpHost(host) || BENIGN_DNS_IPS.has(host)) continue;
+        const serialized = u.toString();
+        if (seen.has(serialized)) continue;
+        seen.add(serialized);
+        out.push(serialized);
+      }
     } catch {
       // Ignore malformed URL
     }
@@ -874,13 +959,49 @@ export function extractUrls(text: string, htmlUrls: string[] = []): string[] {
   return [...byKey.values()];
 }
 
-function isNoisyLinkParsed(
+const GENERIC_CHANNEL_STEMS = new Set([
+  'airdrop',
+  'airdrops',
+  'alpha',
+  'crypto',
+  'drops',
+  'drop',
+  'news',
+  'daily',
+  'testnet',
+  'chain',
+  'defi',
+  'token',
+  'web3',
+  'free',
+  'coin',
+  'info',
+  'alert',
+  'alerts',
+  'hunt',
+  'hunter',
+  'claim',
+  'quest',
+  'mint',
+  'early',
+  'wallet',
+]);
+
+const COMPANION_BOT_SUFFIX_RE =
+  /^(?:cc|io|ai|gg|tv|me|tg|hq|co|xyz|app|pro|net|org|com|fun|mod|admin|help|helper|support|info|news|chat|group|official|alert|alerts)?_?bot$/;
+
+/** @internal Sibling helper for linkAttribution.ts. */
+export function isNoisyLinkParsed(
   u: URL,
   host: string,
   reg: string,
   sourceHandles?: ReadonlySet<string>,
+  projectLabel?: string,
 ): boolean {
   const pathLower = u.pathname.toLowerCase();
+
+  // Dedicated redirect-wrapper hosts without a resolvable target (e.g. bare `https://knto.cc/`).
+  if (isRedirectWrapperHost(host)) return true;
 
   // Telegram boost, private chat, addlist, and channel self-promo links.
   if (reg === 't.me' || reg === 'telegram.me') {
@@ -890,11 +1011,22 @@ function isNoisyLinkParsed(
     const first = segs[0].toLowerCase();
     if (first === 'c' || first === 'addlist' || first === 'share') return true;
     if (sourceHandles && sourceHandles.has(first)) return true;
-    // Channel chat companion links (e.g. atoms_chat when source is atoms_research).
+    // Channel chat / companion bot links (e.g. `atoms_chat` for `atoms_research`,
+    // `kntocc_bot` for `knto_alpha`), unless the stem matches the project's own label.
     if (sourceHandles) {
       for (const h of sourceHandles) {
-        const stem = h.split('_')[0];
-        if (stem && stem.length >= 4 && first.startsWith(`${stem}_`)) return true;
+        const stem = h.split('_')[0]?.toLowerCase() ?? '';
+        if (stem.length < 4) continue;
+        if (projectLabel && projectLabel.startsWith(stem)) continue;
+        if (first.startsWith(`${stem}_`)) return true;
+        if (
+          !GENERIC_CHANNEL_STEMS.has(stem) &&
+          first.endsWith('bot') &&
+          first.startsWith(stem) &&
+          COMPANION_BOT_SUFFIX_RE.test(first.slice(stem.length))
+        ) {
+          return true;
+        }
       }
     }
     // Keep Telegram bot links (`*_bot`) when relevant; treat channel posts as noisy.
@@ -928,194 +1060,4 @@ export function isNoisyLink(rawUrl: string, sourceHandles?: ReadonlySet<string>)
   }
 }
 
-export interface SelectFeedLinksOptions {
-  projectDomain?: string;
-  sourceHandles?: ReadonlySet<string>;
-  allKnownDomains?: ReadonlySet<string>;
-  maxLinks?: number;
-}
-
-const MAX_CANONICAL_CANDIDATES = 40;
-
-interface RankedCandidate {
-  parts: CleanedUrlParts;
-  rank: number;
-  refKind: ReferralPathKind | null;
-  hostKey: string;
-  limitForHost: number;
-}
-
-function computeLinkRank(
-  parts: CleanedUrlParts,
-  projDom: string | undefined,
-  allKnownDomains?: ReadonlySet<string>,
-): number {
-  const { href: url, reg, pathname } = parts;
-  const known = Boolean(reg && allKnownDomains?.has(reg));
-  let rank = 0;
-  if (projDom && reg === projDom) rank += 100;
-  else if (reg && !isPlatformDomain(reg) && !URL_SHORTENERS[reg]) rank += 80;
-  else if (reg && isQuestDomain(reg)) rank += 50;
-  else if (reg === 'x.com' || reg === 'twitter.com') rank += 25;
-  else if (reg && URL_SHORTENERS[reg]) rank += 5;
-  else rank += 15;
-
-  if (known) rank += 10;
-  if (url.startsWith('https://')) rank += 4;
-  if (ACTIONABLE_PATH_RANK_RE.test(pathname.toLowerCase())) {
-    rank += 6;
-  }
-  return rank;
-}
-
-function effectiveRank(c: Pick<RankedCandidate, 'rank' | 'refKind'>): number {
-  return c.rank - (c.refKind ? 1 : 0);
-}
-
-function findWorstCandidate(
-  deduped: Map<string, RankedCandidate>,
-  hostBucketCounts: Map<string, number>,
-): { key: string; entry: RankedCandidate; isOver: boolean } | null {
-  let worstKey = '';
-  let worstEntry: RankedCandidate | null = null;
-  let worstOver = false;
-
-  for (const [key, entry] of deduped) {
-    const isOver = (hostBucketCounts.get(entry.hostKey) ?? 0) > entry.limitForHost;
-    if (!worstEntry) {
-      worstKey = key;
-      worstEntry = entry;
-      worstOver = isOver;
-      continue;
-    }
-    if (isOver !== worstOver) {
-      if (isOver) {
-        worstKey = key;
-        worstEntry = entry;
-        worstOver = true;
-      }
-      continue;
-    }
-    const diff = effectiveRank(entry) - effectiveRank(worstEntry);
-    if (diff < 0 || (diff === 0 && entry.parts.href.localeCompare(worstEntry.parts.href) > 0)) {
-      worstKey = key;
-      worstEntry = entry;
-      worstOver = isOver;
-    }
-  }
-  return worstEntry ? { key: worstKey, entry: worstEntry, isOver: worstOver } : null;
-}
-
-/**
- * Cleans, filters, deduplicates (including `http`/`https`, `www.`, and `/r/<code>`
- * referral twins), and orders links so user-facing link pills prioritize direct
- * project links > quest platforms > official announcements.
- */
-export function selectFeedLinks(rawUrls: string[], opts: SelectFeedLinksOptions = {}): string[] {
-  const maxLinks = opts.maxLinks ?? 6;
-  const projDom = opts.projectDomain?.toLowerCase();
-  const lowerHandles = opts.sourceHandles
-    ? new Set([...opts.sourceHandles].map(h => h.toLowerCase()))
-    : undefined;
-
-  const deduped = new Map<string, RankedCandidate>();
-  const hostBucketCounts = new Map<string, number>();
-
-  for (const raw of rawUrls) {
-    const parts = cleanUrlParts(raw);
-    if (!parts) continue;
-    if (isNoisyLinkParsed(parts.url, parts.host, parts.reg, lowerHandles)) continue;
-
-    const hostKey = parts.reg || parts.href;
-    const limitForHost = isSocialDomain(hostKey) ? 1 : 2;
-    const refKind = referralPathKind(parts.pathname);
-    const rank = computeLinkRank(parts, projDom, opts.allKnownDomains);
-    const candidate: RankedCandidate = { parts, rank, refKind, hostKey, limitForHost };
-
-    const prev = deduped.get(parts.key);
-    if (!prev) {
-      if (deduped.size >= MAX_CANONICAL_CANDIDATES) {
-        const worst = findWorstCandidate(deduped, hostBucketCounts);
-        if (!worst) continue;
-        const incomingCountAfterEvict =
-          (hostBucketCounts.get(hostKey) ?? 0) - (worst.entry.hostKey === hostKey ? 1 : 0);
-        const incomingWillOver = incomingCountAfterEvict >= limitForHost;
-        if (!worst.isOver && incomingWillOver) continue;
-        if (worst.isOver === incomingWillOver) {
-          const rankDiff = effectiveRank(candidate) - effectiveRank(worst.entry);
-          if (rankDiff < 0 || (rankDiff === 0 && candidate.parts.href.localeCompare(worst.entry.parts.href) >= 0)) {
-            continue;
-          }
-        }
-        deduped.delete(worst.key);
-        hostBucketCounts.set(worst.entry.hostKey, Math.max(0, (hostBucketCounts.get(worst.entry.hostKey) ?? 1) - 1));
-      }
-      deduped.set(parts.key, candidate);
-      hostBucketCounts.set(hostKey, (hostBucketCounts.get(hostKey) ?? 0) + 1);
-      continue;
-    }
-
-    const prevHttps = prev.parts.href.startsWith('https://');
-    const nextHttps = parts.href.startsWith('https://');
-    if (nextHttps && !prevHttps) {
-      deduped.set(parts.key, candidate);
-    } else if (nextHttps === prevHttps && prev.parts.href.includes('://www.') && !parts.href.includes('://www.')) {
-      deduped.set(parts.key, candidate);
-    }
-  }
-
-  const cleanPathsByHost = new Map<string, Set<string>>();
-  for (const entry of deduped.values()) {
-    if (entry.refKind === null) {
-      let paths = cleanPathsByHost.get(entry.parts.host);
-      if (!paths) {
-        paths = new Set<string>();
-        cleanPathsByHost.set(entry.parts.host, paths);
-      }
-      paths.add(normalizePathname(entry.parts.pathname));
-    }
-  }
-
-  // Collapse path-based referral links (`/r/<code>`, `/join/<code>`, `/invite/<code>`)
-  // ONLY when a retained non-referral URL provides the clean equivalent action on the same host.
-  const ranked: {
-    url: string;
-    rank: number;
-    reg: string;
-    host: string;
-    refKind: ReferralPathKind | null;
-  }[] = [];
-
-  for (const entry of deduped.values()) {
-    const { parts, rank, refKind } = entry;
-    if (refKind && cleanPathsByHost.get(parts.host)?.has(cleanEquivalentPath(refKind))) {
-      continue;
-    }
-    ranked.push({ url: parts.href, rank, reg: parts.reg, host: parts.host, refKind });
-  }
-
-  ranked.sort((a, b) => b.rank - a.rank || a.url.localeCompare(b.url));
-
-  // Cap per-host repetition so one domain never monopolizes all visible pills,
-  // and keep at most one referral link per (host, refKind) action.
-  const hostCounts = new Map<string, number>();
-  const seenRefActions = new Set<string>();
-  const out: string[] = [];
-  for (const item of ranked) {
-    const hostKey = item.reg || item.url;
-    const isSocial = isSocialDomain(hostKey);
-    const limitForHost = isSocial ? 1 : 2;
-    const count = hostCounts.get(hostKey) ?? 0;
-    if (count >= limitForHost) continue;
-    if (item.refKind) {
-      const refActionKey = `${item.host}:${item.refKind}`;
-      if (seenRefActions.has(refActionKey)) continue;
-      seenRefActions.add(refActionKey);
-    }
-    hostCounts.set(hostKey, count + 1);
-    out.push(item.url);
-    if (out.length >= maxLinks) break;
-  }
-
-  return out;
-}
+export { selectFeedLinks, type SelectFeedLinksOptions } from './linkAttribution';

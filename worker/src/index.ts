@@ -3,6 +3,7 @@ import { filterGamblingAirdropFeed, isGamblingSourceHandle } from '../../shared/
 import { readPublicCampaignObservations } from './sources/opportunities';
 import { earliestOpportunityCutoff, withOpportunities } from '../../shared/opportunities';
 import { MARKET_SECTIONS_ORDER } from '../../shared/constants';
+import { applyGalxeSunsetToAirdropFeed } from '../../shared/galxeSunset';
 import { withOfficialTestnets } from '../../shared/officialTestnets';
 import { filterPublicMarkets, isPublicSnapshot } from '../../shared/publicMarkets';
 import type {
@@ -794,7 +795,7 @@ export function buildCacheKey(requestUrl: string | URL): Request {
   const url = typeof requestUrl === 'string' ? new URL(requestUrl) : requestUrl;
   const base = `${url.origin}${url.pathname}`;
   // A new filter revision must not reuse edge bodies from before the policy.
-  const revision = url.pathname === '/airdrops.json' ? '5' : '4';
+  const revision = url.pathname === '/airdrops.json' ? '7' : '6';
   if (url.pathname !== '/feed.json') {
     return new Request(`${base}?__radar_public=${revision}`, { method: 'GET' });
   }
@@ -932,7 +933,8 @@ export default {
           try { parsed=JSON.parse(row.body) as AirdropFeed; } catch { return null; }
           if (!Array.isArray(parsed?.cards) || !Array.isArray(parsed.tge)) return null;
           const observations=await readPublicCampaignObservations(env.DB);
-          const filtered=withOpportunities(withOfficialTestnets(parsed),observations,Date.now(),undefined,false);
+          const now = Date.now();
+          const filtered=applyGalxeSunsetToAirdropFeed(withOpportunities(withOfficialTestnets(parsed),observations,now,undefined,false),now);
           const body=JSON.stringify({ ...filtered, fetchedAt: row.fetched_at, ...(row.ok === 1 ? {} : { refreshFailed: true }) });
           return { body, freshUntil: earliestOpportunityCutoff(filtered.cards) };
         }),

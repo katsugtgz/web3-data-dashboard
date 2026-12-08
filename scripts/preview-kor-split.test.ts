@@ -112,7 +112,8 @@ test('member budget accepts 512 donor members and refuses the 513th', async () =
       originalPosts: 512,
       preservedNeighbors: 511,
     });
-    db.exec(`INSERT INTO posts SELECT 'synthetic-extra',source_id,'https://t.me/knto_alpha/2000',
+    db.exec(`INSERT INTO posts (id,source_id,post_url,posted_at,text,urls,forwarded_from,cluster_id,created_at)
+      SELECT 'synthetic-extra',source_id,'https://t.me/knto_alpha/2000',
       posted_at,text,urls,forwarded_from,cluster_id,created_at FROM posts WHERE id='synthetic-1'`);
     expect(await previewKorSplit(db, when)).toMatchObject({
       status: 'skipped',

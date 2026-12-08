@@ -8,6 +8,7 @@ import { buildCardMeta, cleanMetaText, describeDeadline } from '../lib/feedDispl
 import { hostnameLabel, normalizeExternalUrl, orDash } from '../lib/format';
 import { BADGE_LABEL } from '../lib/labels';
 import { automationForCard } from '../../shared/automations';
+import { galxeQuestSunsetNote, isGalxeQuestUrl } from '../../shared/galxeSunset';
 import { extractTickerFallback, resolveOgPreview, type ProjectLogoIndex } from '../lib/visualAssets';
 import {
   cardLegacyStorageKey,
@@ -121,9 +122,16 @@ function buildDetailRows(
           {
             label: 'Website',
             value: (
-              <a href={projectUrl} target="_blank" rel="noopener noreferrer" className="dlg-spec-link">
+              <a
+                href={projectUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="dlg-spec-link"
+                title={isGalxeQuestUrl(projectUrl) ? galxeQuestSunsetNote() : undefined}
+              >
                 <GlobeIcon size={12} />
                 <span>{hostnameLabel(projectUrl)}</span>
+                {isGalxeQuestUrl(projectUrl) && <span className="badge">Galxe sunset</span>}
                 <ExternalLinkIcon size={12} />
                 <span className="sr"> (opens in a new tab)</span>
               </a>
@@ -231,6 +239,7 @@ function TaskMetaDetails({
 }) {
   const normStatus = t.status.trim().toUpperCase();
   const showStatus = normStatus === 'OPEN' || isClosed;
+  const isGalxeSunsetTask = isGalxeQuestUrl(t.url) || t.source?.trim().toLowerCase() === 'galxe';
   const costLabel = formatTaskCost(t.cost);
   const hasTime = typeof t.timeMinutes === 'number' && Number.isFinite(t.timeMinutes) && t.timeMinutes > 0;
   const displayTitle = duplicateTitle && t.type ? `${t.title} · ${t.type}` : t.title;
@@ -243,6 +252,11 @@ function TaskMetaDetails({
           <span className={`task-status ${isClosed ? 'closed' : 'open'}`}>
             <span className={`task-status-dot ${isClosed ? 'closed' : 'open'}`} aria-hidden="true" />
             <span>{isClosed ? 'Closed' : 'Open'}</span>
+          </span>
+        )}
+        {isGalxeSunsetTask && (
+          <span className="badge" title={galxeQuestSunsetNote()}>
+            Galxe sunset
           </span>
         )}
         {t.type && <span className="typetip">{t.type}</span>}

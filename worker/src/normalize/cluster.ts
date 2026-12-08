@@ -22,13 +22,23 @@ import {
   reconcileSafetyReasons,
   UNVERIFIED_REGISTRY_REASON_PREFIX,
 } from '../safety';
+import { URL_SHORTENERS } from '../safety/shorteners';
 import {
+  canonicalLinkKey,
+  cleanUrl,
   getRegistrableDomain,
   isCuratedAggregatorDomain,
   isNewsDomain,
   isPlatformDomain,
-  selectFeedLinks,
+  isRedirectWrapperUrl,
 } from './domains';
+import {
+  buildClusterIdentityHints,
+  extractXHandle,
+  isUrlLevelRoundup,
+  resolveFeedLinks,
+  scopeRoundupUrls,
+} from './linkAttribution';
 import { stripOrTranslateCjk } from './i18n';
 import {
   buildRuleSummary,
@@ -54,6 +64,7 @@ const SEVEN_DAYS_MS = 7 * 86_400_000;
 const FEED_BATCH_SIZE = 100;
 const FEED_MAX_BATCHES = 5;
 const MAX_CLUSTER_URLS = 32;
+const MAX_ROUNDUP_URLS = 64;
 const MAX_FEED_SOURCE_REFS = 10;
 const FEED_SOURCE_PLATFORMS = new Set<FeedSourceRef['platform']>(['telegram', 'x', 'surf', 'sheet', 'feed']);
 
@@ -821,13 +832,15 @@ export async function ingestPostIntoCluster(
 
       let summary = existing?.summary ?? parsed.summary;
       const summarySource: 'rule' | 'ai' = existing?.summary_source ?? 'rule';
+      const parsedFallbackSummary = buildRuleSummary('', parsed.project, parsed.taskTypes, parsed.chains).summary;
       if (
         existing &&
         existing.summary_source === 'rule' &&
         !parsed.isNonLatinSource &&
-        existing.summary.startsWith(`${existing.project}:`)
+        existing.summary.startsWith(`${existing.project}:`) &&
+        parsed.summary !== parsedFallbackSummary
       ) {
-        summary = buildRuleSummary(input.text, project, mergedTasks, mergedChains, input.sourceLang).summary;
+        summary = parsed.summary;
       }
 
       const score = computeScore({
@@ -1105,30 +1118,64 @@ export async function ingestPostIntoCluster(
           deadlineAt: Number.isFinite(effectivePostedAt) ? effectivePostedAt : nowMs,
         });
       }
+      const isRoundupFlag = parsed.isRoundup ? 1 : 0;
       if (!existingPost) {
-        const insertPost = await db
-          .prepare(
-            `INSERT OR IGNORE INTO posts (id, source_id, post_url, posted_at, text, urls, forwarded_from, cluster_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
-          )
-          .bind(
-            input.postId,
-            input.sourceId,
-            input.postUrl,
-            input.postedAt,
-            input.text,
-            JSON.stringify(parsed.urls),
-            input.forwardedFrom ?? null,
-            clusterId,
-            nowMs,
-          )
-          .run();
+        let insertPost: D1Result;
+        try {
+          insertPost = await db
+            .prepare(
+              `INSERT OR IGNORE INTO posts (id, source_id, post_url, posted_at, text, urls, forwarded_from, cluster_id, created_at, is_roundup)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+            )
+            .bind(
+              input.postId,
+              input.sourceId,
+              input.postUrl,
+              input.postedAt,
+              input.text,
+              JSON.stringify(parsed.urls),
+              input.forwardedFrom ?? null,
+              clusterId,
+              nowMs,
+              isRoundupFlag,
+            )
+            .run();
+        } catch (err) {
+          if (!isMissingIsRoundupColumn(err)) throw err;
+          insertPost = await db
+            .prepare(
+              `INSERT OR IGNORE INTO posts (id, source_id, post_url, posted_at, text, urls, forwarded_from, cluster_id, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+            )
+            .bind(
+              input.postId,
+              input.sourceId,
+              input.postUrl,
+              input.postedAt,
+              input.text,
+              JSON.stringify(parsed.urls),
+              input.forwardedFrom ?? null,
+              clusterId,
+              nowMs,
+            )
+            .run();
+        }
         postInserted = (insertPost.meta?.changes ?? 1) > 0;
       } else if (existingPost.cluster_id == null) {
-        await db
-          .prepare('UPDATE posts SET cluster_id = ?2 WHERE id = ?1 AND cluster_id IS NULL')
-          .bind(input.postId, clusterId)
-          .run();
+        try {
+          await db
+            .prepare(
+              'UPDATE posts SET cluster_id = ?2, is_roundup = COALESCE(is_roundup, ?3) WHERE id = ?1 AND cluster_id IS NULL',
+            )
+            .bind(input.postId, clusterId, isRoundupFlag)
+            .run();
+        } catch (err) {
+          if (!isMissingIsRoundupColumn(err)) throw err;
+          await db
+            .prepare('UPDATE posts SET cluster_id = ?2 WHERE id = ?1 AND cluster_id IS NULL')
+            .bind(input.postId, clusterId)
+            .run();
+        }
         postInserted = true;
       } else {
         postInserted = true;
@@ -1275,8 +1322,48 @@ interface FeedPostRow {
   post_url: string;
   posted_at: number;
   urls: string;
+  is_roundup?: number | null;
   platform: FeedSourceRef['platform'] | null;
   handle: string | null;
+}
+
+function isMissingIsRoundupColumn(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /(?:no such column|has no column named)/i.test(msg) && /is_roundup/i.test(msg);
+}
+
+/** Loads post rows for a page of clusters, falling back cleanly on pre-0012 schemas without is_roundup. */
+async function loadFeedPostRows(db: D1Database, clusterIds: string[]): Promise<FeedPostRow[]> {
+  if (clusterIds.length === 0) return [];
+  const placeholders = bindList(clusterIds);
+  try {
+    const res = await db
+      .prepare(
+        `SELECT p.cluster_id, p.source_id, p.post_url, p.posted_at, p.urls, p.is_roundup, s.platform, s.handle
+         FROM posts p
+         LEFT JOIN sources s ON s.id = p.source_id
+         WHERE p.cluster_id IN (${placeholders})
+           AND COALESCE(s.enabled, 1) = 1
+         ORDER BY p.posted_at DESC, p.post_url ASC`,
+      )
+      .bind(...clusterIds)
+      .all<FeedPostRow>();
+    return res.results ?? [];
+  } catch (err) {
+    if (!isMissingIsRoundupColumn(err)) throw err;
+    const res = await db
+      .prepare(
+        `SELECT p.cluster_id, p.source_id, p.post_url, p.posted_at, p.urls, s.platform, s.handle
+         FROM posts p
+         LEFT JOIN sources s ON s.id = p.source_id
+         WHERE p.cluster_id IN (${placeholders})
+           AND COALESCE(s.enabled, 1) = 1
+         ORDER BY p.posted_at DESC, p.post_url ASC`,
+      )
+      .bind(...clusterIds)
+      .all<FeedPostRow>();
+    return res.results ?? [];
+  }
 }
 
 interface LegacyPostRow {
@@ -1303,8 +1390,14 @@ interface ClusterPostAgg {
   projectUrls: string[];
   platformUrls: string[];
   oldestPostUrls: string[];
+  roundupUrls: string[];
+  roundupRawByNormalized: Map<string, Set<string>>;
   seenProjectUrls: Set<string>;
   seenPlatformUrls: Set<string>;
+  seenRoundupUrls: Set<string>;
+  cleanDomainSources: Map<string, Set<string>>;
+  cleanXHandles: Set<string>;
+  hasCleanGamblingUrl: boolean;
 }
 
 function publicSourceRefs(data?: ClusterPostAgg): FeedSourceRef[] {
@@ -1590,7 +1683,6 @@ export async function queryFeed(
       : { a: last.score, b: last.last_seen, id: last.id };
 
     const clusterIds = clusters.map(c => c.id);
-    const placeholders = clusterIds.map((_, idx) => `?${idx + 1}`).join(',');
     const legacyIds: string[] = [];
     for (const c of clusters) {
       if (c.is_drop != null) continue;
@@ -1608,17 +1700,7 @@ export async function queryFeed(
 
     // Rich metadata and cached domain enrichment load in the same round trip as the posts.
     const [postRows, legacyRows, richByCluster, domainMetaByDomain] = await Promise.all([
-      db
-        .prepare(
-          `SELECT p.cluster_id, p.source_id, p.post_url, p.posted_at, p.urls, s.platform, s.handle
-           FROM posts p
-           LEFT JOIN sources s ON s.id = p.source_id
-           WHERE p.cluster_id IN (${placeholders})
-             AND COALESCE(s.enabled, 1) = 1
-           ORDER BY p.posted_at DESC, p.post_url ASC`,
-        )
-        .bind(...clusterIds)
-        .all<FeedPostRow>(),
+      loadFeedPostRows(db, clusterIds),
       legacyIds.length > 0
         ? db
             .prepare(
@@ -1637,7 +1719,7 @@ export async function queryFeed(
     ]);
 
     const postsByCluster = new Map<string, ClusterPostAgg>();
-    for (const [order, row] of (postRows.results ?? []).entries()) {
+    for (const [order, row] of postRows.entries()) {
       let entry = postsByCluster.get(row.cluster_id);
       if (!entry) {
         entry = {
@@ -1650,8 +1732,14 @@ export async function queryFeed(
           projectUrls: [],
           platformUrls: [],
           oldestPostUrls: [],
+          roundupUrls: [],
+          roundupRawByNormalized: new Map(),
           seenProjectUrls: new Set(),
           seenPlatformUrls: new Set(),
+          seenRoundupUrls: new Set(),
+          cleanDomainSources: new Map(),
+          cleanXHandles: new Set(),
+          hasCleanGamblingUrl: false,
         };
         postsByCluster.set(row.cluster_id, entry);
       } else {
@@ -1685,17 +1773,81 @@ export async function queryFeed(
       try {
         const parsedUrls = JSON.parse(row.urls) as string[];
         if (Array.isArray(parsedUrls) && parsedUrls.length > 0) {
-          entry.oldestPostUrls = parsedUrls;
-          for (const u of parsedUrls) {
-            const dom = getRegistrableDomain(u);
-            if (dom && !isPlatformDomain(dom)) {
-              if (entry.projectUrls.length < MAX_CLUSTER_URLS && !entry.seenProjectUrls.has(u)) {
-                entry.seenProjectUrls.add(u);
-                entry.projectUrls.push(u);
+          const cleanedPostUrls: string[] = [];
+          const seenInPost = new Set<string>();
+          const postPairs: { raw: string; normalized: string | null }[] = [];
+          for (const raw of parsedUrls) {
+            const normalized = cleanUrl(raw);
+            postPairs.push({ raw, normalized });
+            if (!normalized || seenInPost.has(normalized)) continue;
+            seenInPost.add(normalized);
+            cleanedPostUrls.push(normalized);
+          }
+
+          const isPostRoundup =
+            row.is_roundup === 1
+              ? true
+              : row.is_roundup === 0
+                ? false
+                : isUrlLevelRoundup(cleanedPostUrls);
+          if (cleanedPostUrls.length > 0 && isPostRoundup) {
+            // Collect unique roundup URLs before applying MAX_ROUNDUP_URLS after
+            // project attribution so foreign links in newer roundups cannot
+            // exhaust the budget and drop an older project /claim link.
+            for (const u of cleanedPostUrls) {
+              if (!entry.seenRoundupUrls.has(u)) {
+                entry.seenRoundupUrls.add(u);
+                entry.roundupUrls.push(u);
               }
-            } else if (entry.platformUrls.length < MAX_CLUSTER_URLS && !entry.seenPlatformUrls.has(u)) {
-              entry.seenPlatformUrls.add(u);
-              entry.platformUrls.push(u);
+            }
+            for (const { raw, normalized } of postPairs) {
+              if (!normalized || raw === normalized || !entry.seenRoundupUrls.has(normalized)) continue;
+              let rawSet = entry.roundupRawByNormalized.get(normalized);
+              if (!rawSet) {
+                rawSet = new Set<string>();
+                entry.roundupRawByNormalized.set(normalized, rawSet);
+              }
+              if (rawSet.size < 4) {
+                rawSet.add(raw);
+              }
+            }
+          } else {
+            // Evaluate each raw URL and its unwrapped target with isGamblingPost
+            // as it is encountered, independent of any display/collection cap.
+            if (!entry.hasCleanGamblingUrl) {
+              for (const { raw, normalized } of postPairs) {
+                const checkUrls = normalized && raw !== normalized ? [normalized, raw] : [normalized ?? raw];
+                if (isGamblingPost({ urls: checkUrls })) {
+                  entry.hasCleanGamblingUrl = true;
+                  break;
+                }
+              }
+            }
+            if (cleanedPostUrls.length === 0) continue;
+            entry.oldestPostUrls = cleanedPostUrls;
+            for (const u of cleanedPostUrls) {
+              const dom = getRegistrableDomain(u);
+              if (dom && !isPlatformDomain(dom) && !URL_SHORTENERS[dom] && !isRedirectWrapperUrl(u)) {
+                let srcs = entry.cleanDomainSources.get(dom);
+                if (!srcs) {
+                  srcs = new Set<string>();
+                  entry.cleanDomainSources.set(dom, srcs);
+                }
+                srcs.add(row.source_id);
+              }
+              const xHandle = extractXHandle(u);
+              if (xHandle && entry.cleanXHandles.size < 4) {
+                entry.cleanXHandles.add(xHandle);
+              }
+              if (dom && !isPlatformDomain(dom)) {
+                if (entry.projectUrls.length < MAX_CLUSTER_URLS && !entry.seenProjectUrls.has(u)) {
+                  entry.seenProjectUrls.add(u);
+                  entry.projectUrls.push(u);
+                }
+              } else if (entry.platformUrls.length < MAX_CLUSTER_URLS && !entry.seenPlatformUrls.has(u)) {
+                entry.seenPlatformUrls.add(u);
+                entry.platformUrls.push(u);
+              }
             }
           }
         }
@@ -1722,7 +1874,7 @@ export async function queryFeed(
 
     for (const c of clusters) {
       const postData = postsByCluster.get(c.id);
-      const rawUrls = postData
+      const cleanClusterUrls = postData
         ? [...new Set([...postData.projectUrls, ...postData.oldestPostUrls, ...postData.platformUrls])]
         : [];
       const project = stripOrTranslateCjk(c.project) || 'Web3 Project';
@@ -1735,9 +1887,59 @@ export async function queryFeed(
       if (domLower && (isNewsDomain(domLower) || LEGACY_BLOCKED_DOMAINS.has(domLower))) {
         continue;
       }
-      if (isGamblingPost({ project, domain: domLower, text: c.summary, urls: rawUrls })) {
+
+      const cleanDomain = domLower && !isPlatformDomain(domLower) ? domLower : undefined;
+      const domainSourceCounts = new Map<string, number>();
+      if (postData) {
+        for (const [dom, srcs] of postData.cleanDomainSources) {
+          domainSourceCounts.set(dom, srcs.size);
+        }
+      }
+      const identityHints = buildClusterIdentityHints({
+        projectDomain: cleanDomain,
+        cleanXHandles: postData?.cleanXHandles,
+        summary: c.summary,
+      });
+
+      const scopedRoundupUrls =
+        postData && postData.roundupUrls.length > 0
+          ? scopeRoundupUrls(postData.roundupUrls, {
+              identity: {
+                projectDomain: cleanDomain,
+                projectName: project,
+                ticker: c.ticker ?? undefined,
+                identityHints,
+                allowTicker: !cleanDomain,
+              },
+              contextUrls: cleanClusterUrls,
+              domainSourceCounts,
+            }).slice(0, MAX_ROUNDUP_URLS)
+          : [];
+
+      if (postData?.hasCleanGamblingUrl) {
         continue;
       }
+      const roundupGamblingUrls: string[] = [];
+      if (postData && scopedRoundupUrls.length > 0) {
+        const seenScopedGamble = new Set<string>();
+        for (const u of scopedRoundupUrls) {
+          if (!seenScopedGamble.has(u)) {
+            seenScopedGamble.add(u);
+            roundupGamblingUrls.push(u);
+          }
+          for (const raw of postData.roundupRawByNormalized.get(u) ?? []) {
+            if (!seenScopedGamble.has(raw)) {
+              seenScopedGamble.add(raw);
+              roundupGamblingUrls.push(raw);
+            }
+          }
+        }
+      }
+      if (isGamblingPost({ project, domain: domLower, text: c.summary, urls: roundupGamblingUrls })) {
+        continue;
+      }
+
+      const rawUrls = [...new Set([...cleanClusterUrls, ...scopedRoundupUrls])];
 
       // Trust persisted ingest verdict (`is_drop === 1`) so CJK fallback summaries
       // ("Nexus: other") and >195-char drops are never hidden at read time.
@@ -1767,19 +1969,23 @@ export async function queryFeed(
       }
 
       const sourceHandles = new Set((postData?.sources ?? []).map(s => s.ref.handle.toLowerCase()));
-      const cleanDomain = domLower && !isPlatformDomain(domLower) ? domLower : undefined;
+      const cleanClusterUrlKeys = new Set(cleanClusterUrls.map(canonicalLinkKey));
+      const roundupOnlyUrls = new Set(
+        scopedRoundupUrls.filter(u => !cleanClusterUrlKeys.has(canonicalLinkKey(u))),
+      );
 
-      const selectedUrls = selectFeedLinks(rawUrls, {
+      const links = resolveFeedLinks(rawUrls, {
         projectDomain: cleanDomain,
+        projectName: project,
+        ticker: c.ticker ?? undefined,
+        identityHints,
         sourceHandles,
         allKnownDomains,
+        domainSourceCounts,
+        roundupUrls: roundupOnlyUrls,
         maxLinks: 6,
       });
-      const links = selectedUrls.map(url => {
-        const isHttps = /^https:\/\//i.test(url);
-        const dom = isHttps ? getRegistrableDomain(url) : undefined;
-        return { url, known: Boolean(isHttps && dom && allKnownDomains.has(dom)) };
-      });
+      const selectedUrls = links.map(l => l.url);
 
       const reconciledRisk = reconcileSafetyReasons({
         level: c.risk_level,
