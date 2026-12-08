@@ -6,12 +6,22 @@ import { isGamblingPostDigestAware } from '../../../shared/gamblingFilter';
 import { DOUBLING_SCAM_RE, DRAINER_RE } from '../safety';
 import { URL_SHORTENERS } from '../safety/shorteners';
 import {
+  addProjectUrlIdentityTokens,
+  buildProjectIdentity,
   cleanUrl,
+  countDistinctAggregatorGroups,
+  countDistinctNonPlatformBrands,
+  countDistinctXHandles,
+  domainsShareBrand,
+  extractAggregatorListing,
   extractSuspiciousRawIpUrls,
   extractUrls,
   extractWrapperSubdomainHint,
   getRegistrableDomain,
   isPlatformDomain,
+  isRedirectWrapperDomain,
+  isWorkflowCrossDomainUrl,
+  matchesUrlToProjectIdentity,
   PLATFORM_DOMAINS,
 } from './domains';
 import { FORBIDDEN_CJK_RE, HAN_RE, stripOrTranslateCjk } from './i18n';
@@ -113,6 +123,170 @@ const PAYOUT_CURRENCY_PREFIX_RE =
   /\b(?:reward(?:s|\s*pool)?|prize(?:\s*pool)?|paid\s+out|worth|win|bonus|pool|total\s+rewards|with\s+[\d,.]+)\s*[:~]?\s*(?:[\d,.]+[kmb]?\s*)?$/i;
 
 const DOMAIN_VERB_PREFIX_RE = /^(?:get|use|try|join|play|app|go|my|the)(?=[a-z]{4,})/;
+
+const PLURAL_ROUNDUP_HEADER_RE = new RegExp(
+  [
+    String.raw`\b(?:[2-9]|[1-9]\d)\+?\s+(?:(?:new|top|best|confirmed|early|free|live|hot|active|upcoming|fresh|latest|featured|major|big|potential)\s+){0,3}(?:airdrops?|waitlists?|whitelists?|testnets?|drops?|plays?|quests?|campaigns?|opportunities|projects?|mints?|perps?|claims?|checkers?|retrodrops?)\b`,
+    String.raw`\b(?:all|latest|today['\u2019]?s|daily|weekly|monthly)\s+(?:[a-z0-9-]+\s+){0,2}(?:updates?|airdrops?|waitlists?|whitelists?|testnets?|mints?|drops?|recaps?|roundups?|digests?|rollups?)\b(?:\s+in\s+one\s+post)?`,
+    String.raw`\b(?:waitlist|whitelist|airdrop|testnet|mint|free\s*mint)s?\s+(?:nft\s+)?(?:today|this\s+week|list|roundup|recap|digest|thread)\b`,
+  ].join('|'),
+  'i',
+);
+
+const IMPERATIVE_STEP_VERB_RE =
+  /^(?:claim|bridge|swap|read|check|connect|download|submit|sign|follow|mint|complete|verify|deposit|stake|restake|register|go|open|install|create|run|use|fill|enter|hold|transfer|backup|back|get|earn|trade|lend|borrow|visit|click|join|log|login|select|paste|copy|add|invite|share|post|like|retweet|repost|comment|quote|watch|wait|done|note|tip|start|setup|set|buy|sell|send|approve|confirm|switch|withdraw|play|spin|burn|vote|delegate|provide|collect|unlock|bind|link|refer|apply|activate|enable|update|track|aim|don['’]?t|check\/claim)\b/i;
+
+const ROUNDUP_SECTION_START_RE =
+  /^\s*(?:(?:\d{1,2}[.)])|(?:[\u2022\u25AA\u25CF\u25B8\u25BA])|(?:[\p{Emoji_Presentation}\p{Extended_Pictographic}]\uFE0F?))\s+(.+?)\s*$/u;
+const NON_PROJECT_LINE_LEAD_RE =
+  /^(?:https?:\/\/|wl\s*:|source\s*:|sorce\s*:|supply\s*:|mint\s+price|what\s+to\s+do|also\s+coming|check\s+eligibility|check\s+the\s+list|don['’]?t\s+miss|done\b|love\s+it|worth\s+the\s+grind|mixed\s+feelings|long\s+wait|creator\s+pool)/i;
+
+function isRoundupProjectEntryLine(line: string): boolean {
+  const m = line.match(ROUNDUP_SECTION_START_RE);
+  if (!m?.[1]) return false;
+  const body = m[1].trim();
+  if (!body || body.length > 140) return false;
+  if (NON_PROJECT_LINE_LEAD_RE.test(body)) return false;
+  const firstWord = body.replace(/^[@$#]+/, '').split(/[\s:,|(\-–—]+/)[0] ?? '';
+  if (!firstWord || firstWord.length < 2) return false;
+  if (IMPERATIVE_STEP_VERB_RE.test(firstWord)) return false;
+  return /^[A-Za-z0-9@]/.test(body);
+}
+
+function splitRoundupSections(text: string): string[] {
+  const lines = text.replace(/\r/g, '').split('\n');
+  const sections: string[] = [];
+  let current: string[] = [];
+  for (const line of lines) {
+    if (isRoundupProjectEntryLine(line)) {
+      if (current.length > 0) sections.push(current.join('\n').trim());
+      current = [line];
+    } else if (/^\s*[-_=]{4,}\s*$/.test(line)) {
+      if (current.length > 0) {
+        sections.push(current.join('\n').trim());
+        current = [];
+      }
+    } else if (current.length > 0) {
+      current.push(line);
+    }
+  }
+  if (current.length > 0) sections.push(current.join('\n').trim());
+  return sections.filter(Boolean);
+}
+
+function isMultiProjectRoundup(text: string, urls: readonly string[]): boolean {
+  if (countDistinctAggregatorGroups(urls) >= 2) return true;
+  const competingBrands = countDistinctNonPlatformBrands(urls, { excludeWorkflow: true });
+  const xHandles = countDistinctXHandles(urls);
+  const hasRoundupHeader = DIGEST_RE.test(text) || PLURAL_ROUNDUP_HEADER_RE.test(text);
+  if (hasRoundupHeader && (competingBrands >= 2 || xHandles >= 2)) return true;
+  if (competingBrands >= 3 && xHandles >= 3) return true;
+  if (competingBrands >= 3 && splitRoundupSections(text).length >= 3) return true;
+  return false;
+}
+
+function findTargetRoundupSection(
+  sections: readonly string[],
+  projectDomain?: string,
+  ticker?: string,
+): string | undefined {
+  if (sections.length === 0) return undefined;
+  if (projectDomain) {
+    const domLower = projectDomain.toLowerCase();
+    const byFullDom = sections.find(s => s.toLowerCase().includes(domLower));
+    if (byFullDom) return byFullDom;
+    const label = (domLower.split('.')[0] ?? '').replace(/[^a-z0-9]/g, '');
+    if (label.length >= 3) {
+      const byLabel = sections.find(s => s.toLowerCase().replace(/[^a-z0-9]+/g, '').includes(label));
+      if (byLabel) return byLabel;
+    }
+  }
+  if (ticker) {
+    const tickRe = new RegExp(`\\$${ticker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    const byTicker = sections.find(s => tickRe.test(s));
+    if (byTicker) return byTicker;
+  }
+  return undefined;
+}
+
+function extractSectionLeadHints(section: string): string[] {
+  const firstLine = section.split('\n')[0] ?? '';
+  const m = firstLine.match(ROUNDUP_SECTION_START_RE);
+  const body = (m?.[1] ?? firstLine).trim();
+  const hints: string[] = [];
+  const head = body.split(/\s*[:(\-–—|]\s*/)[0]?.trim();
+  if (head && head.length >= 3 && head.length <= 40) hints.push(head);
+  for (const hm of body.matchAll(/@([A-Za-z0-9_]{3,32})/g)) {
+    if (hm[1]) hints.push(hm[1]);
+  }
+  return hints;
+}
+
+function scopeRoundupUrls(
+  urls: readonly string[],
+  opts: {
+    projectDomain?: string;
+    ticker?: string;
+    project?: string;
+    section?: string;
+  },
+): string[] {
+  const projDom = opts.projectDomain?.toLowerCase();
+  const sectionHints = opts.section ? extractSectionLeadHints(opts.section) : [];
+  const identity = buildProjectIdentity({
+    projectDomain: projDom,
+    projectName: opts.project,
+    ticker: opts.ticker,
+    identityHints: sectionHints,
+    allowTicker: !projDom,
+  });
+
+  if (projDom) {
+    for (const raw of urls) {
+      try {
+        const u = new URL(raw);
+        const host = u.hostname.toLowerCase().replace(/^www\./, '');
+        const reg = getRegistrableDomain(raw) ?? '';
+        if (reg === projDom) {
+          addProjectUrlIdentityTokens(identity.tokens, { host, reg, pathname: u.pathname }, projDom);
+        }
+      } catch {
+        // Ignore malformed URL
+      }
+    }
+  }
+
+  const sectionUrls = opts.section ? new Set(extractUrls(opts.section)) : null;
+  const scoped: string[] = [];
+  for (const raw of urls) {
+    const reg = getRegistrableDomain(raw) ?? '';
+    if (!reg || isRedirectWrapperDomain(reg) || URL_SHORTENERS[reg]) continue;
+    if (projDom && domainsShareBrand(reg, projDom)) {
+      scoped.push(raw);
+      continue;
+    }
+    if (sectionUrls?.has(raw)) {
+      try {
+        const u = new URL(raw);
+        const host = u.hostname.toLowerCase().replace(/^www\./, '');
+        const agg = extractAggregatorListing(u, reg);
+        if (agg) {
+          if (matchesUrlToProjectIdentity(raw, identity, projDom)) scoped.push(raw);
+        } else if (isPlatformDomain(reg) || isWorkflowCrossDomainUrl(u, host)) {
+          scoped.push(raw);
+        }
+      } catch {
+        // Ignore malformed URL
+      }
+      continue;
+    }
+    if (matchesUrlToProjectIdentity(raw, identity, projDom)) {
+      scoped.push(raw);
+    }
+  }
+
+  return scoped;
+}
 
 /**
  * Structured, deterministic drop metadata extracted from the post text.
@@ -447,7 +621,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
 
   for (const u of launchpool ? [] : urls) {
     const dom = getRegistrableDomain(u);
-    if (!dom || dom === 'knto.cc' || URL_SHORTENERS[dom]) continue;
+    if (!dom || isRedirectWrapperDomain(dom) || URL_SHORTENERS[dom]) continue;
     if (!wrapperHint) {
       wrapperHint = extractWrapperSubdomainHint(u);
     }
@@ -456,10 +630,25 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     break;
   }
 
-  const ticker = launchpool?.ticker ?? extractTicker(text);
+  const isRoundup = !campaign && !launchpool && isMultiProjectRoundup(text, urls);
+  const roundupSections = isRoundup ? splitRoundupSections(text) : [];
+  const rawTicker = launchpool?.ticker ?? extractTicker(text);
+  const targetSection = isRoundup
+    ? findTargetRoundupSection(roundupSections, projectDomain, rawTicker)
+    : undefined;
+  const ticker =
+    launchpool?.ticker ??
+    (isRoundup && projectDomain && targetSection ? extractTicker(targetSection) : rawTicker);
+  const scopedUrls = isRoundup
+    ? scopeRoundupUrls(urls, {
+        projectDomain,
+        ticker,
+        section: targetSection,
+      })
+    : urls;
   // This reviewed custodial Launchpool has no on-chain task. Do not borrow chains from source boilerplate.
   const chains = launchpool ? [] : extractChainsFromText(text);
-  const taskTypes: TaskType[] = launchpool ? ['stake'] : extractTaskTypes(text, urls);
+  const taskTypes: TaskType[] = launchpool ? ['stake'] : extractTaskTypes(text, scopedUrls);
 
   // A domain-identified post keeps its identity: a $TICKER pointing at a
   // different surf card must not rename it.
@@ -507,7 +696,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     : campaign ? {isDrop:true, reason:'reviewed-opportunity'} : (() => {
         const classified = classifyDropRelevance({
           text,
-          urls,
+          urls: scopedUrls,
           projectDomain,
           taskTypes,
           hasSurfMatch: Boolean(surfMatch),
@@ -522,7 +711,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
       })();
 
   return {
-    urls,
+    urls: scopedUrls,
     rawIpUrls,
     projectDomain,
     ticker,

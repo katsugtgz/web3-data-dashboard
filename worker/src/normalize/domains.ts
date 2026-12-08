@@ -257,6 +257,101 @@ export const BENIGN_DNS_IPS = new Set<string>([
 /** App-wrapper domains whose first subdomain label identifies the project (e.g. topnod.onelink.me). */
 const SUBDOMAIN_PROJECT_WRAPPERS = new Set<string>(['onelink.me', 'gitbook.io']);
 
+/** Dedicated outbound redirect-wrapper hosts that are never a project's own destination. */
+const REDIRECT_WRAPPER_HOSTS = new Set<string>([
+  'knto.cc',
+  'l.facebook.com',
+  'lm.facebook.com',
+  'l.instagram.com',
+  'out.reddit.com',
+  'link.zhihu.com',
+  't.umblr.com',
+]);
+
+interface RedirectWrapperRule {
+  pathRe?: RegExp;
+  params: readonly string[];
+}
+
+const KNOWN_REDIRECT_RULES: Record<string, RedirectWrapperRule> = {
+  'knto.cc': { pathRe: /^\/(?:r|redirect|out|go)\/?$/i, params: ['url'] },
+  'l.facebook.com': { pathRe: /^\/l\.php$/i, params: ['u'] },
+  'lm.facebook.com': { pathRe: /^\/l\.php$/i, params: ['u'] },
+  'l.instagram.com': { params: ['u'] },
+  'out.reddit.com': { params: ['url'] },
+  'link.zhihu.com': { params: ['target'] },
+  't.umblr.com': { pathRe: /^\/redirect\/?$/i, params: ['z'] },
+  'google.com': { pathRe: /^\/url\/?$/i, params: ['q', 'url'] },
+  'youtube.com': { pathRe: /^\/redirect\/?$/i, params: ['q'] },
+};
+
+const STRICT_REDIRECT_PATH_RE = /^\/(?:r|redirect|redir|out|away|exit)\/?$/i;
+const WRAPPER_TRACKING_PARAM_RE =
+  /^(?:tag|ref|ref_.*|utm_.*|src|source|via|campaign|channel|from|aff(?:_id)?|affiliate|subid|medium|content|fbclid|gclid|igshid|si|mc_cid|mc_eid)$/i;
+const MAX_REDIRECT_UNWRAP_DEPTH = 2;
+
+export function isRedirectWrapperDomain(hostOrDomain: string): boolean {
+  const host = normalizeDnsHost(hostOrDomain);
+  if (!host) return false;
+  if (REDIRECT_WRAPPER_HOSTS.has(host)) return true;
+  const reg = registrableFromHost(host);
+  return Boolean(reg && REDIRECT_WRAPPER_HOSTS.has(reg));
+}
+
+function extractRedirectTarget(u: URL): { matched: boolean; target: string | null } {
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const rule = KNOWN_REDIRECT_RULES[host];
+  if (rule) {
+    if (!rule.pathRe || rule.pathRe.test(u.pathname)) {
+      for (const param of rule.params) {
+        const raw = u.searchParams.get(param)?.trim();
+        if (raw) return { matched: true, target: raw };
+      }
+      if (REDIRECT_WRAPPER_HOSTS.has(host)) {
+        return { matched: true, target: null };
+      }
+    }
+    return { matched: false, target: null };
+  }
+
+  if (STRICT_REDIRECT_PATH_RE.test(u.pathname) && u.searchParams.has('url')) {
+    const raw = u.searchParams.get('url')?.trim() ?? '';
+    if (!raw) return { matched: false, target: null };
+    for (const key of u.searchParams.keys()) {
+      if (key.toLowerCase() === 'url') continue;
+      if (!WRAPPER_TRACKING_PARAM_RE.test(key)) return { matched: false, target: null };
+    }
+    if (/^(?:https?|javascript|data|vbscript):/i.test(raw)) {
+      return { matched: true, target: raw };
+    }
+  }
+
+  return { matched: false, target: null };
+}
+
+function unwrapRedirectUrl(initial: URL): URL | null {
+  let current = initial;
+  const seen = new Set<string>([current.toString()]);
+  for (let depth = 0; depth < MAX_REDIRECT_UNWRAP_DEPTH; depth++) {
+    const { matched, target } = extractRedirectTarget(current);
+    if (!matched) return current;
+    if (!target) return null;
+    try {
+      const next = new URL(decodeAmpEntities(target));
+      if (next.protocol !== 'http:' && next.protocol !== 'https:') return null;
+      if (next.username || next.password) return null;
+      const serialized = next.toString();
+      if (seen.has(serialized)) return null;
+      seen.add(serialized);
+      current = next;
+    } catch {
+      return null;
+    }
+  }
+  const trailing = extractRedirectTarget(current);
+  return trailing.matched ? null : current;
+}
+
 // Curated slice of the Public Suffix List covering multipart ccTLDs seen in feed URLs.
 const MULTI_PART_TLDS = new Set([
   'co.uk',
@@ -698,9 +793,12 @@ function cleanUrlParts(raw: string): CleanedUrlParts | null {
       cleaned = cleaned.replace(TRAILING_ENCODED_PUNCT_RE, '');
     }
 
-    const u = new URL(cleaned);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    if (u.username || u.password) return null;
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+
+    const u = unwrapRedirectUrl(parsed);
+    if (!u) return null;
 
     // Trim glued prose after long numeric ID path segments (`.../status/<id>Update`),
     // operating strictly on pathname while skipping pure hex slugs and YYYYMMDD date slugs.
@@ -761,7 +859,7 @@ function cleanUrlParts(raw: string): CleanedUrlParts | null {
     if (u.pathname.length > 1 && u.pathname.endsWith('/')) {
       u.pathname = u.pathname.replace(/\/+$/, '');
     }
-    if (u.hash === '#') {
+    if (u.hash === '#' || /^#update$/i.test(u.hash)) {
       u.hash = '';
     }
 
@@ -832,14 +930,19 @@ export function extractSuspiciousRawIpUrls(text: string, htmlUrls: string[] = []
     const cleaned = stripTrailingUrlNoise(raw);
     if (!cleaned) continue;
     try {
-      const u = new URL(cleaned);
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
-      const host = u.hostname.toLowerCase();
-      if (!isRawIpHost(host) || BENIGN_DNS_IPS.has(host)) continue;
-      const serialized = u.toString();
-      if (seen.has(serialized)) continue;
-      seen.add(serialized);
-      out.push(serialized);
+      const parsed = new URL(cleaned);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      const candidates: URL[] = [parsed];
+      const unwrapped = unwrapRedirectUrl(parsed);
+      if (unwrapped && unwrapped !== parsed) candidates.push(unwrapped);
+      for (const u of candidates) {
+        const host = u.hostname.toLowerCase();
+        if (!isRawIpHost(host) || BENIGN_DNS_IPS.has(host)) continue;
+        const serialized = u.toString();
+        if (seen.has(serialized)) continue;
+        seen.add(serialized);
+        out.push(serialized);
+      }
     } catch {
       // Ignore malformed URL
     }
@@ -874,13 +977,48 @@ export function extractUrls(text: string, htmlUrls: string[] = []): string[] {
   return [...byKey.values()];
 }
 
+const GENERIC_CHANNEL_STEMS = new Set([
+  'airdrop',
+  'airdrops',
+  'alpha',
+  'crypto',
+  'drops',
+  'drop',
+  'news',
+  'daily',
+  'testnet',
+  'chain',
+  'defi',
+  'token',
+  'web3',
+  'free',
+  'coin',
+  'info',
+  'alert',
+  'alerts',
+  'hunt',
+  'hunter',
+  'claim',
+  'quest',
+  'mint',
+  'early',
+  'wallet',
+]);
+
+const COMPANION_BOT_SUFFIX_RE =
+  /^(?:cc|io|ai|gg|tv|me|tg|hq|co|xyz|app|pro|net|org|com|fun|mod|admin|help|helper|support|info|news|chat|group|official|alert|alerts)?_?bot$/;
+
 function isNoisyLinkParsed(
   u: URL,
   host: string,
   reg: string,
   sourceHandles?: ReadonlySet<string>,
+  projectLabel?: string,
 ): boolean {
   const pathLower = u.pathname.toLowerCase();
+
+  // Dedicated redirect-wrapper hosts without a resolvable target (e.g. bare `https://knto.cc/`).
+  if (isRedirectWrapperDomain(host)) return true;
 
   // Telegram boost, private chat, addlist, and channel self-promo links.
   if (reg === 't.me' || reg === 'telegram.me') {
@@ -890,11 +1028,22 @@ function isNoisyLinkParsed(
     const first = segs[0].toLowerCase();
     if (first === 'c' || first === 'addlist' || first === 'share') return true;
     if (sourceHandles && sourceHandles.has(first)) return true;
-    // Channel chat companion links (e.g. atoms_chat when source is atoms_research).
+    // Channel chat / companion bot links (e.g. `atoms_chat` for `atoms_research`,
+    // `kntocc_bot` for `knto_alpha`), unless the stem matches the project's own label.
     if (sourceHandles) {
       for (const h of sourceHandles) {
-        const stem = h.split('_')[0];
-        if (stem && stem.length >= 4 && first.startsWith(`${stem}_`)) return true;
+        const stem = h.split('_')[0]?.toLowerCase() ?? '';
+        if (stem.length < 4) continue;
+        if (projectLabel && projectLabel.startsWith(stem)) continue;
+        if (first.startsWith(`${stem}_`)) return true;
+        if (
+          !GENERIC_CHANNEL_STEMS.has(stem) &&
+          first.endsWith('bot') &&
+          first.startsWith(stem) &&
+          COMPANION_BOT_SUFFIX_RE.test(first.slice(stem.length))
+        ) {
+          return true;
+        }
       }
     }
     // Keep Telegram bot links (`*_bot`) when relevant; treat channel posts as noisy.
@@ -928,10 +1077,583 @@ export function isNoisyLink(rawUrl: string, sourceHandles?: ReadonlySet<string>)
   }
 }
 
+const AGGREGATOR_NON_PROJECT_SEGS = new Set([
+  'latest',
+  'speculative',
+  'holders',
+  'holder',
+  'potential',
+  'hot',
+  'new',
+  'featured',
+  'exclusive',
+  'upcoming',
+  'ended',
+  'defi',
+  'nft',
+  'faq',
+  'about',
+  'contact',
+  'privacy',
+  'terms',
+  'blog',
+  'blogs',
+  'news',
+  'submit',
+  'category',
+  'categories',
+  'tag',
+  'tags',
+  'page',
+  'wp-content',
+  'wp-json',
+  'visit',
+  'search',
+  'author',
+  'feed',
+  'go',
+  'out',
+  'calendar',
+  'general',
+  'browse',
+]);
+
+const GENERIC_IDENTITY_TOKENS = new Set([
+  ...GENERIC_CHANNEL_STEMS,
+  'app',
+  'apps',
+  'www',
+  'api',
+  'docs',
+  'doc',
+  'blog',
+  'web',
+  'portal',
+  'dashboard',
+  'swap',
+  'bridge',
+  'stake',
+  'staking',
+  'faucet',
+  'rewards',
+  'reward',
+  'points',
+  'point',
+  'trade',
+  'trading',
+  'perp',
+  'perps',
+  'dex',
+  'nft',
+  'nfts',
+  'dao',
+  'pool',
+  'farm',
+  'vault',
+  'vaults',
+  'earn',
+  'play',
+  'game',
+  'games',
+  'beta',
+  'dev',
+  'test',
+  'launch',
+  'launchpad',
+  'waitlist',
+  'whitelist',
+  'allowlist',
+  'checker',
+  'check',
+  'verify',
+  'auth',
+  'login',
+  'pay',
+  'scan',
+  'explorer',
+  'stats',
+  'help',
+  'support',
+  'status',
+  'media',
+  'link',
+  'links',
+  'pro',
+  'hub',
+  'lab',
+  'labs',
+  'studio',
+  'network',
+  'core',
+  'open',
+  'live',
+  'node',
+  'nodes',
+  'platform',
+  'cloud',
+  'site',
+  'page',
+  'pages',
+  'event',
+  'events',
+  'campaign',
+  'campaigns',
+  'social',
+  'tokens',
+  'finance',
+  'protocol',
+  'market',
+  'markets',
+  'home',
+  'index',
+  'overview',
+  'account',
+  'profile',
+  'the',
+  'this',
+  'that',
+  'new',
+  'update',
+  'official',
+  'project',
+  'web3project',
+  'allocation',
+  'season',
+  'epoch',
+  'pulse',
+  'legal',
+  'rules',
+  'join',
+  'invite',
+  'ref',
+  'pre',
+  'genesis',
+  'mainnet',
+  'snapshot',
+  'distribution',
+  'winner',
+  'winnerlist',
+  'eligibility',
+  'eligible',
+  'intent',
+  'follow',
+  'photo',
+  'en',
+  'us',
+  'html',
+  'meet',
+  'get',
+  'use',
+  'try',
+  'buy',
+  'run',
+  'all',
+  'for',
+  'and',
+  'with',
+  'from',
+  'here',
+  'now',
+  'today',
+  'share',
+  'details',
+  'more',
+  'collect',
+  'collection',
+  'mission',
+  'agents',
+  'agent',
+  'fanpass',
+  'handoff',
+  'mine',
+  'reserve',
+  'sign',
+  'signup',
+  'prebook',
+]);
+
+const SLUG_EVENT_CUT_RE =
+  /-(?:season|claim|claims|tge|snapshot|ends|starts|opens|is-open|distribution|airdrop|airdrops|listing|launch|mainnet|testnet|genesis|decentralized-exchange|points|rewards|update|checker)(?:-|$)/i;
+const HANDLE_PREFIX_RE = /^(?:meet|the|get|use|try|join|play|official|hey|0x)(?=[a-z0-9]{4,})/;
+const HANDLE_SUFFIX_RE =
+  /(?:official|ofc|hq|xyz|app|io|fi|ai|gg|labs|lab|network|protocol|finance|trading|exchange|chain|crypto|nft|nfts|coin|token|pay|club|team|dao|dev|dex|world|global|sol|eth|btc|rh|onchain)$/;
+
+export interface AggregatorListingInfo {
+  reg: string;
+  slug: string;
+  groupKey: string;
+}
+
+/**
+ * Extracts the project listing slug for shared airdrop directory URLs
+ * (`airdrops.io/<slug>`, `airdropalert.com/airdrops/<slug>`, calendar events,
+ * `dropstab.com/coins/<slug>`, `cryptorank.io/drophunting/<slug>`, etc.).
+ */
+export function extractAggregatorListing(u: URL, reg: string): AggregatorListingInfo | null {
+  const segs = u.pathname.split('/').filter(Boolean);
+  let rawSlug: string | null = null;
+
+  if (reg === 'airdrops.io') {
+    if (segs.length >= 1) rawSlug = segs[0];
+  } else if (reg === 'airdropalert.com') {
+    const cal = u.searchParams.get('aa_calendar_event')?.trim();
+    if (cal) {
+      rawSlug = cal;
+    } else if (segs.length >= 2 && segs[0].toLowerCase() === 'airdrops') {
+      rawSlug = segs[1];
+    }
+  } else if (reg === 'dropstab.com') {
+    if (segs.length >= 2 && /^(?:coins|activities)$/i.test(segs[0])) {
+      rawSlug = segs[1];
+    }
+  } else if (reg === 'cryptorank.io') {
+    if (segs.length >= 2 && /^(?:drophunting|price)$/i.test(segs[0])) {
+      rawSlug = segs[1];
+    }
+  } else if (reg === 'airdroptracker.io') {
+    if (segs.length >= 2 && segs[0].toLowerCase() === 'airdrops') {
+      rawSlug = segs[1];
+    }
+  }
+
+  if (!rawSlug) return null;
+  const slug = rawSlug.toLowerCase().replace(/[^a-z0-9_-]+/g, '').replace(/^[-_]+|[-_]+$/g, '');
+  if (slug.length < 2 || AGGREGATOR_NON_PROJECT_SEGS.has(slug)) return null;
+
+  const trimmed = slug.replace(SLUG_EVENT_CUT_RE, '\0').split('\0')[0] || slug;
+  const groupKey = trimmed.replace(/[^a-z0-9]+/g, '') || slug.replace(/[^a-z0-9]+/g, '');
+  if (groupKey.length < 2) return null;
+  return { reg, slug, groupKey };
+}
+
+function addIdentityToken(out: Set<string>, raw: string): void {
+  const norm = raw.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  if (norm.length >= 3 && !GENERIC_IDENTITY_TOKENS.has(norm)) {
+    out.add(norm);
+  }
+}
+
+function addPhraseIdentityTokens(out: Set<string>, phrase: string): void {
+  const words = phrase.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const meaningful = words.filter(w => w.length >= 3 && !GENERIC_IDENTITY_TOKENS.has(w));
+  for (const w of meaningful) out.add(w);
+  if (meaningful.length >= 2 && meaningful.length <= 4) {
+    addIdentityToken(out, meaningful.join(''));
+  }
+  const full = words.join('');
+  if (full.length >= 4 && meaningful.length > 0) {
+    addIdentityToken(out, full);
+  }
+}
+
+function addHandleIdentityTokens(out: Set<string>, handle: string): void {
+  const lower = handle.toLowerCase().replace(/^@/, '');
+  if (!lower || lower === 'i' || lower === 'intent' || lower === 'search') return;
+  for (const part of lower.split(/[_-]+/)) {
+    addIdentityToken(out, part);
+  }
+  const compact = lower.replace(/[^a-z0-9]+/g, '');
+  addIdentityToken(out, compact);
+  const noPrefix = compact.replace(HANDLE_PREFIX_RE, '');
+  if (noPrefix !== compact) addIdentityToken(out, noPrefix);
+  let stem = compact;
+  for (let i = 0; i < 2; i++) {
+    const next = stem.replace(HANDLE_SUFFIX_RE, '');
+    if (next === stem || next.length < 3) break;
+    addIdentityToken(out, next);
+    stem = next;
+  }
+}
+
+export interface ProjectIdentityMatcher {
+  tokens: Set<string>;
+  tickerToken?: string;
+}
+
+export function buildProjectIdentity(opts: {
+  projectDomain?: string;
+  projectName?: string;
+  ticker?: string;
+  identityHints?: readonly string[];
+  allowTicker?: boolean;
+}): ProjectIdentityMatcher {
+  const tokens = new Set<string>();
+  if (opts.projectDomain) {
+    const label = opts.projectDomain.toLowerCase().split('.')[0] ?? '';
+    for (const part of label.split(/[-_]+/)) addIdentityToken(tokens, part);
+    addIdentityToken(tokens, label);
+    const noPrefix = label.replace(/[^a-z0-9]+/g, '').replace(HANDLE_PREFIX_RE, '');
+    if (noPrefix.length >= 4) addIdentityToken(tokens, noPrefix);
+  }
+  if (opts.projectName) {
+    addPhraseIdentityTokens(tokens, opts.projectName);
+  }
+  for (const hint of opts.identityHints ?? []) {
+    addPhraseIdentityTokens(tokens, hint);
+    if (!/\s/.test(hint)) addHandleIdentityTokens(tokens, hint);
+  }
+  const rawTicker = opts.ticker?.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const tickerToken =
+    opts.allowTicker !== false && rawTicker && rawTicker.length >= 3 && !GENERIC_IDENTITY_TOKENS.has(rawTicker)
+      ? rawTicker
+      : undefined;
+  return { tokens, tickerToken };
+}
+
+export function addProjectUrlIdentityTokens(
+  tokens: Set<string>,
+  parts: { host: string; reg: string; pathname: string },
+  projDom?: string,
+): void {
+  if (projDom && parts.reg === projDom) {
+    if (parts.host.length > projDom.length + 1 && parts.host.endsWith(`.${projDom}`)) {
+      const sub = parts.host.slice(0, parts.host.length - projDom.length - 1);
+      for (const lbl of sub.split('.')) {
+        for (const piece of lbl.split(/[-_]+/)) addIdentityToken(tokens, piece);
+      }
+    }
+    const segs = parts.pathname.split('/').filter(Boolean);
+    for (const seg of segs.slice(0, 3)) {
+      if (/^\d+$/.test(seg) || /^0x[0-9a-f]{6,}$/i.test(seg) || /\.[a-z0-9]{2,5}$/i.test(seg)) continue;
+      for (const piece of seg.split(/[-_]+/)) addIdentityToken(tokens, piece);
+      addIdentityToken(tokens, seg);
+    }
+  }
+}
+
+export function matchesAggregatorSlug(slug: string, identity: ProjectIdentityMatcher): boolean {
+  const parts = slug.toLowerCase().split(/[-_]+/).filter(Boolean);
+  const norm = parts.join('');
+  if (!norm) return false;
+  const first = parts[0] ?? '';
+
+  for (const tok of identity.tokens) {
+    if (norm === tok) return true;
+    if (parts.includes(tok)) return true;
+    if (tok.length >= 4 && !GENERIC_BRAND_STEMS.has(tok) && norm.startsWith(tok)) return true;
+    if (norm.length >= 4 && !GENERIC_BRAND_STEMS.has(norm) && tok.startsWith(norm)) return true;
+    if (
+      first.length >= 4 &&
+      tok.length >= 4 &&
+      !GENERIC_BRAND_STEMS.has(first) &&
+      !GENERIC_BRAND_STEMS.has(tok) &&
+      (tok.startsWith(first) || first.startsWith(tok))
+    ) {
+      return true;
+    }
+  }
+
+  const tick = identity.tickerToken;
+  if (tick) {
+    if (norm === tick || parts.includes(tick) || norm.startsWith(tick)) return true;
+  }
+  return false;
+}
+
+const GENERIC_BRAND_STEMS = new Set([
+  ...GENERIC_IDENTITY_TOKENS,
+  'meta',
+  'base',
+  'hash',
+  'data',
+  'safe',
+  'fast',
+  'smart',
+  'super',
+  'hyper',
+  'ultra',
+  'mega',
+  'cyber',
+  'global',
+  'world',
+  'prime',
+  'zero',
+  'first',
+  'next',
+  'star',
+  'moon',
+  'blue',
+  'gold',
+  'dark',
+  'quantum',
+  'black',
+  'white',
+  'real',
+  'true',
+  'high',
+  'best',
+  'good',
+  'just',
+  'only',
+  'multi',
+  'omni',
+  'inter',
+  'cross',
+  'block',
+  'layer',
+  'pixel',
+]);
+
+const WORKFLOW_SUBDOMAIN_RE =
+  /^(?:faucet|faucets|bridge|bridges|docs|doc|wiki|guide|guides|explorer|scan|rpc|status|swap|lend|borrow|stake|staking|pool|pools|vault|vaults)(?:[-.]|$)/i;
+const WORKFLOW_PATH_RE =
+  /^\/(?:(?:en|en-us|v\d+)\/)?(?:faucet|faucets|bridge|bridges|docs|documentation|wiki|guide|guides|explorer|rpc|swap|lend|borrow|stake|staking|restake|pool|pools|vault|vaults|migrate)(?:\/|$)/i;
+const COMPETING_CAMPAIGN_URL_RE =
+  /(?:^|\.)(?:airdrop|airdrops|claim|waitlist|whitelist|allowlist|mint|checker)\.|\/(?:airdrop|airdrops|claim|waitlist|whitelist|allowlist|mint|checker|points|event|events|thanksgiving|sunset)(?:\/|$)|#(?:waitlist|whitelist|allowlist|mint|claim)\b/i;
+
+/**
+ * True when two registrable domains belong to the same project family
+ * (identical registrable domain, or one SLD prefixes the other with a
+ * non-generic `>= 4`-char brand stem such as `tracsystems.io` & `trac.network`).
+ */
+export function domainsShareBrand(aReg: string, bReg: string): boolean {
+  const a = aReg.toLowerCase();
+  const b = bReg.toLowerCase();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const aLabel = (a.split('.')[0] ?? '').replace(/[^a-z0-9]/g, '');
+  const bLabel = (b.split('.')[0] ?? '').replace(/[^a-z0-9]/g, '');
+  if (aLabel.length < 4 || bLabel.length < 4) return false;
+  if (aLabel === bLabel) return !GENERIC_BRAND_STEMS.has(aLabel);
+  const shorter = aLabel.length <= bLabel.length ? aLabel : bLabel;
+  const longer = aLabel.length <= bLabel.length ? bLabel : aLabel;
+  if (shorter.length < 4 || GENERIC_BRAND_STEMS.has(shorter)) return false;
+  return longer.startsWith(shorter);
+}
+
+/**
+ * True when a cross-domain URL represents a supporting infrastructure/workflow
+ * resource (faucet, bridge, docs, explorer, DeFi action) rather than a
+ * standalone competing project campaign destination.
+ */
+export function isWorkflowCrossDomainUrl(u: URL, host: string): boolean {
+  const hostPathHash = `${host}${u.pathname}${u.hash}`;
+  if (COMPETING_CAMPAIGN_URL_RE.test(hostPathHash)) return false;
+  const reg = registrableFromHost(host) ?? '';
+  const sub = host.length > reg.length + 1 && host.endsWith(`.${reg}`)
+    ? host.slice(0, host.length - reg.length - 1)
+    : '';
+  if (sub && WORKFLOW_SUBDOMAIN_RE.test(sub)) return true;
+  return WORKFLOW_PATH_RE.test(u.pathname);
+}
+
+function parseUrlForInspection(raw: string): CleanedUrlParts | null {
+  return cleanUrlParts(raw);
+}
+
+export function countDistinctNonPlatformBrands(
+  urls: readonly string[],
+  opts: { excludeWorkflow?: boolean } = {},
+): number {
+  const reps: string[] = [];
+  for (const raw of urls) {
+    const parts = parseUrlForInspection(raw);
+    if (!parts || !parts.reg) continue;
+    if (isPlatformDomain(parts.reg) || URL_SHORTENERS[parts.reg] || isRedirectWrapperDomain(parts.host)) continue;
+    if (opts.excludeWorkflow && isWorkflowCrossDomainUrl(parts.url, parts.host)) continue;
+    if (!reps.some(r => domainsShareBrand(r, parts.reg))) {
+      reps.push(parts.reg);
+    }
+  }
+  return reps.length;
+}
+
+export function countDistinctAggregatorGroups(urls: readonly string[]): number {
+  const groups = new Set<string>();
+  for (const raw of urls) {
+    const parts = parseUrlForInspection(raw);
+    if (!parts || !parts.reg) continue;
+    const agg = extractAggregatorListing(parts.url, parts.reg);
+    if (agg) groups.add(agg.groupKey);
+  }
+  return groups.size;
+}
+
+export function countDistinctXHandles(urls: readonly string[]): number {
+  const handles = new Set<string>();
+  for (const raw of urls) {
+    const parts = parseUrlForInspection(raw);
+    if (!parts) continue;
+    if (parts.reg !== 'x.com' && parts.reg !== 'twitter.com') continue;
+    const first = parts.pathname.split('/').filter(Boolean)[0]?.toLowerCase() ?? '';
+    if (!first || first === 'i' || first === 'intent' || first === 'search' || first === 'hashtag') continue;
+    handles.add(first);
+  }
+  return handles.size;
+}
+
+export function extractXHandle(rawUrl: string): string | null {
+  const parts = parseUrlForInspection(rawUrl);
+  if (!parts || (parts.reg !== 'x.com' && parts.reg !== 'twitter.com')) return null;
+  const first = parts.pathname.split('/').filter(Boolean)[0]?.toLowerCase() ?? '';
+  if (!first || first === 'i' || first === 'intent' || first === 'search' || first === 'hashtag') return null;
+  return first;
+}
+
+export function matchesUrlToProjectIdentity(
+  rawUrl: string,
+  identity: ProjectIdentityMatcher,
+  projDom?: string,
+): boolean {
+  const parts = parseUrlForInspection(rawUrl);
+  if (!parts || !parts.reg) return false;
+  if (isRedirectWrapperDomain(parts.host)) return false;
+
+  if (projDom && domainsShareBrand(parts.reg, projDom)) return true;
+
+  const agg = extractAggregatorListing(parts.url, parts.reg);
+  if (agg) return matchesAggregatorSlug(agg.slug, identity);
+
+  if (parts.reg === 'x.com' || parts.reg === 'twitter.com') {
+    const handle = parts.pathname.split('/').filter(Boolean)[0]?.toLowerCase() ?? '';
+    if (!handle || handle === 'i' || handle === 'intent' || handle === 'search') return false;
+    const handleTokens = new Set<string>();
+    addHandleIdentityTokens(handleTokens, handle);
+    for (const ht of handleTokens) {
+      if (matchesAggregatorSlug(ht, identity)) return true;
+    }
+    return false;
+  }
+
+  if (isPlatformDomain(parts.reg)) {
+    if (parts.reg === 't.me' || parts.reg === 'telegram.me') {
+      const handle = parts.pathname.split('/').filter(Boolean)[0]?.toLowerCase() ?? '';
+      if (!handle || !handle.endsWith('bot')) return false;
+      const handleTokens = new Set<string>();
+      addHandleIdentityTokens(handleTokens, handle.replace(/_?bot$/, ''));
+      for (const ht of handleTokens) {
+        if (matchesAggregatorSlug(ht, identity)) return true;
+      }
+      return false;
+    }
+    const segs = parts.pathname.split('/').filter(Boolean).slice(0, 3);
+    for (const seg of segs) {
+      if (seg.length < 3 || /^\d+$/.test(seg)) continue;
+      if (GENERIC_IDENTITY_TOKENS.has(seg.toLowerCase())) continue;
+      if (matchesAggregatorSlug(seg, identity)) return true;
+    }
+    if (parts.host.length > parts.reg.length + 1 && parts.host.endsWith(`.${parts.reg}`)) {
+      const sub = parts.host.slice(0, parts.host.length - parts.reg.length - 1);
+      if (sub && !GENERIC_IDENTITY_TOKENS.has(sub.toLowerCase()) && matchesAggregatorSlug(sub, identity)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  return false;
+}
+
 export interface SelectFeedLinksOptions {
   projectDomain?: string;
+  projectName?: string;
+  ticker?: string;
+  /** Optional trusted hints (e.g. non-digest summary terms or corroborated X handles) for aggregator slug matching. */
+  identityHints?: readonly string[];
   sourceHandles?: ReadonlySet<string>;
   allKnownDomains?: ReadonlySet<string>;
+  /** Distinct clean-source counts per registrable domain for corroboration ranking and filtering. */
+  domainSourceCounts?: ReadonlyMap<string, number>;
   maxLinks?: number;
 }
 
@@ -943,23 +1665,32 @@ interface RankedCandidate {
   refKind: ReferralPathKind | null;
   hostKey: string;
   limitForHost: number;
+  aggregator: AggregatorListingInfo | null;
 }
 
 function computeLinkRank(
   parts: CleanedUrlParts,
   projDom: string | undefined,
   allKnownDomains?: ReadonlySet<string>,
+  aggregatorMatch = false,
+  domainSourceCounts?: ReadonlyMap<string, number>,
 ): number {
-  const { href: url, reg, pathname } = parts;
+  const { href: url, host, reg, pathname } = parts;
   const known = Boolean(reg && allKnownDomains?.has(reg));
   let rank = 0;
   if (projDom && reg === projDom) rank += 100;
-  else if (reg && !isPlatformDomain(reg) && !URL_SHORTENERS[reg]) rank += 80;
-  else if (reg && isQuestDomain(reg)) rank += 50;
+  else if (projDom && reg && domainsShareBrand(reg, projDom)) rank += 90;
+  else if (reg && !isPlatformDomain(reg) && !URL_SHORTENERS[reg]) {
+    const projCorroborated = Boolean(projDom && (domainSourceCounts?.get(projDom) ?? 0) >= 2);
+    const domCorroborated = (domainSourceCounts?.get(reg) ?? 0) >= 2;
+    const isWorkflow = isWorkflowCrossDomainUrl(parts.url, host);
+    rank += projCorroborated && !domCorroborated && !isWorkflow ? 40 : 80;
+  } else if (reg && isQuestDomain(reg)) rank += 50;
   else if (reg === 'x.com' || reg === 'twitter.com') rank += 25;
   else if (reg && URL_SHORTENERS[reg]) rank += 5;
   else rank += 15;
 
+  if (aggregatorMatch) rank += 5;
   if (known) rank += 10;
   if (url.startsWith('https://')) rank += 4;
   if (ACTIONABLE_PATH_RANK_RE.test(pathname.toLowerCase())) {
@@ -1021,16 +1752,54 @@ export function selectFeedLinks(rawUrls: string[], opts: SelectFeedLinksOptions 
   const deduped = new Map<string, RankedCandidate>();
   const hostBucketCounts = new Map<string, number>();
 
+  const projLabel = projDom
+    ? (projDom.split('.')[0] ?? '').replace(/[^a-z0-9]/g, '')
+    : opts.projectName?.toLowerCase().replace(/[^a-z0-9]/g, '') || undefined;
+
+  const baseIdentity = buildProjectIdentity({
+    projectDomain: projDom,
+    projectName: opts.projectName,
+    ticker: opts.ticker,
+    identityHints: opts.identityHints,
+    allowTicker: !projDom,
+  });
+
+  const allAggregatorGroups = new Set<string>();
+  const xStatusHandles = new Set<string>();
+  const competingBrandReps: string[] = [];
+
   for (const raw of rawUrls) {
     const parts = cleanUrlParts(raw);
     if (!parts) continue;
-    if (isNoisyLinkParsed(parts.url, parts.host, parts.reg, lowerHandles)) continue;
+    if (isNoisyLinkParsed(parts.url, parts.host, parts.reg, lowerHandles, projLabel)) continue;
+
+    addProjectUrlIdentityTokens(baseIdentity.tokens, parts, projDom);
+    if (parts.reg === 'x.com' || parts.reg === 'twitter.com') {
+      const h = parts.pathname.split('/').filter(Boolean)[0]?.toLowerCase() ?? '';
+      if (h && h !== 'i' && h !== 'intent' && h !== 'search' && xStatusHandles.size < 4) {
+        xStatusHandles.add(h);
+      }
+    }
+    if (
+      parts.reg &&
+      !isPlatformDomain(parts.reg) &&
+      !URL_SHORTENERS[parts.reg] &&
+      !isWorkflowCrossDomainUrl(parts.url, parts.host) &&
+      competingBrandReps.length < 4 &&
+      !competingBrandReps.some(rep => domainsShareBrand(rep, parts.reg))
+    ) {
+      competingBrandReps.push(parts.reg);
+    }
+
+    const aggregator = extractAggregatorListing(parts.url, parts.reg);
+    if (aggregator) allAggregatorGroups.add(aggregator.groupKey);
+    const aggMatch = Boolean(aggregator && matchesAggregatorSlug(aggregator.slug, baseIdentity));
 
     const hostKey = parts.reg || parts.href;
     const limitForHost = isSocialDomain(hostKey) ? 1 : 2;
     const refKind = referralPathKind(parts.pathname);
-    const rank = computeLinkRank(parts, projDom, opts.allKnownDomains);
-    const candidate: RankedCandidate = { parts, rank, refKind, hostKey, limitForHost };
+    const rank = computeLinkRank(parts, projDom, opts.allKnownDomains, aggMatch, opts.domainSourceCounts);
+    const candidate: RankedCandidate = { parts, rank, refKind, hostKey, limitForHost, aggregator };
 
     const prev = deduped.get(parts.key);
     if (!prev) {
@@ -1076,6 +1845,27 @@ export function selectFeedLinks(rawUrls: string[], opts: SelectFeedLinksOptions 
     }
   }
 
+  const multiAggregatorSlugs = allAggregatorGroups.size >= 2;
+  const finalIdentity = buildProjectIdentity({
+    projectDomain: projDom,
+    projectName: opts.projectName,
+    ticker: opts.ticker,
+    identityHints: opts.identityHints,
+    // For domain-identified clusters, only trust ticker on single-slug inputs so
+    // a stale ticker captured from a foreign digest bullet (e.g. $BUZZ on Hazels)
+    // cannot authorize a foreign aggregator sibling.
+    allowTicker: !projDom || !multiAggregatorSlugs,
+  });
+  for (const tok of baseIdentity.tokens) finalIdentity.tokens.add(tok);
+  // Only borrow an X handle as an identity hint when the candidate set is single-handle
+  // (never from multi-project roundups containing multiple distinct X authors).
+  if (xStatusHandles.size === 1) {
+    for (const h of xStatusHandles) addHandleIdentityTokens(finalIdentity.tokens, h);
+  }
+  const hasConcreteIdentity = finalIdentity.tokens.size > 0 || Boolean(finalIdentity.tickerToken);
+  const enforceAggregatorMatch = hasConcreteIdentity && (multiAggregatorSlugs || Boolean(projDom));
+  const dropUncorroboratedCompetingBrands = Boolean(projDom) && competingBrandReps.length >= 3;
+
   // Collapse path-based referral links (`/r/<code>`, `/join/<code>`, `/invite/<code>`)
   // ONLY when a retained non-referral URL provides the clean equivalent action on the same host.
   const ranked: {
@@ -1087,9 +1877,29 @@ export function selectFeedLinks(rawUrls: string[], opts: SelectFeedLinksOptions 
   }[] = [];
 
   for (const entry of deduped.values()) {
-    const { parts, rank, refKind } = entry;
+    const { parts, refKind, aggregator } = entry;
+    let rank = entry.rank;
     if (refKind && cleanPathsByHost.get(parts.host)?.has(cleanEquivalentPath(refKind))) {
       continue;
+    }
+    if (
+      dropUncorroboratedCompetingBrands &&
+      projDom &&
+      parts.reg &&
+      !isPlatformDomain(parts.reg) &&
+      !URL_SHORTENERS[parts.reg] &&
+      !domainsShareBrand(parts.reg, projDom) &&
+      !isWorkflowCrossDomainUrl(parts.url, parts.host) &&
+      (opts.domainSourceCounts?.get(parts.reg) ?? 0) < 2
+    ) {
+      continue;
+    }
+    if (aggregator) {
+      const matched = matchesAggregatorSlug(aggregator.slug, finalIdentity);
+      if (enforceAggregatorMatch && !matched) {
+        continue;
+      }
+      rank = computeLinkRank(parts, projDom, opts.allKnownDomains, matched, opts.domainSourceCounts);
     }
     ranked.push({ url: parts.href, rank, reg: parts.reg, host: parts.host, refKind });
   }

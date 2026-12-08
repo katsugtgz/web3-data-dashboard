@@ -195,13 +195,13 @@ describe('finalizeSnapshotCluster (Worker safety & link parity)', () => {
     // Caps selected links at 6 (matching Worker maxLinks: 6) and keeps known flag accurate.
     const manyUrls = [
       'https://alphaproto.xyz/claim',
-      'https://betavault.io/quest',
+      'https://betavault.io/faucet',
       'https://gammaswap.fi/stake',
-      'https://deltamint.app/mint',
+      'https://deltalend.app/swap',
       'https://epsilonbridge.net/bridge',
-      'https://zetaquest.org/tasks',
-      'https://thetapool.com/farm',
-      'https://kappafarm.co/points',
+      'https://thetapool.com/vaults',
+      'https://app.galxe.com/quest/alphaproto',
+      'https://zealy.io/cw/alphaproto',
     ];
     const cappedItem = finalizeSnapshotCluster(
       {

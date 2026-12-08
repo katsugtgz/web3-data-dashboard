@@ -23,10 +23,20 @@ import {
   UNVERIFIED_REGISTRY_REASON_PREFIX,
 } from '../safety';
 import {
+  addProjectUrlIdentityTokens,
+  buildProjectIdentity,
+  cleanUrl,
+  countDistinctAggregatorGroups,
+  countDistinctNonPlatformBrands,
+  domainsShareBrand,
+  extractXHandle,
   getRegistrableDomain,
   isCuratedAggregatorDomain,
   isNewsDomain,
   isPlatformDomain,
+  isRedirectWrapperDomain,
+  isWorkflowCrossDomainUrl,
+  matchesUrlToProjectIdentity,
   selectFeedLinks,
 } from './domains';
 import { stripOrTranslateCjk } from './i18n';
@@ -54,6 +64,7 @@ const SEVEN_DAYS_MS = 7 * 86_400_000;
 const FEED_BATCH_SIZE = 100;
 const FEED_MAX_BATCHES = 5;
 const MAX_CLUSTER_URLS = 32;
+const MAX_ROUNDUP_URLS = 64;
 const MAX_FEED_SOURCE_REFS = 10;
 const FEED_SOURCE_PLATFORMS = new Set<FeedSourceRef['platform']>(['telegram', 'x', 'surf', 'sheet', 'feed']);
 
@@ -1303,8 +1314,38 @@ interface ClusterPostAgg {
   projectUrls: string[];
   platformUrls: string[];
   oldestPostUrls: string[];
+  roundupUrls: string[];
   seenProjectUrls: Set<string>;
   seenPlatformUrls: Set<string>;
+  seenRoundupUrls: Set<string>;
+  cleanDomainSources: Map<string, Set<string>>;
+  cleanXHandles: Set<string>;
+  gamblingUrls: string[];
+  seenGamblingUrls: Set<string>;
+}
+
+function extractSummaryIdentityHints(summary: string): string[] {
+  if (!summary) return [];
+  // Skip multi-project digest headers so sibling names in a stale digest summary
+  // never authorize foreign aggregator slugs.
+  if (/\b(?:[2-9]|[1-9]\d)\+?\s+(?:(?:new|top|confirmed|early|free|live)\s+){0,2}(?:airdrops?|waitlists?|plays?|updates?|projects?)\b/i.test(summary)) {
+    return [];
+  }
+  const tokens = summary.match(/\b[A-Z][A-Za-z0-9]{2,24}\b/g) ?? [];
+  const out: string[] = [];
+  for (const tok of tokens) {
+    if (isStopName(tok)) continue;
+    out.push(tok);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+function isUrlLevelRoundup(urls: readonly string[]): boolean {
+  return (
+    countDistinctAggregatorGroups(urls) >= 2 ||
+    countDistinctNonPlatformBrands(urls, { excludeWorkflow: true }) >= 3
+  );
 }
 
 function publicSourceRefs(data?: ClusterPostAgg): FeedSourceRef[] {
@@ -1650,8 +1691,14 @@ export async function queryFeed(
           projectUrls: [],
           platformUrls: [],
           oldestPostUrls: [],
+          roundupUrls: [],
           seenProjectUrls: new Set(),
           seenPlatformUrls: new Set(),
+          seenRoundupUrls: new Set(),
+          cleanDomainSources: new Map(),
+          cleanXHandles: new Set(),
+          gamblingUrls: [],
+          seenGamblingUrls: new Set(),
         };
         postsByCluster.set(row.cluster_id, entry);
       } else {
@@ -1685,17 +1732,58 @@ export async function queryFeed(
       try {
         const parsedUrls = JSON.parse(row.urls) as string[];
         if (Array.isArray(parsedUrls) && parsedUrls.length > 0) {
-          entry.oldestPostUrls = parsedUrls;
-          for (const u of parsedUrls) {
-            const dom = getRegistrableDomain(u);
-            if (dom && !isPlatformDomain(dom)) {
-              if (entry.projectUrls.length < MAX_CLUSTER_URLS && !entry.seenProjectUrls.has(u)) {
-                entry.seenProjectUrls.add(u);
-                entry.projectUrls.push(u);
+          const cleanedPostUrls: string[] = [];
+          const seenInPost = new Set<string>();
+          for (const raw of parsedUrls) {
+            const normalized = cleanUrl(raw);
+            // Record unwrapped targets first (and give headroom for raw+unwrapped pairs)
+            // so legacy redirect-wrapped gambling URLs cannot evade isGamblingPost.
+            if (normalized && entry.gamblingUrls.length < MAX_CLUSTER_URLS * 4 && !entry.seenGamblingUrls.has(normalized)) {
+              entry.seenGamblingUrls.add(normalized);
+              entry.gamblingUrls.push(normalized);
+            }
+            if (raw !== normalized && entry.gamblingUrls.length < MAX_CLUSTER_URLS * 4 && !entry.seenGamblingUrls.has(raw)) {
+              entry.seenGamblingUrls.add(raw);
+              entry.gamblingUrls.push(raw);
+            }
+            if (!normalized || seenInPost.has(normalized)) continue;
+            seenInPost.add(normalized);
+            cleanedPostUrls.push(normalized);
+          }
+          if (cleanedPostUrls.length === 0) continue;
+
+          if (isUrlLevelRoundup(cleanedPostUrls)) {
+            for (const u of cleanedPostUrls) {
+              if (entry.roundupUrls.length < MAX_ROUNDUP_URLS && !entry.seenRoundupUrls.has(u)) {
+                entry.seenRoundupUrls.add(u);
+                entry.roundupUrls.push(u);
               }
-            } else if (entry.platformUrls.length < MAX_CLUSTER_URLS && !entry.seenPlatformUrls.has(u)) {
-              entry.seenPlatformUrls.add(u);
-              entry.platformUrls.push(u);
+            }
+          } else {
+            entry.oldestPostUrls = cleanedPostUrls;
+            for (const u of cleanedPostUrls) {
+              const dom = getRegistrableDomain(u);
+              if (dom && !isRedirectWrapperDomain(dom)) {
+                let srcs = entry.cleanDomainSources.get(dom);
+                if (!srcs) {
+                  srcs = new Set<string>();
+                  entry.cleanDomainSources.set(dom, srcs);
+                }
+                srcs.add(row.source_id);
+              }
+              const xHandle = extractXHandle(u);
+              if (xHandle && entry.cleanXHandles.size < 4) {
+                entry.cleanXHandles.add(xHandle);
+              }
+              if (dom && !isPlatformDomain(dom)) {
+                if (entry.projectUrls.length < MAX_CLUSTER_URLS && !entry.seenProjectUrls.has(u)) {
+                  entry.seenProjectUrls.add(u);
+                  entry.projectUrls.push(u);
+                }
+              } else if (entry.platformUrls.length < MAX_CLUSTER_URLS && !entry.seenPlatformUrls.has(u)) {
+                entry.seenPlatformUrls.add(u);
+                entry.platformUrls.push(u);
+              }
             }
           }
         }
@@ -1722,9 +1810,10 @@ export async function queryFeed(
 
     for (const c of clusters) {
       const postData = postsByCluster.get(c.id);
-      const rawUrls = postData
+      const cleanClusterUrls = postData
         ? [...new Set([...postData.projectUrls, ...postData.oldestPostUrls, ...postData.platformUrls])]
         : [];
+      const gamblingUrls = postData ? postData.gamblingUrls : [];
       const project = stripOrTranslateCjk(c.project) || 'Web3 Project';
       const chains = parseJsonArray<string>(c.chains).map(ch => stripOrTranslateCjk(ch)).filter(Boolean);
       const taskTypes = parseJsonArray<TaskType>(c.task_types);
@@ -1735,9 +1824,64 @@ export async function queryFeed(
       if (domLower && (isNewsDomain(domLower) || LEGACY_BLOCKED_DOMAINS.has(domLower))) {
         continue;
       }
-      if (isGamblingPost({ project, domain: domLower, text: c.summary, urls: rawUrls })) {
+      if (isGamblingPost({ project, domain: domLower, text: c.summary, urls: gamblingUrls })) {
         continue;
       }
+
+      const cleanDomain = domLower && !isPlatformDomain(domLower) ? domLower : undefined;
+      const domainSourceCounts = new Map<string, number>();
+      if (postData) {
+        for (const [dom, srcs] of postData.cleanDomainSources) {
+          domainSourceCounts.set(dom, srcs.size);
+        }
+      }
+      const identityHints: string[] = [];
+      if (postData && postData.cleanXHandles.size > 0 && postData.cleanXHandles.size <= 2) {
+        for (const h of postData.cleanXHandles) identityHints.push(h);
+      }
+      if (!cleanDomain) {
+        for (const h of extractSummaryIdentityHints(c.summary)) identityHints.push(h);
+      }
+
+      let scopedRoundupUrls: string[] = [];
+      if (postData && postData.roundupUrls.length > 0) {
+        const roundupIdentity = buildProjectIdentity({
+          projectDomain: cleanDomain,
+          projectName: project,
+          ticker: c.ticker ?? undefined,
+          identityHints,
+          allowTicker: !cleanDomain,
+        });
+        if (cleanDomain) {
+          for (const u of [...cleanClusterUrls, ...postData.roundupUrls]) {
+            const reg = getRegistrableDomain(u) ?? '';
+            if (reg !== cleanDomain) continue;
+            try {
+              const parsedUrl = new URL(u);
+              addProjectUrlIdentityTokens(
+                roundupIdentity.tokens,
+                {
+                  host: parsedUrl.hostname.toLowerCase().replace(/^www\./, ''),
+                  reg,
+                  pathname: parsedUrl.pathname,
+                },
+                cleanDomain,
+              );
+            } catch {
+              // Ignore malformed URL
+            }
+          }
+        }
+        scopedRoundupUrls = postData.roundupUrls.filter(u => {
+          const reg = getRegistrableDomain(u) ?? '';
+          if (!reg || isRedirectWrapperDomain(reg)) return false;
+          if (cleanDomain && domainsShareBrand(reg, cleanDomain)) return true;
+          if ((domainSourceCounts.get(reg) ?? 0) >= 2) return true;
+          return matchesUrlToProjectIdentity(u, roundupIdentity, cleanDomain);
+        });
+      }
+
+      const rawUrls = [...new Set([...cleanClusterUrls, ...scopedRoundupUrls])];
 
       // Trust persisted ingest verdict (`is_drop === 1`) so CJK fallback summaries
       // ("Nexus: other") and >195-char drops are never hidden at read time.
@@ -1767,18 +1911,33 @@ export async function queryFeed(
       }
 
       const sourceHandles = new Set((postData?.sources ?? []).map(s => s.ref.handle.toLowerCase()));
-      const cleanDomain = domLower && !isPlatformDomain(domLower) ? domLower : undefined;
 
       const selectedUrls = selectFeedLinks(rawUrls, {
         projectDomain: cleanDomain,
+        projectName: project,
+        ticker: c.ticker ?? undefined,
+        identityHints,
         sourceHandles,
         allKnownDomains,
+        domainSourceCounts,
         maxLinks: 6,
       });
       const links = selectedUrls.map(url => {
         const isHttps = /^https:\/\//i.test(url);
         const dom = isHttps ? getRegistrableDomain(url) : undefined;
-        return { url, known: Boolean(isHttps && dom && allKnownDomains.has(dom)) };
+        const inRegistry = Boolean(isHttps && dom && allKnownDomains.has(dom));
+        if (!inRegistry || !dom || !cleanDomain || isPlatformDomain(dom) || domainsShareBrand(dom, cleanDomain)) {
+          return { url, known: inRegistry };
+        }
+        const corroborated = (domainSourceCounts.get(dom) ?? 0) >= 2;
+        let isWorkflow = false;
+        try {
+          const parsedUrl = new URL(url);
+          isWorkflow = isWorkflowCrossDomainUrl(parsedUrl, parsedUrl.hostname.toLowerCase().replace(/^www\./, ''));
+        } catch {
+          isWorkflow = false;
+        }
+        return { url, known: corroborated || isWorkflow };
       });
 
       const reconciledRisk = reconcileSafetyReasons({

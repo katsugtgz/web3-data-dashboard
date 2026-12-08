@@ -553,6 +553,8 @@ export function finalizeSnapshotCluster(
   const texts = [...acc.texts].sort((a, b) => a.localeCompare(b));
   const cleanedLinks = selectFeedLinks(urlsList, {
     projectDomain: acc.domain,
+    projectName: acc.project,
+    ticker: acc.ticker,
     sourceHandles: acc.sourceHandles,
     allKnownDomains: ctx.allKnownDomains,
     maxLinks: 6,
