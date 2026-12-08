@@ -31,10 +31,22 @@ import {
   type FeedLogoIndex,
   type SurfIndex,
 } from '../worker/src/normalize/cluster';
-import { selectFeedLinks } from '../worker/src/normalize/domains';
+import {
+  cleanUrl,
+  isPlatformDomain,
+  isRedirectWrapperUrl,
+} from '../worker/src/normalize/domains';
+import {
+  buildClusterIdentityHints,
+  extractXHandle,
+  isUrlLevelRoundup,
+  resolveFeedLinks,
+  scopeRoundupUrls,
+} from '../worker/src/normalize/linkAttribution';
 import { getRegistrableDomain, parseDropPost } from '../worker/src/normalize/parse';
 import { computeScore } from '../worker/src/normalize/score';
 import { collectKnownDomainEntries, evaluateSafety, reconcileSafetyReasons } from '../worker/src/safety';
+import { URL_SHORTENERS } from '../worker/src/safety/shorteners';
 import {
   buildCuratedAirdropFeed,
   extractDefiLlamaTokenlessAirdrops,
@@ -519,6 +531,9 @@ export interface SnapshotAccCluster {
   taskTypes: Set<TaskType>;
   summary: string;
   urls: Set<string>;
+  roundupUrls?: Set<string>;
+  cleanDomainSources?: Map<string, Set<string>>;
+  cleanXHandles?: Set<string>;
   rawIpUrls: Set<string>;
   sources: FeedSourceRef[];
   sourceIds: Set<string>;
@@ -528,6 +543,52 @@ export interface SnapshotAccCluster {
   lastSeen: number;
   texts: string[];
   surf?: FeedItem['surf'];
+}
+
+/**
+ * Accumulates one post's URLs into a snapshot cluster while keeping
+ * URL-level roundups isolated from clean domain/X-handle corroboration
+ * (matching Worker `cluster.ts` read-time isolation).
+ */
+export function recordSnapshotClusterUrls(
+  acc: SnapshotAccCluster,
+  rawUrls: readonly string[],
+  sourceId: string,
+): void {
+  const cleanedPostUrls: string[] = [];
+  const seenInPost = new Set<string>();
+  for (const raw of rawUrls) {
+    const normalized = cleanUrl(raw);
+    if (!normalized || seenInPost.has(normalized)) continue;
+    seenInPost.add(normalized);
+    cleanedPostUrls.push(normalized);
+  }
+  if (cleanedPostUrls.length === 0) return;
+
+  if (isUrlLevelRoundup(cleanedPostUrls)) {
+    if (!acc.roundupUrls) acc.roundupUrls = new Set();
+    for (const u of cleanedPostUrls) acc.roundupUrls.add(u);
+    return;
+  }
+
+  if (!acc.cleanDomainSources) acc.cleanDomainSources = new Map();
+  if (!acc.cleanXHandles) acc.cleanXHandles = new Set();
+  for (const u of cleanedPostUrls) {
+    acc.urls.add(u);
+    const dom = getRegistrableDomain(u);
+    if (dom && !isPlatformDomain(dom) && !URL_SHORTENERS[dom] && !isRedirectWrapperUrl(u)) {
+      let srcs = acc.cleanDomainSources.get(dom);
+      if (!srcs) {
+        srcs = new Set<string>();
+        acc.cleanDomainSources.set(dom, srcs);
+      }
+      srcs.add(sourceId);
+    }
+    const xHandle = extractXHandle(u);
+    if (xHandle && acc.cleanXHandles.size < 4) {
+      acc.cleanXHandles.add(xHandle);
+    }
+  }
 }
 
 export interface FinalizeSnapshotClusterCtx {
@@ -541,24 +602,59 @@ export interface FinalizeSnapshotClusterCtx {
 /**
  * Mirrors Worker `cluster.ts` safety + link hygiene on each accumulated
  * snapshot cluster: passes `platformDomains` + `rawIpUrls` into `evaluateSafety`,
- * selects up to 6 cleaned links via `selectFeedLinks`, and reconciles safety reasons.
+ * scopes roundup URLs, selects up to 6 cleaned links + `known` badges via
+ * `resolveFeedLinks`, and reconciles safety reasons.
  */
 export function finalizeSnapshotCluster(
   acc: SnapshotAccCluster,
   ctx: FinalizeSnapshotClusterCtx,
 ): FeedItem {
-  const urlsList = [...acc.urls].sort((a, b) => a.localeCompare(b));
+  const cleanUrlsList = [...acc.urls].sort((a, b) => a.localeCompare(b));
+  const roundupUrlsList = acc.roundupUrls ? [...acc.roundupUrls].sort((a, b) => a.localeCompare(b)) : [];
   const rawIpUrlsList = [...acc.rawIpUrls].sort((a, b) => a.localeCompare(b));
   const chainsList = [...acc.chains].sort((a, b) => a.localeCompare(b));
   const texts = [...acc.texts].sort((a, b) => a.localeCompare(b));
-  const cleanedLinks = selectFeedLinks(urlsList, {
-    projectDomain: acc.domain,
+  const domLower = acc.domain?.toLowerCase();
+  const cleanDomain = domLower && !isPlatformDomain(domLower) ? domLower : undefined;
+
+  const domainSourceCounts = new Map<string, number>();
+  if (acc.cleanDomainSources) {
+    for (const [dom, srcs] of acc.cleanDomainSources) {
+      if (isPlatformDomain(dom) || URL_SHORTENERS[dom]) continue;
+      domainSourceCounts.set(dom, srcs.size);
+    }
+  }
+  const identityHints = buildClusterIdentityHints({
+    projectDomain: cleanDomain,
+    cleanXHandles: acc.cleanXHandles,
+    summary: acc.summary,
+  });
+  const scopedRoundupUrls =
+    roundupUrlsList.length > 0
+      ? scopeRoundupUrls(roundupUrlsList, {
+          identity: {
+            projectDomain: cleanDomain,
+            projectName: acc.project,
+            ticker: acc.ticker,
+            identityHints,
+            allowTicker: !cleanDomain,
+          },
+          contextUrls: cleanUrlsList,
+          domainSourceCounts,
+        })
+      : [];
+  const urlsList = [...new Set([...cleanUrlsList, ...scopedRoundupUrls])].sort((a, b) => a.localeCompare(b));
+  const links = resolveFeedLinks(urlsList, {
+    projectDomain: cleanDomain,
     projectName: acc.project,
     ticker: acc.ticker,
+    identityHints,
     sourceHandles: acc.sourceHandles,
     allKnownDomains: ctx.allKnownDomains,
+    domainSourceCounts,
     maxLinks: 6,
   });
+  const cleanedLinks = links.map(l => l.url);
   const rawSafety = evaluateSafety({
     domain: acc.domain,
     urls: urlsList,
@@ -600,10 +696,7 @@ export function finalizeSnapshotCluster(
     taskTypes,
     summary: acc.summary,
     summarySource: 'rule',
-    links: cleanedLinks.map(url => {
-      const dom = getRegistrableDomain(url);
-      return { url, known: Boolean(dom && ctx.allKnownDomains.has(dom)) };
-    }),
+    links,
     sources: [...acc.sources]
       .sort((a, b) => b.postedAt - a.postedAt || a.postUrl.localeCompare(b.postUrl))
       .slice(0, 10),
@@ -799,7 +892,10 @@ async function buildDropsAndSources(
         chains: new Set(parsed.chains),
         taskTypes: new Set(parsed.taskTypes),
         summary: parsed.summary,
-        urls: new Set(parsed.urls),
+        urls: new Set(),
+        roundupUrls: new Set(),
+        cleanDomainSources: new Map(),
+        cleanXHandles: new Set(),
         rawIpUrls: new Set(parsed.rawIpUrls ?? []),
         sources: [],
         sourceIds: new Set(),
@@ -814,13 +910,13 @@ async function buildDropsAndSources(
     } else {
       for (const c of parsed.chains) acc.chains.add(c);
       for (const t of parsed.taskTypes) acc.taskTypes.add(t);
-      for (const u of parsed.urls) acc.urls.add(u);
       for (const ipUrl of parsed.rawIpUrls ?? []) acc.rawIpUrls.add(ipUrl);
       acc.trustMax = Math.max(acc.trustMax, src.trust);
       acc.firstSeen = Math.min(acc.firstSeen, post.postedAt);
       acc.lastSeen = Math.max(acc.lastSeen, post.postedAt);
       acc.texts.push(post.text);
     }
+    recordSnapshotClusterUrls(acc, parsed.urls, srcId);
     acc.sourceIds.add(srcId);
     acc.sourceHandles.add(post.handle);
     if (acc.sources.length < 10) {

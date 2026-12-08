@@ -22,23 +22,22 @@ import {
   reconcileSafetyReasons,
   UNVERIFIED_REGISTRY_REASON_PREFIX,
 } from '../safety';
+import { URL_SHORTENERS } from '../safety/shorteners';
 import {
-  addProjectUrlIdentityTokens,
-  buildProjectIdentity,
   cleanUrl,
-  countDistinctAggregatorGroups,
-  countDistinctNonPlatformBrands,
-  domainsShareBrand,
-  extractXHandle,
   getRegistrableDomain,
   isCuratedAggregatorDomain,
   isNewsDomain,
   isPlatformDomain,
-  isRedirectWrapperDomain,
-  isWorkflowCrossDomainUrl,
-  matchesUrlToProjectIdentity,
-  selectFeedLinks,
+  isRedirectWrapperUrl,
 } from './domains';
+import {
+  buildClusterIdentityHints,
+  extractXHandle,
+  isUrlLevelRoundup,
+  resolveFeedLinks,
+  scopeRoundupUrls,
+} from './linkAttribution';
 import { stripOrTranslateCjk } from './i18n';
 import {
   buildRuleSummary,
@@ -1315,37 +1314,14 @@ interface ClusterPostAgg {
   platformUrls: string[];
   oldestPostUrls: string[];
   roundupUrls: string[];
+  roundupRawByNormalized: Map<string, Set<string>>;
   seenProjectUrls: Set<string>;
   seenPlatformUrls: Set<string>;
   seenRoundupUrls: Set<string>;
   cleanDomainSources: Map<string, Set<string>>;
   cleanXHandles: Set<string>;
-  gamblingUrls: string[];
-  seenGamblingUrls: Set<string>;
-}
-
-function extractSummaryIdentityHints(summary: string): string[] {
-  if (!summary) return [];
-  // Skip multi-project digest headers so sibling names in a stale digest summary
-  // never authorize foreign aggregator slugs.
-  if (/\b(?:[2-9]|[1-9]\d)\+?\s+(?:(?:new|top|confirmed|early|free|live)\s+){0,2}(?:airdrops?|waitlists?|plays?|updates?|projects?)\b/i.test(summary)) {
-    return [];
-  }
-  const tokens = summary.match(/\b[A-Z][A-Za-z0-9]{2,24}\b/g) ?? [];
-  const out: string[] = [];
-  for (const tok of tokens) {
-    if (isStopName(tok)) continue;
-    out.push(tok);
-    if (out.length >= 8) break;
-  }
-  return out;
-}
-
-function isUrlLevelRoundup(urls: readonly string[]): boolean {
-  return (
-    countDistinctAggregatorGroups(urls) >= 2 ||
-    countDistinctNonPlatformBrands(urls, { excludeWorkflow: true }) >= 3
-  );
+  cleanGamblingUrls: string[];
+  seenCleanGamblingUrls: Set<string>;
 }
 
 function publicSourceRefs(data?: ClusterPostAgg): FeedSourceRef[] {
@@ -1692,13 +1668,14 @@ export async function queryFeed(
           platformUrls: [],
           oldestPostUrls: [],
           roundupUrls: [],
+          roundupRawByNormalized: new Map(),
           seenProjectUrls: new Set(),
           seenPlatformUrls: new Set(),
           seenRoundupUrls: new Set(),
           cleanDomainSources: new Map(),
           cleanXHandles: new Set(),
-          gamblingUrls: [],
-          seenGamblingUrls: new Set(),
+          cleanGamblingUrls: [],
+          seenCleanGamblingUrls: new Set(),
         };
         postsByCluster.set(row.cluster_id, entry);
       } else {
@@ -1734,36 +1711,60 @@ export async function queryFeed(
         if (Array.isArray(parsedUrls) && parsedUrls.length > 0) {
           const cleanedPostUrls: string[] = [];
           const seenInPost = new Set<string>();
+          const postPairs: { raw: string; normalized: string | null }[] = [];
           for (const raw of parsedUrls) {
             const normalized = cleanUrl(raw);
-            // Record unwrapped targets first (and give headroom for raw+unwrapped pairs)
-            // so legacy redirect-wrapped gambling URLs cannot evade isGamblingPost.
-            if (normalized && entry.gamblingUrls.length < MAX_CLUSTER_URLS * 4 && !entry.seenGamblingUrls.has(normalized)) {
-              entry.seenGamblingUrls.add(normalized);
-              entry.gamblingUrls.push(normalized);
-            }
-            if (raw !== normalized && entry.gamblingUrls.length < MAX_CLUSTER_URLS * 4 && !entry.seenGamblingUrls.has(raw)) {
-              entry.seenGamblingUrls.add(raw);
-              entry.gamblingUrls.push(raw);
-            }
+            postPairs.push({ raw, normalized });
             if (!normalized || seenInPost.has(normalized)) continue;
             seenInPost.add(normalized);
             cleanedPostUrls.push(normalized);
           }
-          if (cleanedPostUrls.length === 0) continue;
 
-          if (isUrlLevelRoundup(cleanedPostUrls)) {
+          if (cleanedPostUrls.length > 0 && isUrlLevelRoundup(cleanedPostUrls)) {
             for (const u of cleanedPostUrls) {
               if (entry.roundupUrls.length < MAX_ROUNDUP_URLS && !entry.seenRoundupUrls.has(u)) {
                 entry.seenRoundupUrls.add(u);
                 entry.roundupUrls.push(u);
               }
             }
+            for (const { raw, normalized } of postPairs) {
+              if (!normalized || raw === normalized || !entry.seenRoundupUrls.has(normalized)) continue;
+              let rawSet = entry.roundupRawByNormalized.get(normalized);
+              if (!rawSet) {
+                rawSet = new Set<string>();
+                entry.roundupRawByNormalized.set(normalized, rawSet);
+              }
+              if (rawSet.size < 4) {
+                rawSet.add(raw);
+              }
+            }
           } else {
+            // Record unwrapped targets first (and give headroom for raw+unwrapped pairs)
+            // so legacy redirect-wrapped gambling URLs on single-project posts cannot
+            // evade isGamblingPost even when pushed past the top-6 display cap.
+            for (const { raw, normalized } of postPairs) {
+              if (
+                normalized &&
+                entry.cleanGamblingUrls.length < MAX_CLUSTER_URLS * 4 &&
+                !entry.seenCleanGamblingUrls.has(normalized)
+              ) {
+                entry.seenCleanGamblingUrls.add(normalized);
+                entry.cleanGamblingUrls.push(normalized);
+              }
+              if (
+                raw !== normalized &&
+                entry.cleanGamblingUrls.length < MAX_CLUSTER_URLS * 4 &&
+                !entry.seenCleanGamblingUrls.has(raw)
+              ) {
+                entry.seenCleanGamblingUrls.add(raw);
+                entry.cleanGamblingUrls.push(raw);
+              }
+            }
+            if (cleanedPostUrls.length === 0) continue;
             entry.oldestPostUrls = cleanedPostUrls;
             for (const u of cleanedPostUrls) {
               const dom = getRegistrableDomain(u);
-              if (dom && !isRedirectWrapperDomain(dom)) {
+              if (dom && !isPlatformDomain(dom) && !URL_SHORTENERS[dom] && !isRedirectWrapperUrl(u)) {
                 let srcs = entry.cleanDomainSources.get(dom);
                 if (!srcs) {
                   srcs = new Set<string>();
@@ -1813,7 +1814,6 @@ export async function queryFeed(
       const cleanClusterUrls = postData
         ? [...new Set([...postData.projectUrls, ...postData.oldestPostUrls, ...postData.platformUrls])]
         : [];
-      const gamblingUrls = postData ? postData.gamblingUrls : [];
       const project = stripOrTranslateCjk(c.project) || 'Web3 Project';
       const chains = parseJsonArray<string>(c.chains).map(ch => stripOrTranslateCjk(ch)).filter(Boolean);
       const taskTypes = parseJsonArray<TaskType>(c.task_types);
@@ -1824,9 +1824,6 @@ export async function queryFeed(
       if (domLower && (isNewsDomain(domLower) || LEGACY_BLOCKED_DOMAINS.has(domLower))) {
         continue;
       }
-      if (isGamblingPost({ project, domain: domLower, text: c.summary, urls: gamblingUrls })) {
-        continue;
-      }
 
       const cleanDomain = domLower && !isPlatformDomain(domLower) ? domLower : undefined;
       const domainSourceCounts = new Map<string, number>();
@@ -1835,50 +1832,45 @@ export async function queryFeed(
           domainSourceCounts.set(dom, srcs.size);
         }
       }
-      const identityHints: string[] = [];
-      if (postData && postData.cleanXHandles.size > 0 && postData.cleanXHandles.size <= 2) {
-        for (const h of postData.cleanXHandles) identityHints.push(h);
-      }
-      if (!cleanDomain) {
-        for (const h of extractSummaryIdentityHints(c.summary)) identityHints.push(h);
-      }
+      const identityHints = buildClusterIdentityHints({
+        projectDomain: cleanDomain,
+        cleanXHandles: postData?.cleanXHandles,
+        summary: c.summary,
+      });
 
-      let scopedRoundupUrls: string[] = [];
-      if (postData && postData.roundupUrls.length > 0) {
-        const roundupIdentity = buildProjectIdentity({
-          projectDomain: cleanDomain,
-          projectName: project,
-          ticker: c.ticker ?? undefined,
-          identityHints,
-          allowTicker: !cleanDomain,
-        });
-        if (cleanDomain) {
-          for (const u of [...cleanClusterUrls, ...postData.roundupUrls]) {
-            const reg = getRegistrableDomain(u) ?? '';
-            if (reg !== cleanDomain) continue;
-            try {
-              const parsedUrl = new URL(u);
-              addProjectUrlIdentityTokens(
-                roundupIdentity.tokens,
-                {
-                  host: parsedUrl.hostname.toLowerCase().replace(/^www\./, ''),
-                  reg,
-                  pathname: parsedUrl.pathname,
-                },
-                cleanDomain,
-              );
-            } catch {
-              // Ignore malformed URL
+      const scopedRoundupUrls =
+        postData && postData.roundupUrls.length > 0
+          ? scopeRoundupUrls(postData.roundupUrls, {
+              identity: {
+                projectDomain: cleanDomain,
+                projectName: project,
+                ticker: c.ticker ?? undefined,
+                identityHints,
+                allowTicker: !cleanDomain,
+              },
+              contextUrls: cleanClusterUrls,
+              domainSourceCounts,
+            })
+          : [];
+
+      const gamblingUrls: string[] = postData ? [...postData.cleanGamblingUrls] : [];
+      if (postData && scopedRoundupUrls.length > 0) {
+        const seenScopedGamble = new Set(gamblingUrls);
+        for (const u of scopedRoundupUrls) {
+          if (!seenScopedGamble.has(u)) {
+            seenScopedGamble.add(u);
+            gamblingUrls.push(u);
+          }
+          for (const raw of postData.roundupRawByNormalized.get(u) ?? []) {
+            if (!seenScopedGamble.has(raw)) {
+              seenScopedGamble.add(raw);
+              gamblingUrls.push(raw);
             }
           }
         }
-        scopedRoundupUrls = postData.roundupUrls.filter(u => {
-          const reg = getRegistrableDomain(u) ?? '';
-          if (!reg || isRedirectWrapperDomain(reg)) return false;
-          if (cleanDomain && domainsShareBrand(reg, cleanDomain)) return true;
-          if ((domainSourceCounts.get(reg) ?? 0) >= 2) return true;
-          return matchesUrlToProjectIdentity(u, roundupIdentity, cleanDomain);
-        });
+      }
+      if (isGamblingPost({ project, domain: domLower, text: c.summary, urls: gamblingUrls })) {
+        continue;
       }
 
       const rawUrls = [...new Set([...cleanClusterUrls, ...scopedRoundupUrls])];
@@ -1912,7 +1904,7 @@ export async function queryFeed(
 
       const sourceHandles = new Set((postData?.sources ?? []).map(s => s.ref.handle.toLowerCase()));
 
-      const selectedUrls = selectFeedLinks(rawUrls, {
+      const links = resolveFeedLinks(rawUrls, {
         projectDomain: cleanDomain,
         projectName: project,
         ticker: c.ticker ?? undefined,
@@ -1922,23 +1914,7 @@ export async function queryFeed(
         domainSourceCounts,
         maxLinks: 6,
       });
-      const links = selectedUrls.map(url => {
-        const isHttps = /^https:\/\//i.test(url);
-        const dom = isHttps ? getRegistrableDomain(url) : undefined;
-        const inRegistry = Boolean(isHttps && dom && allKnownDomains.has(dom));
-        if (!inRegistry || !dom || !cleanDomain || isPlatformDomain(dom) || domainsShareBrand(dom, cleanDomain)) {
-          return { url, known: inRegistry };
-        }
-        const corroborated = (domainSourceCounts.get(dom) ?? 0) >= 2;
-        let isWorkflow = false;
-        try {
-          const parsedUrl = new URL(url);
-          isWorkflow = isWorkflowCrossDomainUrl(parsedUrl, parsedUrl.hostname.toLowerCase().replace(/^www\./, ''));
-        } catch {
-          isWorkflow = false;
-        }
-        return { url, known: corroborated || isWorkflow };
-      });
+      const selectedUrls = links.map(l => l.url);
 
       const reconciledRisk = reconcileSafetyReasons({
         level: c.risk_level,

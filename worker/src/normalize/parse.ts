@@ -6,24 +6,20 @@ import { isGamblingPostDigestAware } from '../../../shared/gamblingFilter';
 import { DOUBLING_SCAM_RE, DRAINER_RE } from '../safety';
 import { URL_SHORTENERS } from '../safety/shorteners';
 import {
-  addProjectUrlIdentityTokens,
-  buildProjectIdentity,
   cleanUrl,
-  countDistinctAggregatorGroups,
-  countDistinctNonPlatformBrands,
-  countDistinctXHandles,
-  domainsShareBrand,
-  extractAggregatorListing,
   extractSuspiciousRawIpUrls,
   extractUrls,
   extractWrapperSubdomainHint,
   getRegistrableDomain,
   isPlatformDomain,
-  isRedirectWrapperDomain,
-  isWorkflowCrossDomainUrl,
-  matchesUrlToProjectIdentity,
+  isRedirectWrapperUrl,
   PLATFORM_DOMAINS,
 } from './domains';
+import {
+  isMultiProjectRoundup,
+  scopeRoundupUrls,
+  splitRoundupSections,
+} from './linkAttribution';
 import { FORBIDDEN_CJK_RE, HAN_RE, stripOrTranslateCjk } from './i18n';
 import { reviewedLaunchpool } from './reviewedLaunchpools';
 import {
@@ -124,64 +120,24 @@ const PAYOUT_CURRENCY_PREFIX_RE =
 
 const DOMAIN_VERB_PREFIX_RE = /^(?:get|use|try|join|play|app|go|my|the)(?=[a-z]{4,})/;
 
-const PLURAL_ROUNDUP_HEADER_RE = new RegExp(
-  [
-    String.raw`\b(?:[2-9]|[1-9]\d)\+?\s+(?:(?:new|top|best|confirmed|early|free|live|hot|active|upcoming|fresh|latest|featured|major|big|potential)\s+){0,3}(?:airdrops?|waitlists?|whitelists?|testnets?|drops?|plays?|quests?|campaigns?|opportunities|projects?|mints?|perps?|claims?|checkers?|retrodrops?)\b`,
-    String.raw`\b(?:all|latest|today['\u2019]?s|daily|weekly|monthly)\s+(?:[a-z0-9-]+\s+){0,2}(?:updates?|airdrops?|waitlists?|whitelists?|testnets?|mints?|drops?|recaps?|roundups?|digests?|rollups?)\b(?:\s+in\s+one\s+post)?`,
-    String.raw`\b(?:waitlist|whitelist|airdrop|testnet|mint|free\s*mint)s?\s+(?:nft\s+)?(?:today|this\s+week|list|roundup|recap|digest|thread)\b`,
-  ].join('|'),
-  'i',
-);
-
-const IMPERATIVE_STEP_VERB_RE =
-  /^(?:claim|bridge|swap|read|check|connect|download|submit|sign|follow|mint|complete|verify|deposit|stake|restake|register|go|open|install|create|run|use|fill|enter|hold|transfer|backup|back|get|earn|trade|lend|borrow|visit|click|join|log|login|select|paste|copy|add|invite|share|post|like|retweet|repost|comment|quote|watch|wait|done|note|tip|start|setup|set|buy|sell|send|approve|confirm|switch|withdraw|play|spin|burn|vote|delegate|provide|collect|unlock|bind|link|refer|apply|activate|enable|update|track|aim|don['’]?t|check\/claim)\b/i;
-
-const ROUNDUP_SECTION_START_RE =
-  /^\s*(?:(?:\d{1,2}[.)])|(?:[\u2022\u25AA\u25CF\u25B8\u25BA])|(?:[\p{Emoji_Presentation}\p{Extended_Pictographic}]\uFE0F?))\s+(.+?)\s*$/u;
-const NON_PROJECT_LINE_LEAD_RE =
-  /^(?:https?:\/\/|wl\s*:|source\s*:|sorce\s*:|supply\s*:|mint\s+price|what\s+to\s+do|also\s+coming|check\s+eligibility|check\s+the\s+list|don['’]?t\s+miss|done\b|love\s+it|worth\s+the\s+grind|mixed\s+feelings|long\s+wait|creator\s+pool)/i;
-
-function isRoundupProjectEntryLine(line: string): boolean {
-  const m = line.match(ROUNDUP_SECTION_START_RE);
-  if (!m?.[1]) return false;
-  const body = m[1].trim();
-  if (!body || body.length > 140) return false;
-  if (NON_PROJECT_LINE_LEAD_RE.test(body)) return false;
-  const firstWord = body.replace(/^[@$#]+/, '').split(/[\s:,|(\-–—]+/)[0] ?? '';
-  if (!firstWord || firstWord.length < 2) return false;
-  if (IMPERATIVE_STEP_VERB_RE.test(firstWord)) return false;
-  return /^[A-Za-z0-9@]/.test(body);
+function escapeRegExp(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function splitRoundupSections(text: string): string[] {
-  const lines = text.replace(/\r/g, '').split('\n');
-  const sections: string[] = [];
-  let current: string[] = [];
-  for (const line of lines) {
-    if (isRoundupProjectEntryLine(line)) {
-      if (current.length > 0) sections.push(current.join('\n').trim());
-      current = [line];
-    } else if (/^\s*[-_=]{4,}\s*$/.test(line)) {
-      if (current.length > 0) {
-        sections.push(current.join('\n').trim());
-        current = [];
-      }
-    } else if (current.length > 0) {
-      current.push(line);
+function sectionMatchesDomainLabel(section: string, label: string): boolean {
+  const words = section.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === label) return true;
+    if (label.length < 5 || w.length < 2) continue;
+    let joined = w;
+    for (let j = i + 1; j < words.length && j < i + 4 && joined.length < label.length; j++) {
+      const next = words[j];
+      if (next.length < 2) break;
+      joined += next;
+      if (joined === label) return true;
     }
   }
-  if (current.length > 0) sections.push(current.join('\n').trim());
-  return sections.filter(Boolean);
-}
-
-function isMultiProjectRoundup(text: string, urls: readonly string[]): boolean {
-  if (countDistinctAggregatorGroups(urls) >= 2) return true;
-  const competingBrands = countDistinctNonPlatformBrands(urls, { excludeWorkflow: true });
-  const xHandles = countDistinctXHandles(urls);
-  const hasRoundupHeader = DIGEST_RE.test(text) || PLURAL_ROUNDUP_HEADER_RE.test(text);
-  if (hasRoundupHeader && (competingBrands >= 2 || xHandles >= 2)) return true;
-  if (competingBrands >= 3 && xHandles >= 3) return true;
-  if (competingBrands >= 3 && splitRoundupSections(text).length >= 3) return true;
   return false;
 }
 
@@ -193,99 +149,22 @@ function findTargetRoundupSection(
   if (sections.length === 0) return undefined;
   if (projectDomain) {
     const domLower = projectDomain.toLowerCase();
-    const byFullDom = sections.find(s => s.toLowerCase().includes(domLower));
+    const domRe = new RegExp(`(?<![a-z0-9-])${escapeRegExp(domLower)}(?![a-z0-9-])`, 'i');
+    const byFullDom = sections.find(s => domRe.test(s));
     if (byFullDom) return byFullDom;
     const label = (domLower.split('.')[0] ?? '').replace(/[^a-z0-9]/g, '');
     if (label.length >= 3) {
-      const byLabel = sections.find(s => s.toLowerCase().replace(/[^a-z0-9]+/g, '').includes(label));
+      const byLabel = sections.find(s => sectionMatchesDomainLabel(s, label));
       if (byLabel) return byLabel;
     }
+    return undefined;
   }
   if (ticker) {
-    const tickRe = new RegExp(`\\$${ticker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    const tickRe = new RegExp(`\\$${escapeRegExp(ticker)}\\b`, 'i');
     const byTicker = sections.find(s => tickRe.test(s));
     if (byTicker) return byTicker;
   }
   return undefined;
-}
-
-function extractSectionLeadHints(section: string): string[] {
-  const firstLine = section.split('\n')[0] ?? '';
-  const m = firstLine.match(ROUNDUP_SECTION_START_RE);
-  const body = (m?.[1] ?? firstLine).trim();
-  const hints: string[] = [];
-  const head = body.split(/\s*[:(\-–—|]\s*/)[0]?.trim();
-  if (head && head.length >= 3 && head.length <= 40) hints.push(head);
-  for (const hm of body.matchAll(/@([A-Za-z0-9_]{3,32})/g)) {
-    if (hm[1]) hints.push(hm[1]);
-  }
-  return hints;
-}
-
-function scopeRoundupUrls(
-  urls: readonly string[],
-  opts: {
-    projectDomain?: string;
-    ticker?: string;
-    project?: string;
-    section?: string;
-  },
-): string[] {
-  const projDom = opts.projectDomain?.toLowerCase();
-  const sectionHints = opts.section ? extractSectionLeadHints(opts.section) : [];
-  const identity = buildProjectIdentity({
-    projectDomain: projDom,
-    projectName: opts.project,
-    ticker: opts.ticker,
-    identityHints: sectionHints,
-    allowTicker: !projDom,
-  });
-
-  if (projDom) {
-    for (const raw of urls) {
-      try {
-        const u = new URL(raw);
-        const host = u.hostname.toLowerCase().replace(/^www\./, '');
-        const reg = getRegistrableDomain(raw) ?? '';
-        if (reg === projDom) {
-          addProjectUrlIdentityTokens(identity.tokens, { host, reg, pathname: u.pathname }, projDom);
-        }
-      } catch {
-        // Ignore malformed URL
-      }
-    }
-  }
-
-  const sectionUrls = opts.section ? new Set(extractUrls(opts.section)) : null;
-  const scoped: string[] = [];
-  for (const raw of urls) {
-    const reg = getRegistrableDomain(raw) ?? '';
-    if (!reg || isRedirectWrapperDomain(reg) || URL_SHORTENERS[reg]) continue;
-    if (projDom && domainsShareBrand(reg, projDom)) {
-      scoped.push(raw);
-      continue;
-    }
-    if (sectionUrls?.has(raw)) {
-      try {
-        const u = new URL(raw);
-        const host = u.hostname.toLowerCase().replace(/^www\./, '');
-        const agg = extractAggregatorListing(u, reg);
-        if (agg) {
-          if (matchesUrlToProjectIdentity(raw, identity, projDom)) scoped.push(raw);
-        } else if (isPlatformDomain(reg) || isWorkflowCrossDomainUrl(u, host)) {
-          scoped.push(raw);
-        }
-      } catch {
-        // Ignore malformed URL
-      }
-      continue;
-    }
-    if (matchesUrlToProjectIdentity(raw, identity, projDom)) {
-      scoped.push(raw);
-    }
-  }
-
-  return scoped;
 }
 
 /**
@@ -621,7 +500,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
 
   for (const u of launchpool ? [] : urls) {
     const dom = getRegistrableDomain(u);
-    if (!dom || isRedirectWrapperDomain(dom) || URL_SHORTENERS[dom]) continue;
+    if (!dom || isRedirectWrapperUrl(u) || URL_SHORTENERS[dom]) continue;
     if (!wrapperHint) {
       wrapperHint = extractWrapperSubdomainHint(u);
     }
@@ -638,11 +517,14 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     : undefined;
   const ticker =
     launchpool?.ticker ??
-    (isRoundup && projectDomain && targetSection ? extractTicker(targetSection) : rawTicker);
+    (isRoundup && projectDomain ? (targetSection ? extractTicker(targetSection) : undefined) : rawTicker);
   const scopedUrls = isRoundup
     ? scopeRoundupUrls(urls, {
-        projectDomain,
-        ticker,
+        identity: {
+          projectDomain,
+          ticker,
+          allowTicker: !projectDomain,
+        },
         section: targetSection,
       })
     : urls;

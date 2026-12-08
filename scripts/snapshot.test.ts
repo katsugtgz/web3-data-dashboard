@@ -12,6 +12,7 @@ import {
   mergeMarketsWithPrior,
   mergePostsStable,
   mergeSectionsWithPrior,
+  recordSnapshotClusterUrls,
   resolveFixtureFetchedAt,
   resolveSnapshotSurfMatch,
   resolveWorkerBase,
@@ -370,6 +371,181 @@ describe('finalizeSnapshotCluster (Worker safety & link parity)', () => {
     expect(() => parseWpCalendarFeedPayload({ code: 'rest_forbidden' })).toThrow();
     expect(() => parseWpCalendarFeedPayload(null)).toThrow();
     expect(parseWpCalendarFeedPayload([])).toEqual([]);
+  });
+
+  test('matches Worker resolveFeedLinks parity: foreign aggregator drop, competing brand drop, corroborated partner known:true, uncorroborated known:false, and https-only known', () => {
+    const now = 1_795_240_000_000;
+    const baseCtx = {
+      projectDomains: new Map([
+        ['solstice.fi', 'Solstice'],
+        ['orbitdex.io', 'OrbitDEX'],
+        ['rivalone.xyz', 'RivalOne'],
+        ['stargate.finance', 'Stargate'],
+      ]),
+      platformDomains: new Set(['galxe.com', 'x.com']),
+      allKnownDomains: new Set(['solstice.fi', 'orbitdex.io', 'rivalone.xyz', 'stargate.finance', 'galxe.com', 'x.com']),
+      nowMs: now,
+    };
+
+    // Uncorroborated registry-known partner stays visible (< 3 brands) with known: false;
+    // workflow bridge & platform stay known: true; plain http project link gets known: false;
+    // foreign aggregator sibling is dropped.
+    const partnerItem = finalizeSnapshotCluster(
+      {
+        id: 'c-snap-partner',
+        project: 'Solstice',
+        domain: 'solstice.fi',
+        chains: new Set(['Ethereum']),
+        taskTypes: new Set(['stake']),
+        summary: 'Solstice x OrbitDEX campaign',
+        urls: new Set([
+          'http://solstice.fi/vaults',
+          'https://app.orbitdex.io/markets',
+          'https://stargate.finance/bridge',
+          'https://app.galxe.com/quest/solstice',
+          'https://airdrops.io/solstice',
+          'https://airdrops.io/foreignrival',
+        ]),
+        cleanDomainSources: new Map([
+          ['solstice.fi', new Set(['telegram:a'])],
+          ['orbitdex.io', new Set(['telegram:a'])],
+        ]),
+        cleanXHandles: new Set(['solsticefi']),
+        rawIpUrls: new Set(),
+        sources: [{ platform: 'telegram', handle: 'a', postUrl: 'https://t.me/a/1', postedAt: now }],
+        sourceIds: new Set(['telegram:a']),
+        sourceHandles: new Set(['a']),
+        trustMax: 0.85,
+        firstSeen: now,
+        lastSeen: now,
+        texts: ['Solstice x OrbitDEX campaign'],
+      },
+      baseCtx,
+    );
+    expect(partnerItem.links).toEqual([
+      { url: 'http://solstice.fi/vaults', known: false },
+      { url: 'https://app.orbitdex.io/markets', known: false },
+      { url: 'https://stargate.finance/bridge', known: true },
+      { url: 'https://app.galxe.com/quest/solstice', known: true },
+      { url: 'https://airdrops.io/solstice', known: false },
+    ]);
+
+    // With 3+ distinct competing brands, uncorroborated rival is dropped while >=2-source partner survives as known: true.
+    const corroboratedItem = finalizeSnapshotCluster(
+      {
+        id: 'c-snap-corrob',
+        project: 'Solstice',
+        domain: 'solstice.fi',
+        chains: new Set(['Ethereum']),
+        taskTypes: new Set(['stake']),
+        summary: 'Solstice x OrbitDEX campaign',
+        urls: new Set([
+          'https://app.solstice.fi/campaign',
+          'https://app.orbitdex.io/markets',
+          'https://rivalone.xyz/claim',
+        ]),
+        roundupUrls: new Set([
+          'https://app.solstice.fi/campaign',
+          'https://rivaltwo.xyz/claim',
+          'https://app.galxe.com/quest/foreignrival',
+          'https://x.com/foreignrival/status/99',
+        ]),
+        cleanDomainSources: new Map([
+          ['solstice.fi', new Set(['telegram:a', 'telegram:b'])],
+          ['orbitdex.io', new Set(['telegram:a', 'telegram:b'])],
+          ['rivalone.xyz', new Set(['telegram:a'])],
+          // Even if a caller passes platform counts directly, they must not unlock foreign roundup links.
+          ['galxe.com', new Set(['telegram:a', 'telegram:b'])],
+          ['x.com', new Set(['telegram:a', 'telegram:b'])],
+        ]),
+        cleanXHandles: new Set(['solsticefi']),
+        rawIpUrls: new Set(),
+        sources: [
+          { platform: 'telegram', handle: 'a', postUrl: 'https://t.me/a/1', postedAt: now },
+          { platform: 'telegram', handle: 'b', postUrl: 'https://t.me/b/1', postedAt: now },
+        ],
+        sourceIds: new Set(['telegram:a', 'telegram:b']),
+        sourceHandles: new Set(['a', 'b']),
+        trustMax: 0.85,
+        firstSeen: now,
+        lastSeen: now,
+        texts: ['Solstice x OrbitDEX campaign'],
+      },
+      baseCtx,
+    );
+    expect(corroboratedItem.links).toEqual([
+      { url: 'https://app.solstice.fi/campaign', known: true },
+      { url: 'https://app.orbitdex.io/markets', known: true },
+    ]);
+  });
+
+  test('recordSnapshotClusterUrls isolates roundups, skips platform/wrapper domains in cleanDomainSources, and propagates identityHints', () => {
+    const now = 1_795_240_000_000;
+    const acc = {
+      id: 'c-snap-var',
+      project: 'Update',
+      chains: new Set<string>(),
+      taskTypes: new Set<'quest'>(['quest']),
+      summary: 'Motes creator claim is open',
+      urls: new Set<string>(),
+      roundupUrls: new Set<string>(),
+      cleanDomainSources: new Map<string, Set<string>>(),
+      cleanXHandles: new Set<string>(),
+      rawIpUrls: new Set<string>(),
+      sources: [
+        { platform: 'telegram' as const, handle: 'src_a', postUrl: 'https://t.me/src_a/1', postedAt: now },
+        { platform: 'telegram' as const, handle: 'src_b', postUrl: 'https://t.me/src_b/1', postedAt: now },
+      ],
+      sourceIds: new Set(['telegram:src_a', 'telegram:src_b']),
+      sourceHandles: new Set(['src_a', 'src_b']),
+      trustMax: 0.85,
+      firstSeen: now,
+      lastSeen: now,
+      texts: ['Motes creator claim is open'],
+    };
+
+    recordSnapshotClusterUrls(
+      acc,
+      [
+        'https://app.galxe.com/quest/motes',
+        'https://x.com/meetmotes/status/1',
+        'https://l.facebook.com/other',
+        'https://t.umblr.com/',
+        'https://t.co/short1',
+        'https://partner.io/portal',
+      ],
+      'telegram:src_a',
+    );
+    recordSnapshotClusterUrls(
+      acc,
+      ['https://app.galxe.com/quest/motes', 'https://x.com/meetmotes/status/2', 'https://partner.io/portal'],
+      'telegram:src_b',
+    );
+    recordSnapshotClusterUrls(
+      acc,
+      [
+        'https://airdrops.io/buzzchain',
+        'https://airdrops.io/motes',
+        'https://app.galxe.com/quest/foreignrival',
+        'https://x.com/foreignrival/status/9',
+      ],
+      'telegram:digest_ch',
+    );
+
+    expect([...acc.cleanDomainSources.keys()]).toEqual(['partner.io']);
+    expect(acc.cleanDomainSources.get('partner.io')?.size).toBe(2);
+    expect([...acc.cleanXHandles]).toEqual(['meetmotes']);
+
+    const item = finalizeSnapshotCluster(acc, {
+      projectDomains: new Map([['partner.io', 'Partner']]),
+      platformDomains: new Set(['galxe.com', 'x.com']),
+      allKnownDomains: new Set(['partner.io', 'galxe.com', 'x.com']),
+      nowMs: now,
+    });
+    expect(item.links.map(l => l.url)).toContain('https://airdrops.io/motes');
+    expect(item.links.map(l => l.url)).toContain('https://partner.io/portal');
+    expect(item.links.some(l => l.url.includes('buzzchain') || l.url.includes('foreignrival'))).toBe(false);
+    expect(item.links.find(l => l.url === 'https://partner.io/portal')?.known).toBe(true);
   });
 });
 
