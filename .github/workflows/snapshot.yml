@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: snapshot
@@ -32,13 +33,21 @@ jobs:
           WORKER_URL: ${{ vars.WORKER_URL }}
         run: bun scripts/snapshot.mts
       - name: Commit refreshed snapshots
+        id: commit
         run: |
           git config user.name "snapshot-bot"
           git config user.email "actions@users.noreply.github.com"
           git add data/snapshot
           if git diff --cached --quiet; then
             echo "No snapshot changes"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git commit -m "chore(snapshot): weekly refresh from live worker"
           git push
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Trigger GitHub Pages deploy
+        if: steps.commit.outputs.pushed == 'true' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref master
