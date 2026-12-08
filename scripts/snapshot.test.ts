@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   buildAirdrops,
   collectLiveTelegramPosts,
+  finalizeSnapshotAirdrops,
   finalizeSnapshotCluster,
   fixtureFallbackNeeded,
   isEnglishText,
@@ -13,6 +14,7 @@ import {
   mergePostsStable,
   mergeSectionsWithPrior,
   recordSnapshotClusterUrls,
+  refreshStaleWorkerMarkets,
   resolveFixtureFetchedAt,
   resolveSnapshotSurfMatch,
   resolveWorkerBase,
@@ -897,4 +899,113 @@ describe('snapshot hardening (M-34)', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  test('finalizeSnapshotAirdrops applies official testnets, opportunities, and Galxe sunset for Worker/CLI parity', () => {
+    const postSunsetMs = Date.UTC(2026, 11, 8, 12, 0, 0);
+    const raw = {
+      cards: [
+        {
+          r: 1,
+          id: 'galxe:retired-1',
+          n: 'OldGalxe',
+          t: null,
+          g: 'B',
+          b: ['live'],
+          f: '—',
+          tk: '1/1',
+          h: 10,
+          u: 'today',
+          fit: ['zero'],
+          best: { n: 'Quest', ty: 'quest', c: 'Free', m: '—' },
+          taskTypes: ['quest'],
+          sc: 50,
+          sub: [5, 5, null],
+          url: 'https://app.galxe.com/quest/old/1',
+          source: 'Galxe',
+        },
+      ],
+      tge: [],
+      counts: { active: 1, preToken: 1 },
+      fetchedAt: postSunsetMs,
+    } as unknown as AirdropFeed;
+
+    const finalized = finalizeSnapshotAirdrops(raw, [], postSunsetMs);
+    expect(finalized.cards.some(c => c.id === 'galxe:retired-1')).toBe(false);
+    const giwa = finalized.cards.find(c => c.n === 'GIWA');
+    expect(giwa?.source).toBe('GIWA Documentation');
+    expect(giwa?.verifiedDomain).toBe(true);
+    // Idempotent when already enriched (e.g. from live Worker).
+    expect(finalizeSnapshotAirdrops(finalized, [], postSunsetMs).cards.filter(c => c.n === 'GIWA')).toHaveLength(1);
+  });
+
+  test('refreshStaleWorkerMarkets skips fresh sections, refreshes stale defi/yields, and preserves Worker fallback on failure', async () => {
+    const staleAt = 1_796_632_957_779;
+    const now = 1_796_658_022_000;
+    const basePayload: MarketsResponse = {
+      generatedAt: now,
+      sections: [
+        { ...section('crypto'), fetchedAt: now, stale: false, rows: [{ id: 'btc', cells: ['BTC'], sortValues: ['BTC'] }] },
+        { ...section('defi'), fetchedAt: staleAt, stale: true, rows: [{ id: 'old-defi', cells: ['Old'], sortValues: ['Old'] }] },
+        { ...section('yields'), fetchedAt: staleAt, stale: true, rows: [{ id: 'old-yield', cells: ['USDC', 'lido'], sortValues: ['USDC'] }] },
+      ],
+      sectors: [],
+    };
+
+    // Fresh sections trigger zero external calls.
+    const freshPayload: MarketsResponse = {
+      ...basePayload,
+      sections: basePayload.sections.map(s => ({ ...s, stale: false })),
+    };
+    let calls = 0;
+    const untouched = await refreshStaleWorkerMarkets(freshPayload, {
+      nowMs: now,
+      fetchProtocols: async () => {
+        calls++;
+        return [];
+      },
+      fetchYields: async () => {
+        calls++;
+        return { data: [] };
+      },
+    });
+    expect(untouched).toBe(freshPayload);
+    expect(calls).toBe(0);
+
+    // Stale defi + yields are refreshed directly and yield icons are enriched from fresh defi.
+    const refreshed = await refreshStaleWorkerMarkets(basePayload, {
+      nowMs: now + 1000,
+      fetchProtocols: async () => [
+        { slug: 'lido', name: 'Lido', category: 'Liquid Staking', tvl: 20_000_000_000, chains: ['Ethereum'], logo: 'https://icons.llama.fi/lido.png' },
+      ],
+      fetchYields: async () => ({
+        data: [{ pool: 'p-1', symbol: 'STETH', project: 'lido', chain: 'Ethereum', tvlUsd: 10_000_000_000, apy: 3.5, ilRisk: 'no' }],
+      }),
+    });
+    const defiSec = refreshed.sections.find(s => s.id === 'defi');
+    const yieldsSec = refreshed.sections.find(s => s.id === 'yields');
+    expect(defiSec?.stale).toBe(false);
+    expect(defiSec?.rows[0]?.id).toBe('lido');
+    expect(yieldsSec?.stale).toBe(false);
+    expect(yieldsSec?.rows[0]?.icon).toBe('https://icons.llama.fi/lido.png');
+    expect(refreshed.generatedAt).toBe(now + 1000);
+
+    // Upstream failure preserves Worker sections untouched.
+    const prevWarn = console.warn;
+    console.warn = () => {};
+    try {
+      const preserved = await refreshStaleWorkerMarkets(basePayload, {
+        nowMs: now + 1000,
+        fetchProtocols: async () => {
+          throw new Error('DefiLlama down');
+        },
+        fetchYields: async () => {
+          throw new Error('Yields down');
+        },
+      });
+      expect(preserved).toBe(basePayload);
+    } finally {
+      console.warn = prevWarn;
+    }
+  });
 });
+

@@ -46,13 +46,17 @@ export function KpiStrip({
   const sourceLabel = formatMiniBarsLabel('Projects by source', mix.sources);
 
   const activeStatusId = `${idPrefix}-active-status`;
+  const activeHintId = `${idPrefix}-active-hint`;
   const activeActivityId = `${idPrefix}-active-activity`;
   const activeTiersId = `${idPrefix}-active-tiers`;
-  const activeDescribedBy = [activeStatusId, activeActivityId, hasTiers ? activeTiersId : null].filter(Boolean).join(' ');
+  const activeDescribedBy = [activeHintId, activeStatusId, activeActivityId, hasTiers ? activeTiersId : null]
+    .filter(Boolean)
+    .join(' ');
 
   const sTierSubId = `${idPrefix}-stier-sub`;
+  const sTierHintId = `${idPrefix}-stier-hint`;
   const sTierSourcesId = `${idPrefix}-stier-sources`;
-  const sTierDescribedBy = [sTierSubId, hasSources ? sTierSourcesId : null].filter(Boolean).join(' ');
+  const sTierDescribedBy = [sTierHintId, sTierSubId, hasSources ? sTierSourcesId : null].filter(Boolean).join(' ');
 
   return (
     <div className="kpi-strip" role="group" aria-label="Dashboard metrics overview">
@@ -61,7 +65,6 @@ export function KpiStrip({
         className="kpi-card"
         aria-pressed={!hasActiveFilter}
         title={hasActiveFilter ? 'Reset status and tier filters' : 'All actively tracked projects'}
-        aria-label={`Active tracked projects: ${counts.total}. Resets status and tier filters.`}
         aria-describedby={activeDescribedBy}
         onClick={onSelectAll}
       >
@@ -72,6 +75,9 @@ export function KpiStrip({
         <strong className="kpi-val mono">{counts.total}</strong>
         <span id={activeStatusId} className="kpi-sub">
           {failed ? 'Last available data' : isLive ? 'Live API feed' : 'Snapshot'}
+        </span>
+        <span id={activeHintId} className="sr">
+          Resets status and tier filters.
         </span>
         <span className="kpi-viz">
           <KpiActivity id={activeActivityId} timestamps={mix.updated} label="Projects updated per day" />
@@ -97,7 +103,6 @@ export function KpiStrip({
         type="button"
         className={`kpi-card${isSTierActive ? ' is-active' : ''}`}
         aria-pressed={isSTierActive}
-        aria-label={`S-Tier projects: ${counts.sTier}. Filters to S-Tier.`}
         aria-describedby={sTierDescribedBy}
         onClick={onToggleSTier}
       >
@@ -108,6 +113,9 @@ export function KpiStrip({
         <strong className="kpi-val mono">{counts.sTier}</strong>
         <span id={sTierSubId} className="kpi-sub">
           Highest conviction
+        </span>
+        <span id={sTierHintId} className="sr">
+          Filters to S-Tier.
         </span>
         <span className="kpi-viz">
           <MiniBars id={sTierSourcesId} segments={mix.sources} label={sourceLabel} />

@@ -1,4 +1,4 @@
-import { useMemo, type RefObject } from 'react';
+import { useId, useMemo, type RefObject } from 'react';
 import type { Card, FeedItem } from '../../shared/types';
 import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import { trackerKeyForDrop } from '../lib/trackerStorage';
@@ -55,9 +55,10 @@ function DropsKpiStrip({
   loading: boolean;
   filters: DropsFiltersState;
 }) {
+  const idPrefix = useId();
   const isMultiSource = filters.minSources >= 2;
   const showingRisk = !filters.hideRisk;
-  const matching = filters.visible.length;
+  const resetDescId = `${idPrefix}-reset-drops`;
 
   return (
     <div className="kpi-strip kpi-strip-4" role="group" aria-label="Live drops signal overview">
@@ -65,7 +66,7 @@ function DropsKpiStrip({
         type="button"
         className="kpi-card"
         title={filters.hasAnyFilter ? 'Reset active drops filters' : 'All tracked signal clusters'}
-        aria-label={`Tracked clusters: ${totalCount} tracked, ${matching} matching. Resets drops filters.`}
+        aria-describedby={resetDescId}
         onClick={filters.resetFilters}
       >
         <span className="kpi-label-row">
@@ -75,6 +76,9 @@ function DropsKpiStrip({
         <strong className="kpi-val mono">{totalCount}</strong>
         <span className="kpi-sub">
           {loading && totalCount === 0 ? 'Syncing live signals…' : `${filters.visible.length} matching`}
+        </span>
+        <span id={resetDescId} className="sr">
+          Resets drops filters.
         </span>
         <span className="kpi-viz">
           <KpiActivity timestamps={mix.lastSeen} label="Drops seen per day" />

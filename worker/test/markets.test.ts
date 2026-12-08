@@ -6,6 +6,7 @@ import {
   fetchCryptoSection,
   fetchGithubSection,
   fetchTrendingSection,
+  isSpamGithubRepo,
   normalizeDefiProtocols,
   normalizeDefiYields,
   normalizeTrendingRows,
@@ -730,4 +731,129 @@ describe('market row sort contract', () => {
     }
   });
 });
+
+describe('fetchGithubSection anti-spam filter', () => {
+  test('filters arbitrage/sniper/drainer spam farms, forks, and archived repos while keeping legitimate tools', async () => {
+    expect(
+      isSpamGithubRepo({
+        full_name: 'Rustypinoyra7251/how-to-build-solidity-arbitrage-bot-contract-basics',
+        stargazers_count: 1,
+      }),
+    ).toBe(true);
+    expect(
+      isSpamGithubRepo({
+        full_name: 'Harbor-ville677323/defi-trade-automation',
+        stargazers_count: 1,
+      }),
+    ).toBe(true);
+    expect(
+      isSpamGithubRepo({
+        full_name: 'Vectorwolframaw72/compile-and-deploy-arbitrage-bot',
+        stargazers_count: 15,
+      }),
+    ).toBe(true);
+    expect(
+      isSpamGithubRepo({
+        full_name: 'example/forked-sdk',
+        fork: true,
+        stargazers_count: 25,
+      }),
+    ).toBe(true);
+    expect(
+      isSpamGithubRepo({
+        full_name: 'example/old-sdk',
+        archived: true,
+        stargazers_count: 25,
+      }),
+    ).toBe(true);
+    expect(
+      isSpamGithubRepo({
+        full_name: 'decdn/decdn',
+        stargazers_count: 53,
+      }),
+    ).toBe(false);
+    // Established high-star MEV research repos stay exempt from low-star bot heuristics.
+    expect(
+      isSpamGithubRepo({
+        full_name: 'flashbots/mev-bot-research',
+        stargazers_count: 120,
+      }),
+    ).toBe(false);
+
+    const prevFetch = globalThis.fetch;
+    let requestedUrl = '';
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requestedUrl = String(input);
+      return Response.json({
+        items: [
+          {
+            full_name: 'Rustypinoyra7251/how-to-build-solidity-arbitrage-bot-contract-basics',
+            language: 'Solidity',
+            stargazers_count: 1,
+            pushed_at: '2026-12-07T00:00:00Z',
+            html_url: 'https://github.com/Rustypinoyra7251/how-to-build-solidity-arbitrage-bot-contract-basics',
+          },
+          {
+            full_name: 'Harbor-ville677323/defi-trade-automation',
+            language: 'JavaScript',
+            stargazers_count: 1,
+            pushed_at: '2026-12-07T00:00:00Z',
+            html_url: 'https://github.com/Harbor-ville677323/defi-trade-automation',
+          },
+          {
+            full_name: 'decdn/decdn',
+            language: 'Rust',
+            stargazers_count: 53,
+            pushed_at: '2026-12-07T00:00:00Z',
+            html_url: 'https://github.com/decdn/decdn',
+          },
+          {
+            full_name: 'w3arise/blockchain-rpc-nodes',
+            language: 'Shell',
+            stargazers_count: 3,
+            pushed_at: '2026-12-07T00:00:00Z',
+            html_url: 'https://github.com/w3arise/blockchain-rpc-nodes',
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+
+    try {
+      const section = await fetchGithubSection(Date.UTC(2026, 11, 8));
+      const decodedUrl = decodeURIComponent(requestedUrl);
+      expect(decodedUrl).toContain('fork:false');
+      expect(decodedUrl).toContain('archived:false');
+      expect(decodedUrl).toContain('stars:>=2');
+      expect(requestedUrl).toContain('per_page=60');
+      expect(section.rows.map(r => r.id)).toEqual(['decdn/decdn', 'w3arise/blockchain-rpc-nodes']);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('throws Empty GitHub search feed when all returned repos are filtered as spam', async () => {
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      Response.json({
+        items: [
+          {
+            full_name: 'tundracruise5rg1xq/how-to-launch-aave-arbitrage-bot-loan-execution',
+            language: 'Solidity',
+            stargazers_count: 1,
+            pushed_at: '2026-12-07T00:00:00Z',
+            html_url: 'https://github.com/tundracruise5rg1xq/how-to-launch-aave-arbitrage-bot-loan-execution',
+          },
+        ],
+      })) as unknown as typeof fetch;
+
+    try {
+      await expect(fetchGithubSection(Date.UTC(2026, 11, 8), { github: 'https://mock.test/gh-spam' })).rejects.toThrow(
+        'Empty GitHub search feed',
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+});
+
 
