@@ -141,6 +141,29 @@ function sectionMatchesDomainLabel(section: string, label: string): boolean {
   return false;
 }
 
+const SECTION_LEAD_PREFIX_RE =
+  /^\s*(?:(?:\d{1,2}[.)])|(?:[\u2022\u25AA\u25CF\u25B8\u25BA])|(?:[\p{Emoji_Presentation}\p{Extended_Pictographic}]\uFE0F?))\s+/u;
+
+function extractSectionLeadHead(section: string): string {
+  const firstLine = (section.split('\n')[0] ?? '').replace(SECTION_LEAD_PREFIX_RE, '').trim();
+  const head = firstLine.split(/\s*(?:[:|]|(?:\s[-–—]\s))\s*/)[0]?.trim() ?? firstLine;
+  return head || firstLine;
+}
+
+function extractSectionNonPlatformDomains(section: string): string[] {
+  const domains: string[] = [];
+  for (const u of extractUrls(section)) {
+    const dom = getRegistrableDomain(u)?.toLowerCase();
+    if (!dom || isPlatformDomain(dom) || URL_SHORTENERS[dom] || isRedirectWrapperUrl(u)) continue;
+    if (!domains.includes(dom)) domains.push(dom);
+  }
+  return domains;
+}
+
+function uniqueMatch<T>(items: readonly T[]): T | undefined {
+  return items.length === 1 ? items[0] : undefined;
+}
+
 function findTargetRoundupSection(
   sections: readonly string[],
   projectDomain?: string,
@@ -150,19 +173,43 @@ function findTargetRoundupSection(
   if (projectDomain) {
     const domLower = projectDomain.toLowerCase();
     const domRe = new RegExp(`(?<![a-z0-9-])${escapeRegExp(domLower)}(?![a-z0-9-])`, 'i');
-    const byFullDom = sections.find(s => domRe.test(s));
-    if (byFullDom) return byFullDom;
     const label = (domLower.split('.')[0] ?? '').replace(/[^a-z0-9]/g, '');
+
+    const analyzed = sections.map(section => {
+      const lead = extractSectionLeadHead(section);
+      const nonPlatformDoms = extractSectionNonPlatformDomains(section);
+      const primaryDom = nonPlatformDoms[0];
+      const leadMatches = domRe.test(lead) || (label.length >= 3 && sectionMatchesDomainLabel(lead, label));
+      const primaryLinkMatches = primaryDom === domLower && (nonPlatformDoms.length === 1 || leadMatches);
+      const hasForeignPrimaryLink = Boolean(primaryDom && primaryDom !== domLower);
+      return { section, leadMatches, primaryLinkMatches, hasForeignPrimaryLink };
+    });
+
+    // Tier 1: both the section lead and its primary parsed link identify the project.
+    const tier1 = analyzed.filter(a => a.primaryLinkMatches && a.leadMatches);
+    if (tier1.length > 0) return uniqueMatch(tier1)?.section;
+
+    // Tier 2: primary parsed link belongs to the project, or section lead matches without a conflicting foreign primary link.
+    const tier2 = analyzed.filter(a => a.primaryLinkMatches || (a.leadMatches && !a.hasForeignPrimaryLink));
+    if (tier2.length > 0) return uniqueMatch(tier2)?.section;
+
+    // Tier 3 (weaker content evidence): body domain or label mention only when no conflicting foreign primary link exists.
+    const tier3Dom = analyzed.filter(a => !a.hasForeignPrimaryLink && domRe.test(a.section));
+    if (tier3Dom.length > 0) return uniqueMatch(tier3Dom)?.section;
+
     if (label.length >= 3) {
-      const byLabel = sections.find(s => sectionMatchesDomainLabel(s, label));
-      if (byLabel) return byLabel;
+      const tier3Label = analyzed.filter(a => !a.hasForeignPrimaryLink && sectionMatchesDomainLabel(a.section, label));
+      if (tier3Label.length > 0) return uniqueMatch(tier3Label)?.section;
     }
+
     return undefined;
   }
   if (ticker) {
     const tickRe = new RegExp(`\\$${escapeRegExp(ticker)}\\b`, 'i');
-    const byTicker = sections.find(s => tickRe.test(s));
-    if (byTicker) return byTicker;
+    const leadMatches = sections.filter(s => tickRe.test(extractSectionLeadHead(s)));
+    if (leadMatches.length > 0) return uniqueMatch(leadMatches);
+    const bodyMatches = sections.filter(s => tickRe.test(s));
+    if (bodyMatches.length > 0) return uniqueMatch(bodyMatches);
   }
   return undefined;
 }
@@ -528,9 +575,10 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
         section: targetSection,
       })
     : urls;
+  const metadataText = isRoundup ? (targetSection ?? '') : text;
   // This reviewed custodial Launchpool has no on-chain task. Do not borrow chains from source boilerplate.
-  const chains = launchpool ? [] : extractChainsFromText(text);
-  const taskTypes: TaskType[] = launchpool ? ['stake'] : extractTaskTypes(text, scopedUrls);
+  const chains = launchpool ? [] : extractChainsFromText(metadataText);
+  const taskTypes: TaskType[] = launchpool ? ['stake'] : extractTaskTypes(metadataText, scopedUrls);
 
   // A domain-identified post keeps its identity: a $TICKER pointing at a
   // different surf card must not rename it.
@@ -539,9 +587,9 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     (!projectDomain && ticker && ctx.surfByTicker?.get(ticker)) ||
     undefined;
 
-  const domainTextMatch = projectDomain ? matchDomainNameInText(projectDomain, text) : undefined;
-  const wrapperTextMatch = !projectDomain && wrapperHint ? matchDomainNameInText(wrapperHint, text) : undefined;
-  const structuredName = !projectDomain ? extractStructuredProjectName(text) : undefined;
+  const domainTextMatch = projectDomain ? matchDomainNameInText(projectDomain, metadataText) : undefined;
+  const wrapperTextMatch = !projectDomain && wrapperHint ? matchDomainNameInText(wrapperHint, metadataText) : undefined;
+  const structuredName = !projectDomain ? extractStructuredProjectName(metadataText) : undefined;
 
   const identity = !DIGEST_RE.test(text) ? observedDropIdentity(text, ctx.postedAt, projectDomain) : undefined;
   const rawProject =
@@ -555,14 +603,14 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     wrapperTextMatch ||
     (wrapperHint && titleFromDomain(wrapperHint)) ||
     structuredName ||
-    guessCapitalizedToken(text) ||
+    guessCapitalizedToken(metadataText) ||
     (ticker ? `$${ticker}` : 'Web3 Project');
 
   const project = stripOrTranslateCjk(rawProject) || 'Web3 Project';
 
   const { summary, isNonLatin } = launchpool
     ? { summary: launchpool.summary, isNonLatin: false }
-    : buildRuleSummary(text, project, taskTypes, chains, ctx.sourceLang);
+    : buildRuleSummary(metadataText, project, taskTypes, chains, ctx.sourceLang);
 
   // Digest-aware whole-post verdict: a long roundup only counts as gambling
   // via its own identity or 2+ gambling lines (see isGamblingPostDigestAware).
@@ -608,7 +656,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     ...(relevance.isDrop
       ? launchpool
         ? { cost: launchpool.cost, deadline: launchpool.deadline, rewardPool: launchpool.rewardPool }
-        : extractRichMetadata(text)
+        : extractRichMetadata(metadataText)
       : {}),
   };
 }

@@ -1,3 +1,4 @@
+import { galxeQuestSunsetNote, isGalxeQuestUrl } from '../../shared/galxeSunset';
 import type { Card, FeedItem } from '../../shared/types';
 import type { DisplayLink, DisplayRiskNote, FeedTimelineEntry } from '../lib/feedDisplay';
 import { cleanLinkLabel } from '../lib/feedDisplay';
@@ -48,33 +49,40 @@ export function DropsDetailLinks({ links }: { links: readonly DisplayLink[] }) {
         </span>
       </div>
       <ul className="link-matrix">
-        {links.map(link => (
-          <li key={link.url} className={`link-matrix-row${link.known ? ' is-known' : ''}`}>
-            <FeedLinkLeadingIcon url={link.url} known={link.known} />
-            <span className="link-matrix-host" title={link.url}>
-              {hostnameLabel(link.url)}
-              <span className="link-matrix-path">{cleanLinkLabel(link.label)}</span>
-            </span>
-            <span className={`link-matrix-state${link.known ? ' is-known' : ''}`}>
-              {link.known ? 'Verified' : 'Unverified'}
-            </span>
-            <a
-              href={link.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="link-matrix-open"
-              title={link.known ? link.url : UNVERIFIED_LINK_HINT}
-            >
-              <span>Open</span>
-              <span className="sr">
-                {' '}
-                {cleanLinkLabel(link.label)} (opens in a new tab
-                {link.known ? '' : ', unverified link'})
+        {links.map(link => {
+          const isSunsetQuest = isGalxeQuestUrl(link.url);
+          const sunsetHint = isSunsetQuest ? galxeQuestSunsetNote() : undefined;
+          return (
+            <li key={link.url} className={`link-matrix-row${link.known ? ' is-known' : ''}`}>
+              <FeedLinkLeadingIcon url={link.url} known={link.known} />
+              <span className="link-matrix-host" title={sunsetHint ?? link.url}>
+                {hostnameLabel(link.url)}
+                <span className="link-matrix-path">{cleanLinkLabel(link.label)}</span>
               </span>
-              <ExternalLinkIcon size={12} />
-            </a>
-          </li>
-        ))}
+              <span
+                className={`link-matrix-state${link.known && !isSunsetQuest ? ' is-known' : ''}`}
+                title={sunsetHint}
+              >
+                {isSunsetQuest ? 'Galxe sunset' : link.known ? 'Verified' : 'Unverified'}
+              </span>
+              <a
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="link-matrix-open"
+                title={sunsetHint ?? (link.known ? link.url : UNVERIFIED_LINK_HINT)}
+              >
+                <span>Open</span>
+                <span className="sr">
+                  {' '}
+                  {cleanLinkLabel(link.label)} (opens in a new tab
+                  {isSunsetQuest ? ', Galxe Quest sunset' : link.known ? '' : ', unverified link'})
+                </span>
+                <ExternalLinkIcon size={12} />
+              </a>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

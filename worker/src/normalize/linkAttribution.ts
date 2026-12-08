@@ -1,6 +1,7 @@
 import { DIGEST_RE } from '../../../shared/dropNoise';
 import { URL_SHORTENERS } from '../safety/shorteners';
 import {
+  canonicalLinkKey,
   cleanUrlParts,
   extractUrls,
   getRegistrableDomain,
@@ -334,7 +335,7 @@ const COMPETING_CAMPAIGN_URL_RE =
 
 const PLURAL_ROUNDUP_HEADER_RE = new RegExp(
   [
-    String.raw`\b(?:[2-9]|[1-9]\d)\+?\s+(?:(?:new|top|best|confirmed|early|free|live|hot|active|upcoming|fresh|latest|featured|major|big|potential)\s+){0,3}(?:airdrops?|waitlists?|whitelists?|testnets?|drops?|plays?|quests?|campaigns?|opportunities|projects?|mints?|perps?|claims?|checkers?|retrodrops?|updates?)\b`,
+    String.raw`(?<!\b(?:complete|finish|clear|do|pass|solve|submit|earn|claim|mint|collect|hold|own|unlock|run)\s+)\b(?:[2-9]|[1-9]\d)\+?\s+(?:(?:new|top|best|confirmed|early|free|live|hot|active|upcoming|fresh|latest|featured|major|big|potential)\s+){0,3}(?:airdrops?|waitlists?|whitelists?|testnets?|drops?|plays?|quests?|campaigns?|opportunities|projects?|mints?|perps?|claims?|checkers?|retrodrops?|updates?)\b`,
     String.raw`\b(?:all|latest|today['\u2019]?s|daily|weekly|monthly)\s+(?:[a-z0-9-]+\s+){0,2}(?:updates?|airdrops?|waitlists?|whitelists?|testnets?|mints?|drops?|recaps?|roundups?|digests?|rollups?)\b(?:\s+in\s+one\s+post)?`,
     String.raw`\b(?:waitlist|whitelist|airdrop|testnet|mint|free\s*mint)s?\s+(?:nft\s+)?(?:today|this\s+week|list|roundup|recap|digest|thread)\b`,
   ].join('|'),
@@ -363,6 +364,12 @@ export interface SelectFeedLinksOptions extends Omit<ProjectLinkIdentity, 'allow
   allKnownDomains?: ReadonlySet<string>;
   /** Distinct clean-source counts per registrable domain for corroboration ranking and filtering. */
   domainSourceCounts?: ReadonlyMap<string, number>;
+  /**
+   * Optional set of URLs that originated exclusively from roundup posts.
+   * When provided, competing-brand exclusion applies only to roundup-sourced
+   * candidates rather than inferring a roundup from merged cluster URL count.
+   */
+  roundupUrls?: ReadonlySet<string>;
   maxLinks?: number;
 }
 
@@ -600,24 +607,68 @@ function matchesAggregatorSlug(slug: string, identity: ProjectIdentityMatcher): 
   return false;
 }
 
+const VERIFIED_DOMAIN_ALIAS_GROUPS: readonly (readonly string[])[] = [
+  ['tracsystems.io', 'trac.network'],
+];
+
+const VERIFIED_DOMAIN_ALIAS_OWNER: ReadonlyMap<string, string> = new Map(
+  VERIFIED_DOMAIN_ALIAS_GROUPS.flatMap(group => {
+    const canonical = group[0].toLowerCase();
+    return group.map(d => [d.toLowerCase(), canonical] as const);
+  }),
+);
+
+function domainBrandLabel(reg: string): string {
+  return (reg.toLowerCase().split('.')[0] ?? '').replace(/[^a-z0-9]/g, '');
+}
+
 /**
- * True when two registrable domains belong to the same project family
- * (identical registrable domain, or one SLD prefixes the other with a
- * non-generic `>= 4`-char brand stem such as `tracsystems.io` & `trac.network`).
+ * True when two registrable domains are proven to belong to the same project:
+ * exact registrable-domain equality or a verified domain alias family.
  */
-function domainsShareBrand(aReg: string, bReg: string): boolean {
+function domainsShareOwnership(aReg: string, bReg: string): boolean {
   const a = aReg.toLowerCase();
   const b = bReg.toLowerCase();
   if (!a || !b) return false;
   if (a === b) return true;
-  const aLabel = (a.split('.')[0] ?? '').replace(/[^a-z0-9]/g, '');
-  const bLabel = (b.split('.')[0] ?? '').replace(/[^a-z0-9]/g, '');
+  const aOwner = VERIFIED_DOMAIN_ALIAS_OWNER.get(a);
+  return Boolean(aOwner && aOwner === VERIFIED_DOMAIN_ALIAS_OWNER.get(b));
+}
+
+/**
+ * Soft brand-prefix / same-SLD affinity used as a ranking hint and brand
+ * grouping helper (never for roundup ownership or `known` badge authorization).
+ */
+function domainsHaveBrandAffinity(aReg: string, bReg: string): boolean {
+  if (domainsShareOwnership(aReg, bReg)) return true;
+  const aLabel = domainBrandLabel(aReg);
+  const bLabel = domainBrandLabel(bReg);
   if (aLabel.length < 4 || bLabel.length < 4) return false;
   if (aLabel === bLabel) return !GENERIC_BRAND_STEMS.has(aLabel);
   const shorter = aLabel.length <= bLabel.length ? aLabel : bLabel;
   const longer = aLabel.length <= bLabel.length ? bLabel : aLabel;
   if (shorter.length < 4 || GENERIC_BRAND_STEMS.has(shorter)) return false;
   return longer.startsWith(shorter);
+}
+
+/**
+ * Order-independent brand representative selection: deduplicates, sorts
+ * deterministically (shortest brand label first, then code-unit order), and
+ * collapses domains matching `domainsHaveBrandAffinity` into one representative.
+ */
+function selectBrandRepresentatives(regs: Iterable<string>): string[] {
+  const sorted = [...new Set(Array.from(regs, r => r.toLowerCase()).filter(Boolean))].sort((a, b) => {
+    const lenDiff = domainBrandLabel(a).length - domainBrandLabel(b).length;
+    if (lenDiff !== 0) return lenDiff;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  const reps: string[] = [];
+  for (const reg of sorted) {
+    if (!reps.some(r => domainsHaveBrandAffinity(r, reg))) {
+      reps.push(reg);
+    }
+  }
+  return reps;
 }
 
 /**
@@ -639,17 +690,15 @@ function countDistinctNonPlatformBrands(
   urls: readonly string[],
   opts: { excludeWorkflow?: boolean } = {},
 ): number {
-  const reps: string[] = [];
+  const regs = new Set<string>();
   for (const raw of urls) {
     const parts = cleanUrlParts(raw);
     if (!parts || !parts.reg) continue;
     if (isPlatformDomain(parts.reg) || URL_SHORTENERS[parts.reg] || isRedirectWrapperUrl(parts.url)) continue;
     if (opts.excludeWorkflow && isWorkflowCrossDomainUrl(parts.url, parts.host, parts.reg)) continue;
-    if (!reps.some(r => domainsShareBrand(r, parts.reg))) {
-      reps.push(parts.reg);
-    }
+    regs.add(parts.reg);
   }
-  return reps.length;
+  return selectBrandRepresentatives(regs).length;
 }
 
 function countDistinctAggregatorGroups(urls: readonly string[]): number {
@@ -683,7 +732,7 @@ function matchesUrlToProjectIdentity(
   if (!parts || !parts.reg) return false;
   if (isRedirectWrapperUrl(parts.url)) return false;
 
-  if (projDom && domainsShareBrand(parts.reg, projDom)) return true;
+  if (projDom && domainsShareOwnership(parts.reg, projDom)) return true;
 
   const agg = extractAggregatorListing(parts.url, parts.reg);
   if (agg) return matchesAggregatorSlug(agg.slug, identity);
@@ -851,12 +900,14 @@ export function scopeRoundupUrls(urls: readonly string[], opts: ScopeRoundupUrls
     }
   }
 
-  const sectionUrls = opts.section ? new Set(extractUrls(opts.section)) : null;
+  const sectionUrlKeys = opts.section
+    ? new Set(extractUrls(opts.section).map(u => canonicalLinkKey(u)))
+    : null;
   const scoped: string[] = [];
   for (const raw of urls) {
     const reg = getRegistrableDomain(raw) ?? '';
     if (!reg || isRedirectWrapperUrl(raw) || URL_SHORTENERS[reg]) continue;
-    if (projDom && domainsShareBrand(reg, projDom)) {
+    if (projDom && domainsShareOwnership(reg, projDom)) {
       scoped.push(raw);
       continue;
     }
@@ -864,17 +915,17 @@ export function scopeRoundupUrls(urls: readonly string[], opts: ScopeRoundupUrls
       scoped.push(raw);
       continue;
     }
-    if (sectionUrls?.has(raw)) {
+    if (sectionUrlKeys) {
       const parts = cleanUrlParts(raw);
-      if (parts) {
+      if (parts && sectionUrlKeys.has(canonicalLinkKey(parts.href))) {
         const agg = extractAggregatorListing(parts.url, parts.reg);
         if (agg) {
           if (matchesUrlToProjectIdentity(raw, identity, projDom)) scoped.push(raw);
         } else if (isPlatformDomain(parts.reg) || isWorkflowCrossDomainUrl(parts.url, parts.host, parts.reg)) {
           scoped.push(raw);
         }
+        continue;
       }
-      continue;
     }
     if (matchesUrlToProjectIdentity(raw, identity, projDom)) {
       scoped.push(raw);
@@ -895,7 +946,7 @@ function computeLinkRank(
   const known = Boolean(reg && allKnownDomains?.has(reg));
   let rank = 0;
   if (projDom && reg === projDom) rank += 100;
-  else if (projDom && reg && domainsShareBrand(reg, projDom)) rank += 90;
+  else if (projDom && reg && domainsHaveBrandAffinity(reg, projDom)) rank += 90;
   else if (reg && !isPlatformDomain(reg) && !URL_SHORTENERS[reg]) {
     const projCorroborated = Boolean(projDom && (domainSourceCounts?.get(projDom) ?? 0) >= 2);
     const domCorroborated = (domainSourceCounts?.get(reg) ?? 0) >= 2;
@@ -978,7 +1029,7 @@ export function selectFeedLinks(rawUrls: readonly string[], opts: SelectFeedLink
   const projUrlTokens = new Set<string>();
   const allAggregatorGroups = new Set<string>();
   const xStatusHandles = new Set<string>();
-  const competingBrandReps: string[] = [];
+  const competingBrandRegs = new Set<string>();
 
   for (const raw of rawUrls) {
     const parts = cleanUrlParts(raw);
@@ -991,14 +1042,12 @@ export function selectFeedLinks(rawUrls: readonly string[], opts: SelectFeedLink
       if (xHandle) xStatusHandles.add(xHandle);
     }
     if (
-      competingBrandReps.length < 3 &&
       parts.reg &&
       !isPlatformDomain(parts.reg) &&
       !URL_SHORTENERS[parts.reg] &&
-      !isWorkflowCrossDomainUrl(parts.url, parts.host, parts.reg) &&
-      !competingBrandReps.some(rep => domainsShareBrand(rep, parts.reg))
+      !isWorkflowCrossDomainUrl(parts.url, parts.host, parts.reg)
     ) {
-      competingBrandReps.push(parts.reg);
+      competingBrandRegs.add(parts.reg);
     }
     if (allAggregatorGroups.size < 2) {
       const aggregator = extractAggregatorListing(parts.url, parts.reg);
@@ -1006,6 +1055,7 @@ export function selectFeedLinks(rawUrls: readonly string[], opts: SelectFeedLink
     }
   }
 
+  const competingBrandReps = selectBrandRepresentatives(competingBrandRegs);
   const multiAggregatorSlugs = allAggregatorGroups.size >= 2;
   const finalIdentity = buildProjectIdentity({
     projectDomain: projDom,
@@ -1025,19 +1075,25 @@ export function selectFeedLinks(rawUrls: readonly string[], opts: SelectFeedLink
   }
   const hasConcreteIdentity = finalIdentity.tokens.size > 0 || Boolean(finalIdentity.tickerToken);
   const enforceAggregatorMatch = hasConcreteIdentity && (multiAggregatorSlugs || Boolean(projDom));
+  const roundupKeySet =
+    opts.roundupUrls !== undefined
+      ? new Set(Array.from(opts.roundupUrls, u => cleanUrlParts(u)?.key ?? canonicalLinkKey(u)))
+      : null;
   const dropUncorroboratedCompetingBrands = Boolean(projDom) && competingBrandReps.length >= 3;
 
   for (const raw of rawUrls) {
     const parts = cleanUrlParts(raw);
     if (!parts) continue;
     if (isNoisyLinkParsed(parts.url, parts.host, parts.reg, lowerHandles, projLabel)) continue;
+    const isRoundupCompetingDrop =
+      roundupKeySet !== null ? Boolean(projDom) && roundupKeySet.has(parts.key) : dropUncorroboratedCompetingBrands;
     if (
-      dropUncorroboratedCompetingBrands &&
+      isRoundupCompetingDrop &&
       projDom &&
       parts.reg &&
       !isPlatformDomain(parts.reg) &&
       !URL_SHORTENERS[parts.reg] &&
-      !domainsShareBrand(parts.reg, projDom) &&
+      !domainsShareOwnership(parts.reg, projDom) &&
       !isWorkflowCrossDomainUrl(parts.url, parts.host, parts.reg) &&
       (opts.domainSourceCounts?.get(parts.reg) ?? 0) < 2
     ) {
@@ -1144,7 +1200,7 @@ export function selectFeedLinks(rawUrls: readonly string[], opts: SelectFeedLink
 
 /**
  * Selects feed links and projects each with its public `known` badge using
- * identical `https:`, same-brand, platform, workflow, and >=2-source
+ * identical `https:`, verified-ownership, platform, workflow, and >=2-source
  * corroboration rules across both Worker `queryFeed` and static snapshots.
  */
 export function resolveFeedLinks(
@@ -1161,7 +1217,7 @@ export function resolveFeedLinks(
     const isHttps = /^https:\/\//i.test(url);
     const dom = isHttps ? getRegistrableDomain(url) : undefined;
     const inRegistry = Boolean(isHttps && dom && allKnownDomains?.has(dom));
-    if (!inRegistry || !dom || !cleanDomain || isPlatformDomain(dom) || domainsShareBrand(dom, cleanDomain)) {
+    if (!inRegistry || !dom || !cleanDomain || isPlatformDomain(dom) || domainsShareOwnership(dom, cleanDomain)) {
       return { url, known: inRegistry };
     }
     const corroborated = (domainSourceCounts?.get(dom) ?? 0) >= 2;

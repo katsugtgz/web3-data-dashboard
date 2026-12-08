@@ -10,7 +10,12 @@ import {
   isNoisyLink,
   selectFeedLinks,
 } from '../src/normalize/domains';
-import { extractXHandle, resolveFeedLinks, scopeRoundupUrls } from '../src/normalize/linkAttribution';
+import {
+  extractXHandle,
+  isUrlLevelRoundup,
+  resolveFeedLinks,
+  scopeRoundupUrls,
+} from '../src/normalize/linkAttribution';
 import { parseDropPost } from '../src/normalize/parse';
 import { createTestD1 } from './helpers';
 
@@ -969,6 +974,7 @@ describe('link attribution — legacy D1 queryFeed isolation & Copy Agent Brief'
         'https://bg.vibevibe.fun/legal/season-1-rules.html',
         'https://airdrops.io/vibe-vibe',
       ]);
+      expect(vibevibe.summary).not.toMatch(/polymarket/i);
     } finally {
       sqlite.close();
     }
@@ -1179,6 +1185,296 @@ describe('link attribution — legacy D1 queryFeed isolation & Copy Agent Brief'
       expect(clean).toBeDefined();
       expect(clean!.links.map(l => l.url)).toEqual(['https://cleanproto.xyz/claim']);
       expect(feed.items.find(it => it.id === 'c-owned-gamble-digest')).toBeUndefined();
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('normalizes trailing root dot in redirect wrappers and keeps app /redirect routes idempotent across cleaning passes', () => {
+    const target = 'https://realproto.xyz/claim';
+    expect(cleanUrl(`https://l.facebook.com./l.php?u=${encodeURIComponent(target)}`)).toBe(target);
+    expect(cleanUrl(`https://evil.l.facebook.com.attacker.xyz/l.php?u=${encodeURIComponent(target)}`)).toBe(
+      `https://evil.l.facebook.com.attacker.xyz/l.php?u=${encodeURIComponent(target)}`,
+    );
+
+    const appRoute =
+      'https://app.proto.xyz/redirect?url=https%3A%2F%2Ftarget.io%2Fcallback&invite=INV123&utm_source=tg';
+    const pass1 = cleanUrl(appRoute);
+    expect(pass1).toBe('https://app.proto.xyz/redirect?url=https%3A%2F%2Ftarget.io%2Fcallback&invite=INV123');
+    expect(cleanUrl(pass1!)).toBe(pass1);
+  });
+
+  test('requires exact domain or verified alias for ownership while keeping prefix affinity as ranking hint only', () => {
+    expect(
+      scopeRoundupUrls(['https://vibe.trading/claim', 'https://vibevibe.fun/drop'], {
+        identity: { projectDomain: 'vibe.trading', projectName: 'Vibe' },
+      }),
+    ).toEqual(['https://vibe.trading/claim']);
+
+    expect(
+      scopeRoundupUrls(['https://www.tracsystems.io/tap-wallet', 'http://faucet.trac.network/'], {
+        identity: { projectDomain: 'tracsystems.io', projectName: 'Tracsystems' },
+      }),
+    ).toEqual(['https://www.tracsystems.io/tap-wallet', 'http://faucet.trac.network/']);
+
+    const known = new Set(['vibe.trading', 'vibevibe.fun', 'tracsystems.io', 'trac.network']);
+    const vibeResolved = resolveFeedLinks(['https://vibe.trading/claim', 'https://vibevibe.fun/drop'], {
+      projectDomain: 'vibe.trading',
+      allKnownDomains: known,
+      domainSourceCounts: new Map([['vibevibe.fun', 1]]),
+    });
+    expect(vibeResolved).toEqual([
+      { url: 'https://vibe.trading/claim', known: true },
+      { url: 'https://vibevibe.fun/drop', known: false },
+    ]);
+
+    const tracResolved = resolveFeedLinks(['https://tracsystems.io/tap-wallet', 'https://trac.network/portal'], {
+      projectDomain: 'tracsystems.io',
+      allKnownDomains: known,
+    });
+    expect(tracResolved).toEqual([
+      { url: 'https://tracsystems.io/tap-wallet', known: true },
+      { url: 'https://trac.network/portal', known: true },
+    ]);
+  });
+
+  test('matches section URLs by canonicalLinkKey (preserving HTTPS) and keeps brand counting order-independent', () => {
+    const scoped = scopeRoundupUrls(
+      [
+        'https://heliosprotocol.xyz/swap',
+        'https://faucet.sepolia-chain.org/',
+        'https://faucet.sepolia-chain.org/other',
+      ],
+      {
+        identity: { projectDomain: 'heliosprotocol.xyz', projectName: 'Helios' },
+        section: '• Helios: claim test ETH at http://faucet.sepolia-chain.org/',
+      },
+    );
+    expect(scoped).toEqual(['https://heliosprotocol.xyz/swap', 'https://faucet.sepolia-chain.org/']);
+
+    const permA = [
+      'https://trac.network/app',
+      'https://tracsystems.io/app',
+      'https://track.io/app',
+      'https://otherbrand.xyz/app',
+    ];
+    const permB = [
+      'https://tracsystems.io/app',
+      'https://track.io/app',
+      'https://otherbrand.xyz/app',
+      'https://trac.network/app',
+    ];
+    expect(isUrlLevelRoundup(permA)).toBe(isUrlLevelRoundup(permB));
+    expect(selectFeedLinks(permA, { projectDomain: 'otherbrand.xyz' })).toEqual(
+      selectFeedLinks(permB, { projectDomain: 'otherbrand.xyz' }),
+    );
+  });
+
+  test('prevents content-only domain mentions from hijacking roundup section selection and scopes metadata to the matched section', () => {
+    const post = [
+      '2 confirmed early airdrops',
+      '• RivalProto ($RIVAL): Bridge from vibe.trading to https://rivalproto.xyz/claim on Solana — $500K reward pool ends May 30 https://discord.gg/rival',
+      '• Vibe ($VIBE): Join waitlist at https://ref.vibe.trading/waitlist on Arbitrum — Free to join',
+    ].join('\n');
+    const parsed = parseDropPost(post, [
+      'https://ref.vibe.trading/waitlist',
+      'https://rivalproto.xyz/claim',
+      'https://discord.gg/rival',
+    ]);
+    expect(parsed.projectDomain).toBe('vibe.trading');
+    expect(parsed.ticker).toBe('VIBE');
+    expect(parsed.urls).toEqual(['https://ref.vibe.trading/waitlist']);
+    expect(parsed.chains).toEqual(['Arbitrum']);
+    expect(parsed.rewardPool).toBeUndefined();
+    expect(parsed.deadline).toBeUndefined();
+    expect(parsed.cost).toBe('Free');
+
+    // Ambiguous tie across sections does not authorize either ticker, platform link, or text metadata.
+    const ambiguous = parseDropPost(
+      [
+        '2 confirmed early airdrops',
+        '• Alpha ($ALP): Integrates vibe.trading on Solana https://discord.gg/alpha',
+        '• Beta ($BET): Also integrates vibe.trading on Base https://discord.gg/beta',
+      ].join('\n'),
+      ['https://vibe.trading/app', 'https://discord.gg/alpha', 'https://discord.gg/beta', 'https://airdrops.io/alpha', 'https://airdrops.io/beta'],
+    );
+    expect(ambiguous.projectDomain).toBe('vibe.trading');
+    expect(ambiguous.ticker).toBeUndefined();
+    expect(ambiguous.urls).toEqual(['https://vibe.trading/app']);
+    expect(ambiguous.chains).toEqual([]);
+    expect(ambiguous.taskTypes).toEqual(['other']);
+  });
+
+  test('preserves older project /claim roundup link past MAX_ROUNDUP_URLS foreign links, keeps ordinary multi-partner updates eligible, and blocks gambling URLs past cap', async () => {
+    const { db, sqlite } = createTestD1();
+    try {
+      await insertSources(db, [
+        ['telegram:src_a', 'telegram', 'src_a', 'en'],
+        ['telegram:src_b', 'telegram', 'src_b', 'en'],
+        ['telegram:src_c', 'telegram', 'src_c', 'en'],
+      ]);
+
+      // 1. Foreign roundup URLs > 64 must not exhaust budget before older project /claim link.
+      await insertCluster(db, {
+        id: 'c-budget',
+        project: 'BudgetProto',
+        domain: 'budgetproto.xyz',
+        summary: 'BudgetProto claim live',
+        score: 0.95,
+      });
+      for (let i = 0; i < 4; i++) {
+        const foreignUrls = Array.from({ length: 20 }, (_, j) => `https://foreign${i}_${j}.xyz/drop`);
+        await insertPost(db, {
+          id: `p-roundup-foreign-${i}`,
+          sourceId: 'telegram:src_a',
+          clusterId: 'c-budget',
+          postUrl: `https://t.me/src_a/${200 + i}`,
+          postedAt: FIXTURE_NOW - i * 1000,
+          text: 'Huge roundup',
+          urls: foreignUrls,
+        });
+      }
+      await insertPost(db, {
+        id: 'p-roundup-old-claim',
+        sourceId: 'telegram:src_b',
+        clusterId: 'c-budget',
+        postUrl: 'https://t.me/src_b/10',
+        postedAt: FIXTURE_NOW - 100_000,
+        text: 'Older roundup with official claim',
+        urls: [
+          'https://budgetproto.xyz/claim',
+          'https://othera.xyz/drop',
+          'https://otherb.xyz/drop',
+        ],
+      });
+
+      // 2. Multiple ordinary updates contributing distinct brand URLs keep ordinary candidates eligible for ranking.
+      await insertCluster(db, {
+        id: 'c-ordinary-partners',
+        project: 'Solstice',
+        domain: 'solstice.fi',
+        summary: 'Solstice partner updates',
+        score: 0.92,
+      });
+      await insertPost(db, {
+        id: 'p-ord-1',
+        sourceId: 'telegram:src_a',
+        clusterId: 'c-ordinary-partners',
+        postUrl: 'https://t.me/src_a/301',
+        postedAt: FIXTURE_NOW,
+        text: 'Solstice x PartnerOne',
+        urls: ['https://solstice.fi/vaults', 'https://partnerone.io/campaign'],
+      });
+      await insertPost(db, {
+        id: 'p-ord-2',
+        sourceId: 'telegram:src_b',
+        clusterId: 'c-ordinary-partners',
+        postUrl: 'https://t.me/src_b/302',
+        postedAt: FIXTURE_NOW - 1000,
+        text: 'Solstice x PartnerTwo',
+        urls: ['https://solstice.fi/vaults', 'https://partnertwo.io/campaign'],
+      });
+
+      // 3. Ordinary-post gambling URL past 128 benign URLs still blocks the cluster.
+      await insertCluster(db, {
+        id: 'c-gamble-deep',
+        project: 'DeepProto',
+        domain: 'deepproto.xyz',
+        summary: 'DeepProto campaign live',
+        score: 0.9,
+      });
+      for (let i = 0; i < 70; i++) {
+        await insertPost(db, {
+          id: `p-benign-${i}`,
+          sourceId: 'telegram:src_a',
+          clusterId: 'c-gamble-deep',
+          postUrl: `https://t.me/src_a/${400 + i}`,
+          postedAt: FIXTURE_NOW - i * 100,
+          text: 'DeepProto update',
+          urls: [`https://deepproto.xyz/page-${i}`, `https://deepproto.xyz/guide-${i}`],
+        });
+      }
+      await insertPost(db, {
+        id: 'p-gamble-tail',
+        sourceId: 'telegram:src_c',
+        clusterId: 'c-gamble-deep',
+        postUrl: 'https://t.me/src_c/999',
+        postedAt: FIXTURE_NOW - 100_000,
+        text: 'DeepProto bonus',
+        urls: ['https://knto.cc/r?url=https%3A%2F%2Fstake.com%2Fbonus&tag=deep'],
+      });
+
+      const feed = await queryFeed(db, new Set(), { limit: 10 });
+      const byId = new Map(feed.items.map(it => [it.id, it]));
+
+      expect(byId.get('c-budget')!.links.map(l => l.url)).toEqual(['https://budgetproto.xyz/claim']);
+      expect(byId.get('c-ordinary-partners')!.links.map(l => l.url)).toEqual([
+        'https://solstice.fi/vaults',
+        'https://partnerone.io/campaign',
+        'https://partnertwo.io/campaign',
+      ]);
+      expect(byId.get('c-gamble-deep')).toBeUndefined();
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('does not replace a clean Vibevibe fallback summary with the Polymarket bullet when ingesting the English roundup', async () => {
+    const { db, sqlite } = createTestD1();
+    try {
+      await insertSources(db, [
+        ['telegram:knto_alpha', 'telegram', 'knto_alpha', 'zh'],
+        ['telegram:airdrops_io', 'telegram', 'airdrops_io', 'en'],
+      ]);
+      const surf = { byDomain: new Map(), byTicker: new Map() };
+      const knownMap = new Map<string, string>();
+
+      // First ingest a non-English post so the cluster starts with a "Vibevibe: ..." rule fallback summary.
+      await ingestPostIntoCluster(
+        db,
+        {
+          postId: 'telegram:knto_alpha:vibevibe-zh',
+          sourceId: 'telegram:knto_alpha',
+          sourceTrust: 0.8,
+          postUrl: 'https://t.me/knto_alpha/888',
+          postedAt: FIXTURE_NOW - 50_000,
+          text: '空投活动 https://bg.vibevibe.fun/',
+          htmlUrls: ['https://bg.vibevibe.fun/'],
+          sourceLang: 'zh',
+        },
+        { knownDomains: knownMap },
+        surf,
+        knownMap,
+        new Set(),
+        FIXTURE_NOW,
+      );
+
+      // Next ingest the captured English 20-project roundup containing the Polymarket bullet.
+      const roundup = fixtures.negative.vibevibe.posts[0];
+      await ingestPostIntoCluster(
+        db,
+        {
+          postId: roundup.postId,
+          sourceId: roundup.sourceId,
+          sourceTrust: 0.8,
+          postUrl: roundup.postUrl,
+          postedAt: roundup.postedAt,
+          text: roundup.text,
+          htmlUrls: roundup.urls,
+          sourceLang: 'en',
+        },
+        { knownDomains: knownMap },
+        surf,
+        knownMap,
+        new Set(),
+        FIXTURE_NOW,
+      );
+
+      const feed = await queryFeed(db, new Set(), { limit: 10 });
+      const vibevibe = feed.items.find(it => it.domain === 'vibevibe.fun');
+      expect(vibevibe).toBeDefined();
+      expect(vibevibe!.summary).not.toMatch(/polymarket/i);
+      expect(vibevibe!.summary).toMatch(/vibe\/vibe|VIBEVIBE|Vibevibe/i);
     } finally {
       sqlite.close();
     }

@@ -199,6 +199,19 @@ describe('DropsDetailDialog', () => {
     expect(html).toContain('High risk signals');
     expect(html).not.toContain('View on Curated Radar');
   });
+
+  test('marks retired Galxe Quest links as Galxe sunset while keeping app.galxe.com/sunset Verified', () => {
+    const html = renderDropDialog({
+      ...PLAIN_ITEM,
+      links: [
+        { url: 'https://app.galxe.com/quest/sample/GC123', known: true },
+        { url: 'https://app.galxe.com/sunset', known: true },
+      ],
+    });
+
+    expect(html).toContain('Galxe sunset');
+    expect(html).toContain('Verified');
+  });
 });
 
 describe('FeedCard', () => {

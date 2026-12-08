@@ -430,7 +430,9 @@ describe('finalizeSnapshotCluster (Worker safety & link parity)', () => {
       { url: 'https://airdrops.io/solstice', known: false },
     ]);
 
-    // With 3+ distinct competing brands, uncorroborated rival is dropped while >=2-source partner survives as known: true.
+    // Ordinary updates with distinct partner brands stay eligible for ranking (corroborated >=2-source partner
+    // ranks ahead with known: true; uncorroborated ordinary partner ranks below with known: false), while
+    // roundup-sourced foreign brands and platforms are dropped.
     const corroboratedItem = finalizeSnapshotCluster(
       {
         id: 'c-snap-corrob',
@@ -476,6 +478,7 @@ describe('finalizeSnapshotCluster (Worker safety & link parity)', () => {
     expect(corroboratedItem.links).toEqual([
       { url: 'https://app.solstice.fi/campaign', known: true },
       { url: 'https://app.orbitdex.io/markets', known: true },
+      { url: 'https://rivalone.xyz/claim', known: false },
     ]);
   });
 

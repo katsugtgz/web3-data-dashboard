@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { applyGalxeSunsetToAirdropFeed } from '../../shared/galxeSunset';
 import { earliestOpportunityCutoff, isOpportunityCardCurrent, pruneExpiredOpportunities, withOpportunities } from '../../shared/opportunities';
 import { withOfficialTestnets } from '../../shared/officialTestnets';
 import type { AirdropFeed, Card } from '../../shared/types';
@@ -85,7 +86,8 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void,
           }
           hasLiveRef.current = res.source === 'api';
           etagRef.current = res.etag;
-          const sanitized = withOpportunities(withOfficialTestnets(res.body),[],Date.now());
+          const now = Date.now();
+          const sanitized = applyGalxeSunsetToAirdropFeed(withOpportunities(withOfficialTestnets(res.body), [], now), now);
           publishFeed(sanitized);
           setIsLiveApi(res.source === 'api');
         }

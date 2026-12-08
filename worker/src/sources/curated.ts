@@ -1,3 +1,4 @@
+import { applyGalxeSunsetToAirdropFeed } from '../../../shared/galxeSunset';
 import { isZeroEntry } from '../../../shared/participation';
 import type { AirdropFeed, Badge, Card, FitKey, Grade, Tge } from '../../../shared/types';
 import { filterGamblingAirdropFeed, isGamblingCategory } from '../../../shared/gamblingFilter';
@@ -946,7 +947,11 @@ export async function buildCuratedAirdropFeed(opts: CuratedAirdropOptions = {}):
     throw new Error('All curated airdrop sources failed');
   }
 
-  const merged = mergeCuratedAirdropFeeds(fulfilledFeeds, nowMs);
+  const rawMerged = mergeCuratedAirdropFeeds(fulfilledFeeds, nowMs);
+  const merged =
+    disabledLower.has('feed:galxe_trending') || disabledLower.has('galxe')
+      ? applyGalxeSunsetToAirdropFeed(rawMerged, nowMs)
+      : rawMerged;
   if (merged.cards.length === 0) {
     throw new Error('Curated airdrop sources returned zero cards');
   }

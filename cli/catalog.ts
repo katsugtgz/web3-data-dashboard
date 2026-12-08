@@ -1,4 +1,5 @@
 import { BADGES, TASK_TYPES, TYPES } from '../shared/constants';
+import { applyGalxeSunsetToAirdropFeed } from '../shared/galxeSunset';
 import { filterGamblingAirdropFeed } from '../shared/gamblingFilter';
 import { withOfficialTestnets } from '../shared/officialTestnets';
 import type { AirdropFeed, Card } from '../shared/types';
@@ -74,7 +75,7 @@ function usable(c: Card) {
         )))
   );
 }
-function decode(p: Page): AirdropFeed {
+function decode(p: Page, nowMs: number): AirdropFeed {
   try {
     const value = JSON.parse(p.body);
     if (
@@ -85,7 +86,7 @@ function decode(p: Page): AirdropFeed {
       !value.cards.every(usable)
     )
       throw Error();
-    return withOfficialTestnets(filterGamblingAirdropFeed(value));
+    return applyGalxeSunsetToAirdropFeed(withOfficialTestnets(filterGamblingAirdropFeed(value)), nowMs);
   } catch {
     throw new ReadError('invalid_data', 'Invalid airdrop catalog');
   }
@@ -107,7 +108,7 @@ export async function catalog(read: Read, now: () => number) {
     source = 'snapshot';
     p = await read(SNAPSHOT, { limit, sameOrigin: new URL(SNAPSHOT).origin });
   }
-  const feed = decode(p);
+  const feed = decode(p, now());
   const ids = new Set<string>();
   const cards = feed.cards.filter((c) => {
     if (typeof c.id !== 'string' || !c.id.trim() || ids.has(c.id)) return false;

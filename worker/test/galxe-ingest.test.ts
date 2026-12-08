@@ -276,6 +276,29 @@ describe('Galxe campaign parsing & non-throwing guards', () => {
     expect(posts[1].postUrl).toBe('https://app.galxe.com/quest/cleanproto/GC_VALID_1');
   });
 
+  test('excludes invalid records per-item via isGalxeCampaignRecord in mixed responses without rejecting valid siblings', async () => {
+    const valid = makeCampaignPayload({ id: 'GC_GOOD_SIBLING' }).data.campaigns.list[0];
+    const mixed = {
+      data: {
+        campaigns: {
+          list: [
+            makeCampaignPayload({ id: 'GC_HEX_START', startTime: '0x6b150000' }).data.campaigns.list[0],
+            makeCampaignPayload({ id: 'GC_BOOL_START', startTime: true }).data.campaigns.list[0],
+            makeCampaignPayload({ id: 'GC_EMPTY_TYPE', type: '' }).data.campaigns.list[0],
+            makeCampaignPayload({ id: 'GC_BAD_PARTICIPANTS', participants: 'corrupted' }).data.campaigns.list[0],
+            valid,
+          ],
+        },
+      },
+    };
+    const feed = await withMockJsonFetch(mixed, () => fetchGalxeCampaignsToAirdropFeed(GALXE_URL, DEC7_NOW));
+    expect(feed.cards.map(c => c.id)).toEqual(['galxe:55']);
+    expect(feed.cards[0].tasks?.map(t => t.url)).toEqual(['https://app.galxe.com/quest/testspace/GC_GOOD_SIBLING']);
+
+    const posts = await withMockJsonFetch(mixed, () => fetchDropFeedPosts(GALXE_SOURCE_CFG, DEC7_NOW));
+    expect(posts.map(p => p.id)).toEqual(['GC_GOOD_SIBLING']);
+  });
+
   test('rejects NaN followersCount and NaN space.id without throwing', () => {
     const nanFollowers = makeCampaignPayload({ id: 'GC_NAN' }, { followersCount: Number.NaN });
     expect(parseGalxeCampaignsToAirdropFeed(nanFollowers, DEC7_NOW).cards).toEqual([]);

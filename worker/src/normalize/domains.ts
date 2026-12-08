@@ -310,8 +310,9 @@ export function isRedirectWrapperUrl(rawOrUrl: string | URL): boolean {
 }
 
 function extractRedirectTarget(u: URL): { matched: boolean; target: string | null } {
-  const host = u.hostname.toLowerCase().replace(/^www\./, '');
-  const rule = KNOWN_REDIRECT_RULES[host];
+  const host = normalizeDnsHost(u.hostname);
+  if (!host) return { matched: false, target: null };
+  const rule = Object.hasOwn(KNOWN_REDIRECT_RULES, host) ? KNOWN_REDIRECT_RULES[host] : undefined;
   if (rule) {
     if (!rule.pathRe || rule.pathRe.test(u.pathname)) {
       for (const param of rule.params) {
@@ -800,8 +801,16 @@ export function cleanUrlParts(raw: string): CleanedUrlParts | null {
       const isSubstack = reg === 'substack.com';
       const isTelegram = reg === 't.me' || reg === 'telegram.me';
       const isRoot = u.pathname === '/' || u.pathname === '';
+      const isStrictRedirectCandidate =
+        STRICT_REDIRECT_PATH_RE.test(u.pathname) &&
+        /^(?:https?|javascript|data|vbscript):/i.test(u.searchParams.get('url')?.trim() ?? '');
 
       for (const key of [...u.searchParams.keys()]) {
+        // Retain parameters that prevented strict wrapper classification so a
+        // subsequent cleaning pass cannot unwrap an app route like /redirect?url=...&invite=...
+        if (isStrictRedirectCandidate && key.toLowerCase() !== 'url' && !WRAPPER_TRACKING_PARAM_RE.test(key)) {
+          continue;
+        }
         if (GLOBAL_STRIP_PARAMS_RE.test(key)) {
           u.searchParams.delete(key);
           continue;

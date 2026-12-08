@@ -1694,10 +1694,23 @@ async function fetchGalxeTrendingRaw(url: string): Promise<unknown> {
   if (!Array.isArray(list)) {
     throw new Error('Galxe GraphQL error: Missing campaigns.list array');
   }
-  if (list.length > 0 && !list.some(isGalxeCampaignRecord)) {
+  const validList = list.filter(isGalxeCampaignRecord);
+  if (list.length > 0 && validList.length === 0) {
     throw new Error('Galxe GraphQL error: Malformed campaign entries');
   }
-  return raw;
+  if (validList.length === list.length) {
+    return raw;
+  }
+  return {
+    ...raw,
+    data: {
+      ...raw.data,
+      campaigns: {
+        ...raw.data.campaigns,
+        list: validList,
+      },
+    },
+  };
 }
 
 /** Resolves with zero cards (not an error) when no trending campaign passes the high-signal gate. */

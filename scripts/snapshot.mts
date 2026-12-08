@@ -1,4 +1,5 @@
 import { withOpportunities, discoverObservations, type Observation } from '../shared/opportunities';
+import { applyGalxeSunsetToAirdropFeed } from '../shared/galxeSunset';
 import { isPublicDropNoise } from '../shared/dropNoise';
 import { filterPublicMarkets, isPublicMarketSectionId } from '../shared/publicMarkets';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -32,6 +33,7 @@ import {
   type SurfIndex,
 } from '../worker/src/normalize/cluster';
 import {
+  canonicalLinkKey,
   cleanUrl,
   isPlatformDomain,
   isRedirectWrapperUrl,
@@ -328,9 +330,13 @@ export async function buildAirdrops(deps: BuildAirdropsDeps = {}): Promise<Airdr
     (async (ts: number): Promise<AirdropFeed> => {
       const defiLlamaRaw = deps.protocolsRawPromise ? await deps.protocolsRawPromise.catch(() => null) : null;
       const defiLlamaFeed = defiLlamaRaw ? extractDefiLlamaTokenlessAirdrops(defiLlamaRaw, ts) : null;
+      const disabledSourceIds = new Set(
+        SEED_SOURCES.filter(s => !s.enabled).map(s => `${s.platform}:${s.handle.toLowerCase()}`),
+      );
       const { feed, outcomes } = await buildCuratedAirdropFeed({
         nowMs: ts,
         defiLlamaFeed,
+        disabledSourceIds,
         fetchers: deps.airdropAlertRawPromise
           ? {
               airdropalert: async () => {
@@ -644,6 +650,8 @@ export function finalizeSnapshotCluster(
         })
       : [];
   const urlsList = [...new Set([...cleanUrlsList, ...scopedRoundupUrls])].sort((a, b) => a.localeCompare(b));
+  const cleanUrlKeys = new Set(cleanUrlsList.map(canonicalLinkKey));
+  const roundupOnlyUrls = new Set(scopedRoundupUrls.filter(u => !cleanUrlKeys.has(canonicalLinkKey(u))));
   const links = resolveFeedLinks(urlsList, {
     projectDomain: cleanDomain,
     projectName: acc.project,
@@ -652,6 +660,7 @@ export function finalizeSnapshotCluster(
     sourceHandles: acc.sourceHandles,
     allKnownDomains: ctx.allKnownDomains,
     domainSourceCounts,
+    roundupUrls: roundupOnlyUrls,
     maxLinks: 6,
   });
   const cleanedLinks = links.map(l => l.url);
@@ -1079,7 +1088,7 @@ async function runSnapshot(): Promise<void> {
   const feedOut = await selectFeedOutput(feed, liveChannelsSucceeded);
 
   const { airdropsJson, marketsJson, feedJson, sourcesJson } = validateSnapshotBundle({
-    airdrops:withOpportunities(airdrops,observations,nowMs),
+    airdrops: applyGalxeSunsetToAirdropFeed(withOpportunities(airdrops, observations, nowMs), nowMs),
     markets,
     feed: feedOut,
     sources,

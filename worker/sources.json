@@ -97,7 +97,7 @@
   { "platform": "feed", "handle": "airdropalert_calendar", "lang": "en", "trust": 0.85, "tags": ["airdrop", "calendar", "tge", "drops"], "enabled": true, "url": "https://airdropalert.com/wp-json/wp/v2/aa_calendar_event?per_page=30", "parser": "wp_calendar" },
   { "platform": "feed", "handle": "definvestor_substack", "lang": "en", "trust": 0.85, "tags": ["airdrop", "defi", "substack", "drops"], "enabled": true, "url": "https://www.thedefinvestor.com/api/v1/archive?sort=new&limit=10", "parser": "substack" },
   { "platform": "feed", "handle": "threading_substack", "lang": "en", "trust": 0.75, "tags": ["airdrop", "research", "substack", "drops"], "enabled": true, "url": "https://threadingontheedge.substack.com/api/v1/archive?sort=new&limit=10", "parser": "substack" },
-  { "platform": "feed", "handle": "galxe_trending", "lang": "en", "trust": 0.7, "tags": ["airdrop", "quest", "drops"], "enabled": true, "url": "https://graphigo.prd.galaxy.eco/query", "parser": "galxe" },
+  { "platform": "feed", "handle": "galxe_trending", "lang": "en", "trust": 0.7, "tags": ["airdrop", "quest", "drops"], "enabled": false, "url": "https://graphigo.prd.galaxy.eco/query", "parser": "galxe" },
   { "platform": "feed", "handle": "pendle_points", "lang": "en", "trust": 0.85, "tags": ["airdrop", "defi", "points", "curated"], "enabled": true, "url": "https://api-v2.pendle.finance/core/v1/markets/all?isActive=true", "parser": "pendle" },
   { "platform": "feed", "handle": "merkl_opportunities", "lang": "en", "trust": 0.85, "tags": ["airdrop", "defi", "yield", "curated"], "enabled": true, "url": "https://api.merkl.xyz/v4/opportunities?items=50&status=LIVE&sort=tvl&order=desc", "parser": "merkl" }
 ]

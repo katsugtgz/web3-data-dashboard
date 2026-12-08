@@ -24,6 +24,7 @@ import {
 } from '../safety';
 import { URL_SHORTENERS } from '../safety/shorteners';
 import {
+  canonicalLinkKey,
   cleanUrl,
   getRegistrableDomain,
   isCuratedAggregatorDomain,
@@ -831,13 +832,15 @@ export async function ingestPostIntoCluster(
 
       let summary = existing?.summary ?? parsed.summary;
       const summarySource: 'rule' | 'ai' = existing?.summary_source ?? 'rule';
+      const parsedFallbackSummary = buildRuleSummary('', parsed.project, parsed.taskTypes, parsed.chains).summary;
       if (
         existing &&
         existing.summary_source === 'rule' &&
         !parsed.isNonLatinSource &&
-        existing.summary.startsWith(`${existing.project}:`)
+        existing.summary.startsWith(`${existing.project}:`) &&
+        parsed.summary !== parsedFallbackSummary
       ) {
-        summary = buildRuleSummary(input.text, project, mergedTasks, mergedChains, input.sourceLang).summary;
+        summary = parsed.summary;
       }
 
       const score = computeScore({
@@ -1320,8 +1323,7 @@ interface ClusterPostAgg {
   seenRoundupUrls: Set<string>;
   cleanDomainSources: Map<string, Set<string>>;
   cleanXHandles: Set<string>;
-  cleanGamblingUrls: string[];
-  seenCleanGamblingUrls: Set<string>;
+  hasCleanGamblingUrl: boolean;
 }
 
 function publicSourceRefs(data?: ClusterPostAgg): FeedSourceRef[] {
@@ -1674,8 +1676,7 @@ export async function queryFeed(
           seenRoundupUrls: new Set(),
           cleanDomainSources: new Map(),
           cleanXHandles: new Set(),
-          cleanGamblingUrls: [],
-          seenCleanGamblingUrls: new Set(),
+          hasCleanGamblingUrl: false,
         };
         postsByCluster.set(row.cluster_id, entry);
       } else {
@@ -1721,8 +1722,11 @@ export async function queryFeed(
           }
 
           if (cleanedPostUrls.length > 0 && isUrlLevelRoundup(cleanedPostUrls)) {
+            // Collect unique roundup URLs before applying MAX_ROUNDUP_URLS after
+            // project attribution so foreign links in newer roundups cannot
+            // exhaust the budget and drop an older project /claim link.
             for (const u of cleanedPostUrls) {
-              if (entry.roundupUrls.length < MAX_ROUNDUP_URLS && !entry.seenRoundupUrls.has(u)) {
+              if (!entry.seenRoundupUrls.has(u)) {
                 entry.seenRoundupUrls.add(u);
                 entry.roundupUrls.push(u);
               }
@@ -1739,25 +1743,15 @@ export async function queryFeed(
               }
             }
           } else {
-            // Record unwrapped targets first (and give headroom for raw+unwrapped pairs)
-            // so legacy redirect-wrapped gambling URLs on single-project posts cannot
-            // evade isGamblingPost even when pushed past the top-6 display cap.
-            for (const { raw, normalized } of postPairs) {
-              if (
-                normalized &&
-                entry.cleanGamblingUrls.length < MAX_CLUSTER_URLS * 4 &&
-                !entry.seenCleanGamblingUrls.has(normalized)
-              ) {
-                entry.seenCleanGamblingUrls.add(normalized);
-                entry.cleanGamblingUrls.push(normalized);
-              }
-              if (
-                raw !== normalized &&
-                entry.cleanGamblingUrls.length < MAX_CLUSTER_URLS * 4 &&
-                !entry.seenCleanGamblingUrls.has(raw)
-              ) {
-                entry.seenCleanGamblingUrls.add(raw);
-                entry.cleanGamblingUrls.push(raw);
+            // Evaluate each raw URL and its unwrapped target with isGamblingPost
+            // as it is encountered, independent of any display/collection cap.
+            if (!entry.hasCleanGamblingUrl) {
+              for (const { raw, normalized } of postPairs) {
+                const checkUrls = normalized && raw !== normalized ? [normalized, raw] : [normalized ?? raw];
+                if (isGamblingPost({ urls: checkUrls })) {
+                  entry.hasCleanGamblingUrl = true;
+                  break;
+                }
               }
             }
             if (cleanedPostUrls.length === 0) continue;
@@ -1850,26 +1844,29 @@ export async function queryFeed(
               },
               contextUrls: cleanClusterUrls,
               domainSourceCounts,
-            })
+            }).slice(0, MAX_ROUNDUP_URLS)
           : [];
 
-      const gamblingUrls: string[] = postData ? [...postData.cleanGamblingUrls] : [];
+      if (postData?.hasCleanGamblingUrl) {
+        continue;
+      }
+      const roundupGamblingUrls: string[] = [];
       if (postData && scopedRoundupUrls.length > 0) {
-        const seenScopedGamble = new Set(gamblingUrls);
+        const seenScopedGamble = new Set<string>();
         for (const u of scopedRoundupUrls) {
           if (!seenScopedGamble.has(u)) {
             seenScopedGamble.add(u);
-            gamblingUrls.push(u);
+            roundupGamblingUrls.push(u);
           }
           for (const raw of postData.roundupRawByNormalized.get(u) ?? []) {
             if (!seenScopedGamble.has(raw)) {
               seenScopedGamble.add(raw);
-              gamblingUrls.push(raw);
+              roundupGamblingUrls.push(raw);
             }
           }
         }
       }
-      if (isGamblingPost({ project, domain: domLower, text: c.summary, urls: gamblingUrls })) {
+      if (isGamblingPost({ project, domain: domLower, text: c.summary, urls: roundupGamblingUrls })) {
         continue;
       }
 
@@ -1903,6 +1900,10 @@ export async function queryFeed(
       }
 
       const sourceHandles = new Set((postData?.sources ?? []).map(s => s.ref.handle.toLowerCase()));
+      const cleanClusterUrlKeys = new Set(cleanClusterUrls.map(canonicalLinkKey));
+      const roundupOnlyUrls = new Set(
+        scopedRoundupUrls.filter(u => !cleanClusterUrlKeys.has(canonicalLinkKey(u))),
+      );
 
       const links = resolveFeedLinks(rawUrls, {
         projectDomain: cleanDomain,
@@ -1912,6 +1913,7 @@ export async function queryFeed(
         sourceHandles,
         allKnownDomains,
         domainSourceCounts,
+        roundupUrls: roundupOnlyUrls,
         maxLinks: 6,
       });
       const selectedUrls = links.map(l => l.url);
