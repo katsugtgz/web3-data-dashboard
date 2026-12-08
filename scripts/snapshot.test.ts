@@ -22,6 +22,7 @@ import {
   type MergePost,
 } from './snapshot.mts';
 import { buildFeedLogoIndex } from '../worker/src/normalize/cluster';
+import { parseDropPost } from '../worker/src/normalize/parse';
 import { parseWpCalendarFeedPayload } from '../worker/src/sources/feeds';
 import type { AirdropFeed, FeedResponse, MarketSection, MarketSector, MarketsResponse, SourceHealth } from '../shared/types';
 
@@ -549,6 +550,55 @@ describe('finalizeSnapshotCluster (Worker safety & link parity)', () => {
     expect(item.links.map(l => l.url)).toContain('https://partner.io/portal');
     expect(item.links.some(l => l.url.includes('buzzchain') || l.url.includes('foreignrival'))).toBe(false);
     expect(item.links.find(l => l.url === 'https://partner.io/portal')?.known).toBe(true);
+  });
+
+  test('preserves partner portals for a 3-brand co-campaign when parseDropPost marks isRoundup false', () => {
+    const now = 1_800_000_000_000;
+    const text = [
+      'Solstice x OrbitDEX x NebulaSwap co-campaign is live!',
+      '1. Connect wallet at https://app.solstice.finance/campaign',
+      '2. Swap on https://app.orbitdex.io/trade',
+      '3. Claim bonus at https://nebulaswap.xyz/rewards',
+      'Details: https://dropstab.com/activities/solstice-co-campaign',
+    ].join('\n');
+    const parsed = parseDropPost(text, []);
+    expect(parsed.isRoundup).toBe(false);
+
+    const acc = {
+      id: 'solstice-cocampaign',
+      project: parsed.project,
+      domain: parsed.projectDomain,
+      chains: new Set(parsed.chains),
+      taskTypes: new Set(parsed.taskTypes),
+      summary: parsed.summary,
+      urls: new Set<string>(),
+      roundupUrls: new Set<string>(),
+      cleanDomainSources: new Map<string, Set<string>>(),
+      cleanXHandles: new Set<string>(),
+      rawIpUrls: new Set<string>(),
+      sources: [{ platform: 'telegram' as const, handle: 'co_alpha', postUrl: 'https://t.me/co_alpha/1', postedAt: now }],
+      sourceIds: new Set(['telegram:co_alpha']),
+      sourceHandles: new Set(['co_alpha']),
+      trustMax: 0.8,
+      firstSeen: now,
+      lastSeen: now,
+      texts: [text],
+    };
+
+    recordSnapshotClusterUrls(acc, parsed.urls, 'telegram:co_alpha', parsed.isRoundup);
+    expect(acc.roundupUrls.size).toBe(0);
+
+    const item = finalizeSnapshotCluster(acc, {
+      projectDomains: new Map(),
+      platformDomains: new Set(['dropstab.com']),
+      allKnownDomains: new Set(['dropstab.com']),
+      nowMs: now,
+    });
+    const urls = item.links.map(l => l.url);
+    expect(urls).toContain('https://app.solstice.finance/campaign');
+    expect(urls).toContain('https://app.orbitdex.io/trade');
+    expect(urls).toContain('https://nebulaswap.xyz/rewards');
+    expect(urls).toContain('https://dropstab.com/activities/solstice-co-campaign');
   });
 });
 

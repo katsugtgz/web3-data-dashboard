@@ -237,6 +237,7 @@ export interface ParsedDrop extends RichDropMeta {
   summary: string;
   isNonLatinSource: boolean;
   isRelevantDrop: boolean;
+  isRoundup?: boolean;
 }
 
 export interface SurfMatch {
@@ -651,6 +652,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     summary,
     isNonLatinSource: isNonLatin,
     isRelevantDrop: relevance.isDrop,
+    isRoundup,
     ...(identity?.eventId && relevance.isDrop ? {eventId: identity.eventId} : {}),
     // Only relevant drops carry structured metadata; noise is never persisted.
     ...(relevance.isDrop

@@ -1118,30 +1118,64 @@ export async function ingestPostIntoCluster(
           deadlineAt: Number.isFinite(effectivePostedAt) ? effectivePostedAt : nowMs,
         });
       }
+      const isRoundupFlag = parsed.isRoundup ? 1 : 0;
       if (!existingPost) {
-        const insertPost = await db
-          .prepare(
-            `INSERT OR IGNORE INTO posts (id, source_id, post_url, posted_at, text, urls, forwarded_from, cluster_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
-          )
-          .bind(
-            input.postId,
-            input.sourceId,
-            input.postUrl,
-            input.postedAt,
-            input.text,
-            JSON.stringify(parsed.urls),
-            input.forwardedFrom ?? null,
-            clusterId,
-            nowMs,
-          )
-          .run();
+        let insertPost: D1Result;
+        try {
+          insertPost = await db
+            .prepare(
+              `INSERT OR IGNORE INTO posts (id, source_id, post_url, posted_at, text, urls, forwarded_from, cluster_id, created_at, is_roundup)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+            )
+            .bind(
+              input.postId,
+              input.sourceId,
+              input.postUrl,
+              input.postedAt,
+              input.text,
+              JSON.stringify(parsed.urls),
+              input.forwardedFrom ?? null,
+              clusterId,
+              nowMs,
+              isRoundupFlag,
+            )
+            .run();
+        } catch (err) {
+          if (!isMissingIsRoundupColumn(err)) throw err;
+          insertPost = await db
+            .prepare(
+              `INSERT OR IGNORE INTO posts (id, source_id, post_url, posted_at, text, urls, forwarded_from, cluster_id, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+            )
+            .bind(
+              input.postId,
+              input.sourceId,
+              input.postUrl,
+              input.postedAt,
+              input.text,
+              JSON.stringify(parsed.urls),
+              input.forwardedFrom ?? null,
+              clusterId,
+              nowMs,
+            )
+            .run();
+        }
         postInserted = (insertPost.meta?.changes ?? 1) > 0;
       } else if (existingPost.cluster_id == null) {
-        await db
-          .prepare('UPDATE posts SET cluster_id = ?2 WHERE id = ?1 AND cluster_id IS NULL')
-          .bind(input.postId, clusterId)
-          .run();
+        try {
+          await db
+            .prepare(
+              'UPDATE posts SET cluster_id = ?2, is_roundup = COALESCE(is_roundup, ?3) WHERE id = ?1 AND cluster_id IS NULL',
+            )
+            .bind(input.postId, clusterId, isRoundupFlag)
+            .run();
+        } catch (err) {
+          if (!isMissingIsRoundupColumn(err)) throw err;
+          await db
+            .prepare('UPDATE posts SET cluster_id = ?2 WHERE id = ?1 AND cluster_id IS NULL')
+            .bind(input.postId, clusterId)
+            .run();
+        }
         postInserted = true;
       } else {
         postInserted = true;
@@ -1288,8 +1322,48 @@ interface FeedPostRow {
   post_url: string;
   posted_at: number;
   urls: string;
+  is_roundup?: number | null;
   platform: FeedSourceRef['platform'] | null;
   handle: string | null;
+}
+
+function isMissingIsRoundupColumn(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /(?:no such column|has no column named)/i.test(msg) && /is_roundup/i.test(msg);
+}
+
+/** Loads post rows for a page of clusters, falling back cleanly on pre-0012 schemas without is_roundup. */
+async function loadFeedPostRows(db: D1Database, clusterIds: string[]): Promise<FeedPostRow[]> {
+  if (clusterIds.length === 0) return [];
+  const placeholders = bindList(clusterIds);
+  try {
+    const res = await db
+      .prepare(
+        `SELECT p.cluster_id, p.source_id, p.post_url, p.posted_at, p.urls, p.is_roundup, s.platform, s.handle
+         FROM posts p
+         LEFT JOIN sources s ON s.id = p.source_id
+         WHERE p.cluster_id IN (${placeholders})
+           AND COALESCE(s.enabled, 1) = 1
+         ORDER BY p.posted_at DESC, p.post_url ASC`,
+      )
+      .bind(...clusterIds)
+      .all<FeedPostRow>();
+    return res.results ?? [];
+  } catch (err) {
+    if (!isMissingIsRoundupColumn(err)) throw err;
+    const res = await db
+      .prepare(
+        `SELECT p.cluster_id, p.source_id, p.post_url, p.posted_at, p.urls, s.platform, s.handle
+         FROM posts p
+         LEFT JOIN sources s ON s.id = p.source_id
+         WHERE p.cluster_id IN (${placeholders})
+           AND COALESCE(s.enabled, 1) = 1
+         ORDER BY p.posted_at DESC, p.post_url ASC`,
+      )
+      .bind(...clusterIds)
+      .all<FeedPostRow>();
+    return res.results ?? [];
+  }
 }
 
 interface LegacyPostRow {
@@ -1609,7 +1683,6 @@ export async function queryFeed(
       : { a: last.score, b: last.last_seen, id: last.id };
 
     const clusterIds = clusters.map(c => c.id);
-    const placeholders = clusterIds.map((_, idx) => `?${idx + 1}`).join(',');
     const legacyIds: string[] = [];
     for (const c of clusters) {
       if (c.is_drop != null) continue;
@@ -1627,17 +1700,7 @@ export async function queryFeed(
 
     // Rich metadata and cached domain enrichment load in the same round trip as the posts.
     const [postRows, legacyRows, richByCluster, domainMetaByDomain] = await Promise.all([
-      db
-        .prepare(
-          `SELECT p.cluster_id, p.source_id, p.post_url, p.posted_at, p.urls, s.platform, s.handle
-           FROM posts p
-           LEFT JOIN sources s ON s.id = p.source_id
-           WHERE p.cluster_id IN (${placeholders})
-             AND COALESCE(s.enabled, 1) = 1
-           ORDER BY p.posted_at DESC, p.post_url ASC`,
-        )
-        .bind(...clusterIds)
-        .all<FeedPostRow>(),
+      loadFeedPostRows(db, clusterIds),
       legacyIds.length > 0
         ? db
             .prepare(
@@ -1656,7 +1719,7 @@ export async function queryFeed(
     ]);
 
     const postsByCluster = new Map<string, ClusterPostAgg>();
-    for (const [order, row] of (postRows.results ?? []).entries()) {
+    for (const [order, row] of postRows.entries()) {
       let entry = postsByCluster.get(row.cluster_id);
       if (!entry) {
         entry = {
@@ -1721,7 +1784,13 @@ export async function queryFeed(
             cleanedPostUrls.push(normalized);
           }
 
-          if (cleanedPostUrls.length > 0 && isUrlLevelRoundup(cleanedPostUrls)) {
+          const isPostRoundup =
+            row.is_roundup === 1
+              ? true
+              : row.is_roundup === 0
+                ? false
+                : isUrlLevelRoundup(cleanedPostUrls);
+          if (cleanedPostUrls.length > 0 && isPostRoundup) {
             // Collect unique roundup URLs before applying MAX_ROUNDUP_URLS after
             // project attribution so foreign links in newer roundups cannot
             // exhaust the budget and drop an older project /claim link.

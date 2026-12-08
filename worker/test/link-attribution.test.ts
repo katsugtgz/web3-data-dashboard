@@ -17,7 +17,7 @@ import {
   scopeRoundupUrls,
 } from '../src/normalize/linkAttribution';
 import { parseDropPost } from '../src/normalize/parse';
-import { createTestD1 } from './helpers';
+import { createTestD1, MIGRATION_FILES } from './helpers';
 
 const TEST_PROFILE: AgentProfile = {
   agent: 'hermes',
@@ -1475,6 +1475,111 @@ describe('link attribution — legacy D1 queryFeed isolation & Copy Agent Brief'
       expect(vibevibe).toBeDefined();
       expect(vibevibe!.summary).not.toMatch(/polymarket/i);
       expect(vibevibe!.summary).toMatch(/vibe\/vibe|VIBEVIBE|Vibevibe/i);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('preserves partner portals for a 3-brand single-post co-campaign across ingest and queryFeed while keeping legacy NULL fallback', async () => {
+    const coCampaignText = [
+      'Solstice x OrbitDEX x NebulaSwap co-campaign is live!',
+      '1. Connect wallet at https://app.solstice.finance/campaign',
+      '2. Swap on https://app.orbitdex.io/trade',
+      '3. Claim bonus at https://nebulaswap.xyz/rewards',
+      'Details: https://dropstab.com/activities/solstice-co-campaign',
+    ].join('\n');
+
+    const parsed = parseDropPost(coCampaignText, []);
+    expect(parsed.isRoundup).toBe(false);
+    expect(parsed.urls).toEqual([
+      'https://app.solstice.finance/campaign',
+      'https://app.orbitdex.io/trade',
+      'https://nebulaswap.xyz/rewards',
+      'https://dropstab.com/activities/solstice-co-campaign',
+    ]);
+
+    const { db, sqlite } = createTestD1();
+    try {
+      await insertSources(db, [['telegram:co_alpha', 'telegram', 'co_alpha', 'en']]);
+      const surf = { byDomain: new Map(), byTicker: new Map() };
+      const knownMap = new Map<string, string>();
+
+      await ingestPostIntoCluster(
+        db,
+        {
+          postId: 'telegram:co_alpha:1',
+          sourceId: 'telegram:co_alpha',
+          sourceTrust: 0.8,
+          postUrl: 'https://t.me/co_alpha/1',
+          postedAt: FIXTURE_NOW - 10_000,
+          text: coCampaignText,
+          htmlUrls: [],
+          sourceLang: 'en',
+        },
+        { knownDomains: knownMap },
+        surf,
+        knownMap,
+        new Set(),
+        FIXTURE_NOW,
+      );
+
+      const stored = sqlite.query('SELECT is_roundup FROM posts WHERE id = ?1').get('telegram:co_alpha:1') as {
+        is_roundup: number | null;
+      };
+      expect(stored.is_roundup).toBe(0);
+
+      const feed = await queryFeed(db, new Set(), { limit: 10 });
+      const solstice = feed.items.find(it => it.domain === 'solstice.finance');
+      expect(solstice).toBeDefined();
+      const urls = solstice!.links.map(l => l.url);
+      expect(urls).toContain('https://app.solstice.finance/campaign');
+      expect(urls).toContain('https://app.orbitdex.io/trade');
+      expect(urls).toContain('https://nebulaswap.xyz/rewards');
+      expect(urls).toContain('https://dropstab.com/activities/solstice-co-campaign');
+
+      // Legacy pre-0012 rows (is_roundup IS NULL) still fall back to URL-level roundup isolation.
+      sqlite.query('UPDATE posts SET is_roundup = NULL WHERE id = ?1').run('telegram:co_alpha:1');
+      const legacyFeed = await queryFeed(db, new Set(), { limit: 10 });
+      const legacySolstice = legacyFeed.items.find(it => it.domain === 'solstice.finance');
+      expect(legacySolstice).toBeDefined();
+      const legacyUrls = legacySolstice!.links.map(l => l.url);
+      expect(legacyUrls).toContain('https://app.solstice.finance/campaign');
+      expect(legacyUrls).not.toContain('https://app.orbitdex.io/trade');
+      expect(legacyUrls).not.toContain('https://nebulaswap.xyz/rewards');
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('ingests and queries cleanly on pre-0012 schemas without posts.is_roundup', async () => {
+    const { db, sqlite } = createTestD1(MIGRATION_FILES.slice(0, 11));
+    try {
+      await insertSources(db, [['telegram:pre12', 'telegram', 'pre12', 'en']]);
+      const surf = { byDomain: new Map(), byTicker: new Map() };
+      const knownMap = new Map<string, string>();
+      await ingestPostIntoCluster(
+        db,
+        {
+          postId: 'telegram:pre12:1',
+          sourceId: 'telegram:pre12',
+          sourceTrust: 0.8,
+          postUrl: 'https://t.me/pre12/1',
+          postedAt: FIXTURE_NOW - 10_000,
+          text: 'Solstice testnet airdrop live at https://app.solstice.finance/claim',
+          htmlUrls: ['https://app.solstice.finance/claim'],
+          sourceLang: 'en',
+        },
+        { knownDomains: knownMap },
+        surf,
+        knownMap,
+        new Set(),
+        FIXTURE_NOW,
+      );
+
+      const feed = await queryFeed(db, new Set(), { limit: 10 });
+      const solstice = feed.items.find(it => it.domain === 'solstice.finance');
+      expect(solstice).toBeDefined();
+      expect(solstice!.links.map(l => l.url)).toContain('https://app.solstice.finance/claim');
     } finally {
       sqlite.close();
     }

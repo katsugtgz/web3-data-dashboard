@@ -560,6 +560,7 @@ export function recordSnapshotClusterUrls(
   acc: SnapshotAccCluster,
   rawUrls: readonly string[],
   sourceId: string,
+  isRoundup?: boolean,
 ): void {
   const cleanedPostUrls: string[] = [];
   const seenInPost = new Set<string>();
@@ -571,7 +572,8 @@ export function recordSnapshotClusterUrls(
   }
   if (cleanedPostUrls.length === 0) return;
 
-  if (isUrlLevelRoundup(cleanedPostUrls)) {
+  const isPostRoundup = typeof isRoundup === 'boolean' ? isRoundup : isUrlLevelRoundup(cleanedPostUrls);
+  if (isPostRoundup) {
     if (!acc.roundupUrls) acc.roundupUrls = new Set();
     for (const u of cleanedPostUrls) acc.roundupUrls.add(u);
     return;
@@ -925,7 +927,7 @@ async function buildDropsAndSources(
       acc.lastSeen = Math.max(acc.lastSeen, post.postedAt);
       acc.texts.push(post.text);
     }
-    recordSnapshotClusterUrls(acc, parsed.urls, srcId);
+    recordSnapshotClusterUrls(acc, parsed.urls, srcId, parsed.isRoundup);
     acc.sourceIds.add(srcId);
     acc.sourceHandles.add(post.handle);
     if (acc.sources.length < 10) {
