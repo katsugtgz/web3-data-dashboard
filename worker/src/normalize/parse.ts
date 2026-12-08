@@ -151,13 +151,13 @@ function extractSectionLeadHead(section: string): string {
 }
 
 function extractSectionNonPlatformDomains(section: string): string[] {
-  const domains: string[] = [];
+  const domains = new Set<string>();
   for (const u of extractUrls(section)) {
     const dom = getRegistrableDomain(u)?.toLowerCase();
     if (!dom || isPlatformDomain(dom) || URL_SHORTENERS[dom] || isRedirectWrapperUrl(u)) continue;
-    if (!domains.includes(dom)) domains.push(dom);
+    domains.add(dom);
   }
-  return domains;
+  return [...domains];
 }
 
 function uniqueMatch<T>(items: readonly T[]): T | undefined {
