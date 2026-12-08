@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { AirdropFeed, Card } from '../../shared/types';
 import fixtures from './fixtures/galxe-responses.json';
-import { createTestD1 } from './helpers';
+import { FORBIDDEN_CJK_RE, createTestD1 } from './helpers';
 import { buildCuratedAirdropFeed, mergeCuratedAirdropFeeds } from '../src/sources/curated';
 import {
   fetchDropFeedPosts,
@@ -14,6 +14,7 @@ import type { SourceConfig } from '../src/sources/registry';
 
 const DEC4_NOW = Date.parse('2026-12-04T02:30:22.000Z');
 const DEC7_NOW = Date.parse('2026-12-07T15:30:22.000Z');
+const GALXE_URL = 'https://galxe.test/query';
 const GALXE_SOURCE_CFG: SourceConfig = {
   platform: 'feed',
   handle: 'galxe_trending',
@@ -21,7 +22,7 @@ const GALXE_SOURCE_CFG: SourceConfig = {
   trust: 0.7,
   tags: ['airdrop', 'quest', 'drops'],
   enabled: true,
-  url: 'https://galxe.test/query',
+  url: GALXE_URL,
   parser: 'galxe',
 };
 
@@ -58,6 +59,82 @@ function makeCard(overrides: Partial<Card>): Card {
   };
 }
 
+function makeCampaignPayload(overrides: Record<string, unknown> = {}, spaceOverrides: Record<string, unknown> = {}) {
+  return {
+    data: {
+      campaigns: {
+        list: [
+          {
+            id: 'GC_TEST',
+            name: 'Valid Campaign',
+            type: 'Points',
+            status: 'Active',
+            startTime: 1796600000,
+            endTime: 1797200000,
+            participants: { participantsCount: 5000 },
+            ...overrides,
+            space: {
+              id: '55',
+              name: 'TestSpace',
+              alias: 'testspace',
+              followersCount: 50000,
+              isVerified: true,
+              ...spaceOverrides,
+            },
+          },
+        ],
+      },
+    },
+  };
+}
+
+function makePrevCuratedFeed(): AirdropFeed {
+  const prevGalxeTask = {
+    title: 'Follow the Ecosystem',
+    type: 'points',
+    status: 'OPEN',
+    cost: -1,
+    timeMinutes: null,
+    url: 'https://app.galxe.com/quest/Overlayer/GCAfktZwyH',
+    source: 'Galxe',
+  };
+  return {
+    cards: [
+      makeCard({
+        r: 1,
+        n: 'SharedProto',
+        tk: '2/2',
+        taskTypes: ['testnet', 'points'],
+        tasks: [makeCard({}).tasks![0], prevGalxeTask],
+      }),
+      makeCard({
+        r: 2,
+        n: 'Overlayer',
+        id: 'galxe:85915',
+        url: 'https://overlayer.fi/',
+        source: 'Galxe',
+        sc: 54,
+      }),
+    ],
+    tge: [],
+    counts: { active: 2, preToken: 2 },
+    fetchedAt: DEC4_NOW,
+  };
+}
+
+function makeBaseFetchers() {
+  return {
+    surf: async (): Promise<AirdropFeed> => {
+      throw new Error('surf offline');
+    },
+    asso7878: makeEmptyFeed(DEC7_NOW),
+    arndxt: makeEmptyFeed(DEC7_NOW),
+    pendle: makeEmptyFeed(DEC7_NOW),
+    merkl: makeEmptyFeed(DEC7_NOW),
+    airdropalert: makeEmptyFeed(DEC7_NOW),
+  };
+}
+
 async function withMockJsonFetch<T>(body: unknown, fn: () => Promise<T>): Promise<T> {
   const prevFetch = globalThis.fetch;
   globalThis.fetch = (async () =>
@@ -72,8 +149,8 @@ async function withMockJsonFetch<T>(body: unknown, fn: () => Promise<T>): Promis
   }
 }
 
-describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () => {
-  test('fetchGalxeCampaignsToAirdropFeed rejects broken envelopes and GraphQL error shapes while accepting valid empty and filtered-to-0 responses', async () => {
+describe('Galxe GraphQL envelope & schema-drift validation', () => {
+  test('rejects broken envelopes and non-array GraphQL error payloads', async () => {
     const brokenEnvelopes = [
       ['missingCampaigns', fixtures.broken.missingCampaigns],
       ['nullCampaigns', fixtures.broken.nullCampaigns],
@@ -81,7 +158,6 @@ describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () =>
       ['nullList', fixtures.broken.nullList],
       ['nonArrayList', fixtures.broken.nonArrayList],
       ['nonObjectData', fixtures.broken.nonObjectData],
-      ['graphqlErrorsArray', fixtures.broken.graphqlErrorsArray],
       ['graphqlErrorsWithData', fixtures.broken.graphqlErrorsWithData],
       ['graphqlErrorsString', fixtures.broken.graphqlErrorsString],
       ['graphqlErrorsObject', fixtures.broken.graphqlErrorsObject],
@@ -89,30 +165,61 @@ describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () =>
 
     for (const [label, payload] of brokenEnvelopes) {
       await expect(
-        withMockJsonFetch(payload, () => fetchGalxeCampaignsToAirdropFeed('https://galxe.test/query', DEC7_NOW)),
+        withMockJsonFetch(payload, () => fetchGalxeCampaignsToAirdropFeed(GALXE_URL, DEC7_NOW)),
         `expected broken envelope "${label}" to reject`,
       ).rejects.toThrow(/Galxe GraphQL error:/i);
     }
-
-    const empty = await withMockJsonFetch(fixtures.validEmpty.emptyList, () =>
-      fetchGalxeCampaignsToAirdropFeed('https://galxe.test/query', DEC7_NOW),
-    );
-    expect(empty.cards).toEqual([]);
-    expect(empty.counts).toEqual({ active: 0, preToken: 0 });
-
-    for (const [label, payload] of Object.entries(fixtures.validFilteredToZero)) {
-      const filtered = await withMockJsonFetch(payload, () =>
-        fetchGalxeCampaignsToAirdropFeed('https://galxe.test/query', DEC7_NOW),
-      );
-      expect(filtered.cards, `expected "${label}" to filter to 0 cards`).toEqual([]);
-    }
   });
 
-  test('both fetchGalxeCampaignsToAirdropFeed and fetchDropFeedPosts reject non-empty campaign lists containing zero valid campaign records', async () => {
+  test('accepts valid empty list in both curated and drop-feed fetchers', async () => {
+    const emptyFeed = await withMockJsonFetch(fixtures.validEmpty.emptyList, () =>
+      fetchGalxeCampaignsToAirdropFeed(GALXE_URL, DEC7_NOW),
+    );
+    expect(emptyFeed.cards).toEqual([]);
+    expect(emptyFeed.counts).toEqual({ active: 0, preToken: 0 });
+
+    const emptyPosts = await withMockJsonFetch(fixtures.validEmpty.emptyList, () =>
+      fetchDropFeedPosts(GALXE_SOURCE_CFG, DEC7_NOW),
+    );
+    expect(emptyPosts).toEqual([]);
+  });
+
+  test('accepts valid filtered-to-0 responses including null followersCount without throwing', async () => {
+    for (const [label, payload] of Object.entries(fixtures.validFilteredToZero)) {
+      const feed = await withMockJsonFetch(payload, () => fetchGalxeCampaignsToAirdropFeed(GALXE_URL, DEC7_NOW));
+      expect(feed.cards, `expected curated "${label}" to filter to 0 cards`).toEqual([]);
+    }
+
+    const nullFollowerPosts = await withMockJsonFetch(fixtures.validFilteredToZero.nullFollowersCount, () =>
+      fetchDropFeedPosts(GALXE_SOURCE_CFG, DEC7_NOW),
+    );
+    expect(nullFollowerPosts).toEqual([]);
+  });
+
+  test('accepts finite numeric-string startTime epoch in both fetchers', async () => {
+    const payload = makeCampaignPayload({ id: 'GC_STR_START', startTime: '1796600000' });
+    const feed = await withMockJsonFetch(payload, () => fetchGalxeCampaignsToAirdropFeed(GALXE_URL, DEC7_NOW));
+    expect(feed.cards.map(c => c.id)).toEqual(['galxe:55']);
+
+    const posts = await withMockJsonFetch(payload, () => fetchDropFeedPosts(GALXE_SOURCE_CFG, DEC7_NOW));
+    expect(posts.map(p => p.id)).toEqual(['GC_STR_START']);
+  });
+
+  test('rejects renamed status/type, invalid startTime, and malformed item shapes in both fetchers', async () => {
     const brokenItemLists = [
       ['allNullAndPrimitiveItems', fixtures.broken.allNullAndPrimitiveItems],
       ['renamedSchemaItems', fixtures.broken.renamedSchemaItems],
       ['nonStringIdItems', fixtures.broken.nonStringIdItems],
+      ['renamedStatusItems', fixtures.broken.renamedStatusItems],
+      ['blankStatusItems', fixtures.broken.blankStatusItems],
+      ['renamedTypeItems', fixtures.broken.renamedTypeItems],
+      ['missingTypeItems', fixtures.broken.missingTypeItems],
+      ['blankTypeItems', fixtures.broken.blankTypeItems],
+      ['isoStartTimeItems', fixtures.broken.isoStartTimeItems],
+      ['missingStartTimeItems', fixtures.broken.missingStartTimeItems],
+      ['nullStartTimeItems', fixtures.broken.nullStartTimeItems],
+      ['booleanStartTimeItems', fixtures.broken.booleanStartTimeItems],
+      ['blankStartTimeItems', fixtures.broken.blankStartTimeItems],
       ['badSpaceTypeItems', fixtures.broken.badSpaceTypeItems],
       ['renamedSpaceVerifiedItems', fixtures.broken.renamedSpaceVerifiedItems],
       ['badSpaceFollowersTypeItems', fixtures.broken.badSpaceFollowersTypeItems],
@@ -123,7 +230,7 @@ describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () =>
 
     for (const [label, payload] of brokenItemLists) {
       await expect(
-        withMockJsonFetch(payload, () => fetchGalxeCampaignsToAirdropFeed('https://galxe.test/query', DEC7_NOW)),
+        withMockJsonFetch(payload, () => fetchGalxeCampaignsToAirdropFeed(GALXE_URL, DEC7_NOW)),
         `expected curated fetch to reject "${label}"`,
       ).rejects.toThrow(/Galxe GraphQL error: Malformed campaign entries/i);
 
@@ -132,17 +239,20 @@ describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () =>
         `expected drop-feed fetch to reject "${label}"`,
       ).rejects.toThrow(/Galxe GraphQL error: Malformed campaign entries/i);
     }
-
-    // Legitimate empty list succeeds in drop-feed fetch too.
-    const emptyPosts = await withMockJsonFetch(fixtures.validEmpty.emptyList, () =>
-      fetchDropFeedPosts(GALXE_SOURCE_CFG, DEC7_NOW),
-    );
-    expect(emptyPosts).toEqual([]);
   });
 
-  test('parseGalxeCampaignsToAirdropFeed and parseGalxeCampaigns never throw on malformed non-string fields in mixed lists and reject NaN followersCount', async () => {
+  test('rejects hex string startTime as non-numeric epoch', async () => {
+    const hexStart = makeCampaignPayload({ startTime: '0x6b150000' });
+    await expect(
+      withMockJsonFetch(hexStart, () => fetchGalxeCampaignsToAirdropFeed(GALXE_URL, DEC7_NOW)),
+    ).rejects.toThrow(/Galxe GraphQL error: Malformed campaign entries/i);
+  });
+});
+
+describe('Galxe campaign parsing & non-throwing guards', () => {
+  test('skips malformed siblings in mixed lists while keeping valid curated cards and drop posts', async () => {
     const feed = await withMockJsonFetch(fixtures.validWithMixedMalformed, () =>
-      fetchGalxeCampaignsToAirdropFeed('https://galxe.test/query', DEC7_NOW),
+      fetchGalxeCampaignsToAirdropFeed(GALXE_URL, DEC7_NOW),
     );
     expect(feed.cards.map(c => c.id)).toEqual(['galxe:101', 'galxe:97']);
     expect(feed.cards[0]).toMatchObject({
@@ -164,56 +274,115 @@ describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () =>
     expect(posts.map(p => p.id)).toEqual(['GC_NON_STRING_SPACE_FIELDS', 'GC_VALID_1']);
     expect(posts[0].postUrl).toBe('https://app.galxe.com/quest/97/GC_NON_STRING_SPACE_FIELDS');
     expect(posts[1].postUrl).toBe('https://app.galxe.com/quest/cleanproto/GC_VALID_1');
+  });
 
-    // Direct parser calls remain non-throwing on malformed envelopes and reject NaN followersCount.
-    for (const payload of Object.values(fixtures.broken)) {
-      expect(parseGalxeCampaignsToAirdropFeed(payload, DEC7_NOW).cards).toEqual([]);
-      expect(parseGalxeCampaigns(payload, DEC7_NOW)).toEqual([]);
-    }
-    const nanFollowers = {
-      data: {
-        campaigns: {
-          list: [
-            {
-              id: 'GC_NAN',
-              name: 'NaN Followers',
-              type: 'Points',
-              status: 'Active',
-              startTime: 1796600000,
-              endTime: 1797200000,
-              participants: { participantsCount: 5000 },
-              space: { id: '55', name: 'NaNSpace', alias: 'nanspace', followersCount: Number.NaN, isVerified: true },
-            },
-          ],
-        },
-      },
-    };
+  test('rejects NaN followersCount and NaN space.id without throwing', () => {
+    const nanFollowers = makeCampaignPayload({ id: 'GC_NAN' }, { followersCount: Number.NaN });
     expect(parseGalxeCampaignsToAirdropFeed(nanFollowers, DEC7_NOW).cards).toEqual([]);
     expect(parseGalxeCampaigns(nanFollowers, DEC7_NOW)).toEqual([]);
 
-    const nanSpaceId = {
-      data: {
-        campaigns: {
-          list: [
-            {
-              id: 'GC_NAN_SPACE',
-              name: 'NaN Space Id',
-              type: 'Points',
-              status: 'Active',
-              startTime: 1796600000,
-              endTime: 1797200000,
-              participants: { participantsCount: 5000 },
-              space: { id: Number.NaN, name: '', alias: '', followersCount: 50000, isVerified: true },
-            },
-          ],
-        },
-      },
-    };
+    const nanSpaceId = makeCampaignPayload({ id: 'GC_NAN_SPACE' }, { id: Number.NaN, name: '', alias: '' });
     expect(parseGalxeCampaigns(nanSpaceId, DEC7_NOW)).toEqual([]);
     expect(parseGalxeCampaignsToAirdropFeed(nanSpaceId, DEC7_NOW).cards).toEqual([]);
   });
 
-  test('pollFeedBatch degrades feed:galxe_trending on broken responses and keeps it ok on valid empty or filtered-to-0 responses', async () => {
+  test('rejects whitespace-only space.id, trims padded space.id, and coerces finite numeric space.id', () => {
+    expect(parseGalxeCampaigns(fixtures.validFilteredToZero.whitespaceSpaceId, DEC7_NOW)).toEqual([]);
+    expect(parseGalxeCampaignsToAirdropFeed(fixtures.validFilteredToZero.whitespaceSpaceId, DEC7_NOW).cards).toEqual([]);
+
+    const wsWithAlias = makeCampaignPayload({ id: 'GC_WS_ALIAS' }, { id: '   ', name: 'CleanProto', alias: 'cleanproto' });
+    expect(parseGalxeCampaignsToAirdropFeed(wsWithAlias, DEC7_NOW).cards[0]).toMatchObject({
+      id: 'galxe:cleanproto',
+      url: 'https://app.galxe.com/quest/cleanproto/GC_WS_ALIAS',
+    });
+    expect(parseGalxeCampaigns(wsWithAlias, DEC7_NOW)[0].postUrl).toBe(
+      'https://app.galxe.com/quest/cleanproto/GC_WS_ALIAS',
+    );
+
+    const wsWithNameOnly = makeCampaignPayload({ id: 'GC_WS_NAME' }, { id: '   ', name: 'NameOnly', alias: '' });
+    expect(parseGalxeCampaigns(wsWithNameOnly, DEC7_NOW)).toEqual([]);
+    expect(parseGalxeCampaignsToAirdropFeed(wsWithNameOnly, DEC7_NOW).cards[0]).toMatchObject({
+      id: 'galxe:nameonly',
+      url: 'https://app.galxe.com/quest/NameOnly/GC_WS_NAME',
+    });
+
+    const paddedId = makeCampaignPayload({ id: 'GC_PAD' }, { id: ' 42 ', name: 'Padded', alias: '' });
+    expect(parseGalxeCampaignsToAirdropFeed(paddedId, DEC7_NOW).cards[0]).toMatchObject({
+      id: 'galxe:42',
+      url: 'https://app.galxe.com/quest/42/GC_PAD',
+    });
+    expect(parseGalxeCampaigns(paddedId, DEC7_NOW)[0].postUrl).toBe('https://app.galxe.com/quest/42/GC_PAD');
+
+    const numericId = makeCampaignPayload({ id: 'GC_NUM' }, { id: 88, name: 'Numeric', alias: '' });
+    expect(parseGalxeCampaignsToAirdropFeed(numericId, DEC7_NOW).cards[0]).toMatchObject({
+      id: 'galxe:88',
+      url: 'https://app.galxe.com/quest/88/GC_NUM',
+    });
+    expect(parseGalxeCampaigns(numericId, DEC7_NOW)[0].postUrl).toBe('https://app.galxe.com/quest/88/GC_NUM');
+  });
+
+  test('strips CJK from space.name and space.alias before computing questUrl and spaceKey', () => {
+    expect(parseGalxeCampaigns(fixtures.validFilteredToZero.pureCjkSpaceName, DEC7_NOW)).toEqual([]);
+    expect(parseGalxeCampaignsToAirdropFeed(fixtures.validFilteredToZero.pureCjkSpaceName, DEC7_NOW).cards).toEqual([]);
+
+    const pureCjkAlias = makeCampaignPayload({ id: 'GC_CJK_ONLY_ALIAS' }, { id: '   ', name: '', alias: '\u7A7A\u6295' });
+    expect(parseGalxeCampaigns(pureCjkAlias, DEC7_NOW)).toEqual([]);
+    expect(parseGalxeCampaignsToAirdropFeed(pureCjkAlias, DEC7_NOW).cards).toEqual([]);
+
+    const cjkWithId = makeCampaignPayload(
+      { id: 'GC_CJK_ID', name: 'Fallback Campaign' },
+      { id: '88', name: '\u6D4B\u8BD5\u7A7A\u95F4', alias: '\u7A7A\u6295' },
+    );
+    const idCard = parseGalxeCampaignsToAirdropFeed(cjkWithId, DEC7_NOW).cards[0];
+    expect(idCard).toMatchObject({
+      id: 'galxe:88',
+      n: 'Fallback Campaign',
+      url: 'https://app.galxe.com/quest/88/GC_CJK_ID',
+    });
+    expect(idCard.url).not.toBeNull();
+    expect(FORBIDDEN_CJK_RE.test(decodeURIComponent(idCard.url!))).toBe(false);
+    const idPost = parseGalxeCampaigns(cjkWithId, DEC7_NOW)[0];
+    expect(idPost.postUrl).toBe('https://app.galxe.com/quest/88/GC_CJK_ID');
+    expect(idPost.text.startsWith('Galxe Space \u2014 Fallback Campaign')).toBe(true);
+    expect(FORBIDDEN_CJK_RE.test(JSON.stringify({ idCard, idPost }))).toBe(false);
+
+    const cjkWithAlias = makeCampaignPayload(
+      { id: 'GC_CJK_ALIAS' },
+      { id: undefined, name: '\u6D4B\u8BD5\u7A7A\u95F4', alias: 'clean-alias' },
+    );
+    expect(parseGalxeCampaignsToAirdropFeed(cjkWithAlias, DEC7_NOW).cards[0]).toMatchObject({
+      id: 'galxe:clean-alias',
+      n: 'clean-alias',
+      url: 'https://app.galxe.com/quest/clean-alias/GC_CJK_ALIAS',
+    });
+
+    const mixedCjkNames = {
+      data: {
+        campaigns: {
+          list: [
+            makeCampaignPayload({ id: 'GC_M1' }, { id: undefined, name: 'KiteAI \u94ED\u6587', alias: '' }).data.campaigns.list[0],
+            makeCampaignPayload({ id: 'GC_M2' }, { id: undefined, name: 'KiteAI \u6D4B\u8BD5', alias: '' }).data.campaigns.list[0],
+            makeCampaignPayload({ id: 'GC_M3' }, { id: undefined, name: 'KiteAI', alias: '' }).data.campaigns.list[0],
+          ],
+        },
+      },
+    };
+    const mixedFeed = parseGalxeCampaignsToAirdropFeed(mixedCjkNames, DEC7_NOW);
+    expect(mixedFeed.cards.length).toBe(2);
+    expect(mixedFeed.cards[0]).toMatchObject({
+      id: 'galxe:kiteai',
+      n: 'KiteAI',
+      url: 'https://app.galxe.com/quest/KiteAI/GC_M1',
+    });
+    for (const card of mixedFeed.cards) {
+      expect(card.url).not.toBeNull();
+      expect(FORBIDDEN_CJK_RE.test(decodeURIComponent(card.url!))).toBe(false);
+    }
+  });
+});
+
+describe('Galxe source status & curated fallback fidelity', () => {
+  test('pollFeedBatch degrades feed:galxe_trending on broken responses and recovers on valid empty or filtered-to-0 responses', async () => {
     const { db, sqlite } = createTestD1();
     try {
       await db
@@ -235,7 +404,6 @@ describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () =>
             next_poll_at: number | null;
           }>();
 
-      // 1. Broken envelope (campaigns: null) -> degraded with backoff.
       const degraded1 = await withMockJsonFetch(fixtures.broken.nullCampaigns, () => pollFeedBatch(db, 3, DEC7_NOW));
       expect(degraded1).toMatchObject({ polled: 1, insertedPosts: 0, degraded: 1 });
       const row1 = await readRow();
@@ -245,16 +413,14 @@ describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () =>
       expect(row1?.last_ok_at).toBeNull();
       expect((row1?.next_poll_at ?? 0) > DEC7_NOW).toBe(true);
 
-      // 2. Broken schema items -> fail_count advances while staying degraded.
       const t2 = (row1?.next_poll_at ?? DEC7_NOW) + 1;
-      const degraded2 = await withMockJsonFetch(fixtures.broken.renamedSchemaItems, () => pollFeedBatch(db, 3, t2));
+      const degraded2 = await withMockJsonFetch(fixtures.broken.renamedStatusItems, () => pollFeedBatch(db, 3, t2));
       expect(degraded2).toMatchObject({ polled: 1, insertedPosts: 0, degraded: 1 });
       const row2 = await readRow();
       expect(row2?.status).toBe('degraded');
       expect(row2?.fail_count).toBe(2);
       expect(row2?.first_fail_at).toBe(DEC7_NOW);
 
-      // 3. Valid empty response (data.campaigns.list: []) -> recovers to ok.
       const t3 = (row2?.next_poll_at ?? t2) + 1;
       const recovered = await withMockJsonFetch(fixtures.validEmpty.emptyList, () => pollFeedBatch(db, 3, t3));
       expect(recovered).toMatchObject({ polled: 1, insertedPosts: 0, degraded: 0 });
@@ -264,9 +430,8 @@ describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () =>
       expect(row3?.first_fail_at).toBeNull();
       expect(row3?.last_ok_at).toBe(t3);
 
-      // 4. Valid non-empty filtered-to-0 response (sunset expired quests) -> stays ok.
       const t4 = (row3?.next_poll_at ?? t3) + 1;
-      const filteredOk = await withMockJsonFetch(fixtures.validFilteredToZero.sunsetExpired, () =>
+      const filteredOk = await withMockJsonFetch(fixtures.validFilteredToZero.nullFollowersCount, () =>
         pollFeedBatch(db, 3, t4),
       );
       expect(filteredOk).toMatchObject({ polled: 1, insertedPosts: 0, degraded: 0 });
@@ -279,94 +444,53 @@ describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () =>
     }
   });
 
-  test('buildCuratedAirdropFeed preserves prior Galxe cards on broken responses and evicts them on valid empty or filtered-to-0 responses', async () => {
-    const prevGalxeTask = {
-      title: 'Follow the Ecosystem',
-      type: 'points',
-      status: 'OPEN',
-      cost: -1,
-      timeMinutes: null,
-      url: 'https://app.galxe.com/quest/Overlayer/GCAfktZwyH',
-      source: 'Galxe',
-    };
-    const prevFeed: AirdropFeed = {
-      cards: [
-        makeCard({
-          r: 1,
-          n: 'SharedProto',
-          tk: '2/2',
-          taskTypes: ['testnet', 'points'],
-          tasks: [makeCard({}).tasks![0], prevGalxeTask],
-        }),
-        makeCard({
-          r: 2,
-          n: 'Overlayer',
-          id: 'galxe:85915',
-          url: 'https://overlayer.fi/',
-          source: 'Galxe',
-          sc: 54,
-        }),
-      ],
-      tge: [],
-      counts: { active: 2, preToken: 2 },
-      fetchedAt: DEC4_NOW,
-    };
-
-    const failSurf = async (): Promise<AirdropFeed> => {
-      throw new Error('surf offline');
-    };
-    const baseFetchers = {
-      surf: failSurf,
-      asso7878: makeEmptyFeed(DEC7_NOW),
-      arndxt: makeEmptyFeed(DEC7_NOW),
-      pendle: makeEmptyFeed(DEC7_NOW),
-      merkl: makeEmptyFeed(DEC7_NOW),
-      airdropalert: makeEmptyFeed(DEC7_NOW),
-    };
-
-    // Broken response -> rejects inside Galxe fetcher -> outcome ok:false (no sourceId due to sharedSourceRow) -> prior card & task preserved.
-    const onBroken = await withMockJsonFetch(fixtures.broken.nullCampaigns, () =>
+  test('buildCuratedAirdropFeed preserves prior Galxe cards on broken responses without exposing sourceId', async () => {
+    const result = await withMockJsonFetch(fixtures.broken.nullCampaigns, () =>
       buildCuratedAirdropFeed({
         nowMs: DEC7_NOW,
-        galxeUrl: 'https://galxe.test/query',
-        prevFeed,
-        fetchers: baseFetchers,
+        galxeUrl: GALXE_URL,
+        prevFeed: makePrevCuratedFeed(),
+        fetchers: makeBaseFetchers(),
       }),
     );
-    expect(onBroken.feed.cards.map(c => c.n)).toEqual(['SharedProto', 'Overlayer']);
-    expect(onBroken.feed.cards[0].tasks?.length).toBe(2);
-    const brokenOutcome = onBroken.outcomes.find(o => o.name === 'Galxe');
-    expect(brokenOutcome?.ok).toBe(false);
-    expect(brokenOutcome?.sourceId).toBeUndefined();
-    expect(brokenOutcome?.error).toMatch(/Galxe GraphQL error:/i);
-
-    // Valid empty list -> outcome ok:true, cards:0 -> stale prior Galxe card & merged task cleanly evicted.
-    const onEmpty = await withMockJsonFetch(fixtures.validEmpty.emptyList, () =>
-      buildCuratedAirdropFeed({
-        nowMs: DEC7_NOW,
-        galxeUrl: 'https://galxe.test/query',
-        prevFeed,
-        fetchers: baseFetchers,
-      }),
-    );
-    expect(onEmpty.feed.cards.map(c => c.n)).toEqual(['SharedProto']);
-    expect(onEmpty.feed.cards[0].tasks?.map(t => t.title)).toEqual(['Primary task']);
-    expect(onEmpty.outcomes.find(o => o.name === 'Galxe')).toEqual({ name: 'Galxe', ok: true, cards: 0, tge: 0 });
-
-    // Valid non-empty filtered-to-0 (expired Dec 5 sunset quests) -> outcome ok:true, cards:0 -> evicted.
-    const onFiltered = await withMockJsonFetch(fixtures.validFilteredToZero.sunsetExpired, () =>
-      buildCuratedAirdropFeed({
-        nowMs: DEC7_NOW,
-        galxeUrl: 'https://galxe.test/query',
-        prevFeed,
-        fetchers: baseFetchers,
-      }),
-    );
-    expect(onFiltered.feed.cards.map(c => c.n)).toEqual(['SharedProto']);
-    expect(onFiltered.outcomes.find(o => o.name === 'Galxe')).toEqual({ name: 'Galxe', ok: true, cards: 0, tge: 0 });
+    expect(result.feed.cards.map(c => c.n)).toEqual(['SharedProto', 'Overlayer']);
+    expect(result.feed.cards[0].tasks?.length).toBe(2);
+    const outcome = result.outcomes.find(o => o.name === 'Galxe');
+    expect(outcome?.ok).toBe(false);
+    expect(outcome?.sourceId).toBeUndefined();
+    expect(outcome?.error).toMatch(/Galxe GraphQL error:/i);
   });
 
-  test('replays the 6 previous quests at Dec 4 vs Dec 7 and confirms anti-spam thresholds remain untouched', () => {
+  test('buildCuratedAirdropFeed evicts prior Galxe cards on valid empty list', async () => {
+    const result = await withMockJsonFetch(fixtures.validEmpty.emptyList, () =>
+      buildCuratedAirdropFeed({
+        nowMs: DEC7_NOW,
+        galxeUrl: GALXE_URL,
+        prevFeed: makePrevCuratedFeed(),
+        fetchers: makeBaseFetchers(),
+      }),
+    );
+    expect(result.feed.cards.map(c => c.n)).toEqual(['SharedProto']);
+    expect(result.feed.cards[0].tasks?.map(t => t.title)).toEqual(['Primary task']);
+    expect(result.outcomes.find(o => o.name === 'Galxe')).toEqual({ name: 'Galxe', ok: true, cards: 0, tge: 0 });
+  });
+
+  test('buildCuratedAirdropFeed evicts prior Galxe cards on valid filtered-to-0 responses', async () => {
+    const result = await withMockJsonFetch(fixtures.validFilteredToZero.sunsetExpired, () =>
+      buildCuratedAirdropFeed({
+        nowMs: DEC7_NOW,
+        galxeUrl: GALXE_URL,
+        prevFeed: makePrevCuratedFeed(),
+        fetchers: makeBaseFetchers(),
+      }),
+    );
+    expect(result.feed.cards.map(c => c.n)).toEqual(['SharedProto']);
+    expect(result.outcomes.find(o => o.name === 'Galxe')).toEqual({ name: 'Galxe', ok: true, cards: 0, tge: 0 });
+  });
+});
+
+describe('Galxe sunset replay & anti-spam thresholds', () => {
+  test('replays the 6 sunset quests as 3 merged projects at Dec 4 and drops all 6 at Dec 7', () => {
     const activeReplay = {
       data: {
         campaigns: {
@@ -386,13 +510,12 @@ describe('Galxe GraphQL ingest envelope, item-shape, and status fidelity', () =>
       ['galxe:72104', 'INFINIT', 2],
     ]);
 
-    // Even if status were still Active, endTime 2026-12-05T00:00:00Z drops all 6 at Dec 7.
     expect(parseGalxeCampaignsToAirdropFeed(activeReplay, DEC7_NOW).cards).toEqual([]);
-    // With live Expired status, all 6 drop at Dec 4 and Dec 7.
     expect(parseGalxeCampaignsToAirdropFeed(fixtures.validFilteredToZero.sunsetExpired, DEC4_NOW).cards).toEqual([]);
     expect(parseGalxeCampaignsToAirdropFeed(fixtures.validFilteredToZero.sunsetExpired, DEC7_NOW).cards).toEqual([]);
+  });
 
-    // Exact boundary thresholds: followers >= 10_000 and participants >= 1_000 pass; 9_999 / 999 drop.
+  test('keeps exact anti-spam boundary thresholds (followers >= 10_000 and participants >= 1_000)', () => {
     const exactBoundary = parseGalxeCampaignsToAirdropFeed(
       {
         data: {

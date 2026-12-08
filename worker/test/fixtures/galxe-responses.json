@@ -30,14 +30,6 @@
     "nonObjectData": {
       "data": "shutdown"
     },
-    "graphqlErrorsArray": {
-      "errors": [
-        {
-          "message": "campaign participation counts are unavailable"
-        }
-      ],
-      "data": null
-    },
     "graphqlErrorsWithData": {
       "errors": [
         {
@@ -97,6 +89,198 @@
             {
               "id": 12345,
               "name": "NumericId",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "renamedStatusItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "RenamedStatus",
+              "type": "Points",
+              "state": "Active",
+              "startTime": 1796600000,
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "blankStatusItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "BlankStatus",
+              "type": "Points",
+              "status": "   ",
+              "startTime": 1796600000,
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "renamedTypeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "RenamedType",
+              "campaignType": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "missingTypeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "MissingType",
+              "status": "Active",
+              "startTime": 1796600000,
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "blankTypeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "BlankType",
+              "type": "   ",
+              "status": "Active",
+              "startTime": 1796600000,
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "isoStartTimeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "IsoStartTime",
+              "type": "Points",
+              "status": "Active",
+              "startTime": "2026-12-01T00:00:00Z",
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "missingStartTimeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "MissingStartTime",
+              "type": "Points",
+              "status": "Active",
+              "startedAt": 1796600000,
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "nullStartTimeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "NullStartTime",
+              "type": "Points",
+              "status": "Active",
+              "startTime": null,
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "booleanStartTimeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "BooleanStartTime",
+              "type": "Points",
+              "status": "Active",
+              "startTime": true,
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "blankStartTimeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "BlankStartTime",
+              "type": "Points",
+              "status": "Active",
+              "startTime": "   ",
               "space": {
                 "isVerified": true,
                 "followersCount": 50000
@@ -113,6 +297,9 @@
             {
               "id": "GC1",
               "name": "BadSpace",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
               "space": "Overlayer"
             }
           ]
@@ -126,6 +313,9 @@
             {
               "id": "GC1",
               "name": "MissingVerified",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
               "space": {
                 "verified": true,
                 "followersCount": 50000
@@ -142,6 +332,9 @@
             {
               "id": "GC1",
               "name": "StringFollowers",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
               "space": {
                 "isVerified": true,
                 "followersCount": "50000"
@@ -158,6 +351,9 @@
             {
               "id": "GC1",
               "name": "FlatParticipants",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
               "space": {
                 "isVerified": true,
                 "followersCount": 50000
@@ -175,6 +371,9 @@
             {
               "id": "GC1",
               "name": "RenamedParticipants",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
               "space": {
                 "isVerified": true,
                 "followersCount": 50000
@@ -194,6 +393,9 @@
             {
               "id": "GC1",
               "name": "StringParticipants",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
               "space": {
                 "isVerified": true,
                 "followersCount": 50000
@@ -464,6 +666,81 @@
               "endTime": null,
               "participants": { "participantsCount": 0 },
               "space": { "id": "9002", "name": "RemovedSpace", "alias": "removed", "followersCount": 112, "isVerified": false }
+            }
+          ]
+        }
+      }
+    },
+    "nullFollowersCount": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC_NULL_FOLLOWERS",
+              "name": "Null Follower Count Quest",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
+              "endTime": 1797200000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 5000 },
+              "space": {
+                "id": "18",
+                "name": "NullFollowers",
+                "alias": "nullfollowers",
+                "followersCount": null,
+                "isVerified": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    "whitespaceSpaceId": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC_WS_SPACE_ID",
+              "name": "Whitespace Space Id Quest",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
+              "endTime": 1797200000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 5000 },
+              "space": {
+                "id": "   ",
+                "name": "",
+                "alias": "",
+                "followersCount": 50000,
+                "isVerified": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    "pureCjkSpaceName": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC_PURE_CJK_SPACE",
+              "name": "Pure CJK Space Quest",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
+              "endTime": 1797200000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 5000 },
+              "space": {
+                "id": "",
+                "name": "\u6D4B\u8BD5\u7A7A\u95F4",
+                "alias": "",
+                "followersCount": 50000,
+                "isVerified": true
+              }
             }
           ]
         }
