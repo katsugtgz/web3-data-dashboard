@@ -1,5 +1,6 @@
 import { withOpportunities, discoverObservations, type Observation } from '../shared/opportunities';
 import { applyGalxeSunsetToAirdropFeed } from '../shared/galxeSunset';
+import { withOfficialTestnets } from '../shared/officialTestnets';
 import { isPublicDropNoise } from '../shared/dropNoise';
 import { filterPublicMarkets, isPublicMarketSectionId } from '../shared/publicMarkets';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -461,6 +462,55 @@ async function readPriorMarkets(): Promise<{ sections: MarketSection[]; sectors:
   }
 }
 
+export interface RefreshStaleWorkerMarketsDeps {
+  nowMs?: number;
+  fetchProtocols?: () => Promise<unknown>;
+  fetchYields?: () => Promise<unknown>;
+}
+
+/**
+ * When the Worker's `/markets.json` carries a stale DefiLlama section (e.g.
+ * because scheduled heavy ingest lagged), refresh just those stale section(s)
+ * directly from DefiLlama before committing the static snapshot fallback.
+ * Falls back cleanly to the Worker's existing section if DefiLlama fails.
+ */
+export async function refreshStaleWorkerMarkets(
+  payload: MarketsResponse,
+  deps: RefreshStaleWorkerMarketsDeps = {},
+): Promise<MarketsResponse> {
+  const runNowMs = deps.nowMs ?? nowMs;
+  const defiStale = payload.sections.some(s => s.id === 'defi' && s.stale);
+  const yieldsStale = payload.sections.some(s => s.id === 'yields' && s.stale);
+  if (!defiStale && !yieldsStale) return payload;
+
+  const fetchProtocols = deps.fetchProtocols ?? (() => fetchJson('https://api.llama.fi/protocols'));
+  const fetchYields = deps.fetchYields ?? (() => fetchJson('https://yields.llama.fi/pools'));
+
+  const [defiRes, yieldsRes] = await Promise.allSettled([
+    defiStale ? fetchProtocols().then(r => normalizeDefiProtocols(r, runNowMs)) : Promise.resolve(null),
+    yieldsStale ? fetchYields().then(r => normalizeDefiYields(r, runNowMs)) : Promise.resolve(null),
+  ]);
+
+  const freshDefi = defiRes.status === 'fulfilled' && defiRes.value && defiRes.value.rows.length > 0 ? defiRes.value : null;
+  const freshYields =
+    yieldsRes.status === 'fulfilled' && yieldsRes.value && yieldsRes.value.rows.length > 0 ? yieldsRes.value : null;
+  if (defiRes.status === 'rejected') console.warn('Direct DefiLlama defi refresh failed (keeping Worker section):', defiRes.reason);
+  if (yieldsRes.status === 'rejected') console.warn('Direct DefiLlama yields refresh failed (keeping Worker section):', yieldsRes.reason);
+  if (!freshDefi && !freshYields) return payload;
+
+  const updated = payload.sections.map(sec => {
+    if (sec.id === 'defi' && freshDefi) return freshDefi;
+    if (sec.id === 'yields' && freshYields) return freshYields;
+    return sec;
+  });
+  const defiSec = updated.find(s => s.id === 'defi');
+  const sections = defiSec
+    ? updated.map(s => (s.id === 'yields' ? enrichYieldRowIcons(s, defiSec) : s))
+    : updated;
+  const generatedAt = Math.max(payload.generatedAt, ...sections.map(s => s.fetchedAt));
+  return { ...payload, generatedAt, sections };
+}
+
 async function buildMarkets(
   protocolsRawPromise?: Promise<unknown>,
 ): Promise<MarketsResponse | null> {
@@ -472,7 +522,9 @@ async function buildMarkets(
       });
       if (res.ok) {
         const parsed: unknown = await res.json();
-        if (isValidMarketsPayload(parsed)) return filterPublicMarkets(parsed);
+        if (isValidMarketsPayload(parsed)) {
+          return filterPublicMarkets(await refreshStaleWorkerMarkets(parsed, { nowMs }));
+        }
         console.warn('Worker markets payload invalid, using local fallback');
       }
     } catch (err) {
@@ -1035,6 +1087,18 @@ export async function writeFileAtomic(filePath: string, content: string): Promis
   }
 }
 
+/**
+ * Applies the same public airdrop enrichment and sunset pipeline as Worker,
+ * frontend, and CLI so local-fallback snapshots keep identical testnet/sunset parity.
+ */
+export function finalizeSnapshotAirdrops(
+  airdrops: AirdropFeed,
+  observations: readonly Observation[],
+  runNowMs = nowMs,
+): AirdropFeed {
+  return applyGalxeSunsetToAirdropFeed(withOpportunities(withOfficialTestnets(airdrops), observations, runNowMs), runNowMs);
+}
+
 // import.meta.main guard: the test file imports this module for helpers
 // and must not re-run the pipeline.
 if (import.meta.main) {
@@ -1088,9 +1152,10 @@ async function runSnapshot(): Promise<void> {
     }
   }
   const feedOut = await selectFeedOutput(feed, liveChannelsSucceeded);
+  const finalAirdrops = finalizeSnapshotAirdrops(airdrops, observations, nowMs);
 
   const { airdropsJson, marketsJson, feedJson, sourcesJson } = validateSnapshotBundle({
-    airdrops: applyGalxeSunsetToAirdropFeed(withOpportunities(airdrops, observations, nowMs), nowMs),
+    airdrops: finalAirdrops,
     markets,
     feed: feedOut,
     sources,
@@ -1101,6 +1166,6 @@ async function runSnapshot(): Promise<void> {
   await writeFileAtomic('data/snapshot/feed.json', feedJson);
   await writeFileAtomic('data/snapshot/sources.json', sourcesJson);
   console.log(
-    `Wrote snapshots: airdrops=${airdrops.cards.length}, markets=${markets.sections.length}, feed=${feedOut.items.length}, sources=${sources.length}`,
+    `Wrote snapshots: airdrops=${finalAirdrops.cards.length}, markets=${markets.sections.length}, feed=${feedOut.items.length}, sources=${sources.length}`,
   );
 }

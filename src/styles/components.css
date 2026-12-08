@@ -839,9 +839,9 @@ select.select-compact {
     transform var(--duration-fast) var(--ease-standard);
 }
 
-.grid > .cardx:nth-child(n + 7) {
+.grid > .cardx:nth-child(n + 7):not(:last-child) {
   content-visibility: auto;
-  contain-intrinsic-size: auto 240px;
+  contain-intrinsic-size: auto 360px;
 }
 
 .cardx:hover {

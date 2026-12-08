@@ -5,7 +5,7 @@ name: Heavy Market Ingest (DefiLlama)
 # its own local SQLite store on the same 30-minute cadence).
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '11,41 * * * *'
   workflow_dispatch:
 
 permissions:

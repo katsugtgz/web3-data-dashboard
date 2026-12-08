@@ -598,26 +598,52 @@ export async function fetchTrendingSection(nowMs = Date.now(), urls: MarketUrls 
   };
 }
 
+export interface GithubSearchItem {
+  full_name: string;
+  description?: string | null;
+  fork?: boolean;
+  archived?: boolean;
+  language: string | null;
+  stargazers_count: number;
+  pushed_at: string;
+  html_url: string;
+  owner?: {
+    avatar_url?: string;
+  };
+}
+
 interface GithubSearchResult {
-  items?: {
-    full_name: string;
-    language: string | null;
-    stargazers_count: number;
-    pushed_at: string;
-    html_url: string;
-    owner?: {
-      avatar_url?: string;
-    };
-  }[];
+  items?: GithubSearchItem[];
+}
+
+const GITHUB_SPAM_HIGH_CONFIDENCE_RE =
+  /\b(?:how-to-(?:build|launch|start|create|configure|understand|prepare|get-started-with)-[a-z0-9-]*(?:arbitrage|mev|sniper|flash-?loan|trading|trade|defi)[a-z0-9-]*(?:bot|automation)|compile-and-deploy-arbitrage-bot|wallet-drainer|crypto-drainer|seed-phrase-(?:finder|generator|cracker)|private-key-(?:finder|cracker)|brute-force-wallet)\b/i;
+
+const GITHUB_SPAM_LOW_STAR_BOT_RE =
+  /\b(?:arbitrage[-_\s]*bot|mev[-_\s]*bot|sniper[-_\s]*bot|front-?run(?:ning)?[-_\s]*bot|sandwich[-_\s]*bot|flash-?loan[-_\s]*bot|volume[-_\s]*bot|copy[-_\s]*trading[-_\s]*bot|defi[-_\s]*trade[-_\s]*automation)\b/i;
+
+const GITHUB_SPAM_BOT_STAR_EXEMPT = 10;
+
+/** Filters out forks, archived repos, and spam/scam arbitrage-bot template farms. */
+export function isSpamGithubRepo(repo: Pick<GithubSearchItem, 'full_name' | 'description' | 'fork' | 'archived' | 'stargazers_count'>): boolean {
+  if (repo.fork || repo.archived) return true;
+  const fullName = repo.full_name ?? '';
+  const repoSlug = fullName.includes('/') ? fullName.slice(fullName.indexOf('/') + 1) : fullName;
+  const text = repo.description ? `${repoSlug} ${repo.description}` : repoSlug;
+  if (GITHUB_SPAM_HIGH_CONFIDENCE_RE.test(repoSlug) || GITHUB_SPAM_HIGH_CONFIDENCE_RE.test(text)) {
+    return true;
+  }
+  const stars = typeof repo.stargazers_count === 'number' && Number.isFinite(repo.stargazers_count) ? repo.stargazers_count : 0;
+  return stars < GITHUB_SPAM_BOT_STAR_EXEMPT && GITHUB_SPAM_LOW_STAR_BOT_RE.test(text);
 }
 
 export async function fetchGithubSection(nowMs = Date.now(), urls: MarketUrls = {}): Promise<MarketSection> {
   const since = new Date(nowMs - 30 * 86400_000).toISOString().slice(0, 10);
   const url =
     urls.github ??
-    `https://api.github.com/search/repositories?q=${encodeURIComponent(`(airdrop OR testnet OR sybil OR claimer) web3 pushed:>${since}`)}&sort=updated&order=desc&per_page=30`;
+    `https://api.github.com/search/repositories?q=${encodeURIComponent(`(airdrop OR testnet OR sybil OR claimer) web3 fork:false archived:false stars:>=2 pushed:>${since}`)}&sort=updated&order=desc&per_page=60`;
   const body = await fetchJson<GithubSearchResult>(url);
-  const items = body.items ?? [];
+  const items = (body.items ?? []).filter(repo => !isSpamGithubRepo(repo));
   if (items.length === 0) throw new Error('Empty GitHub search feed');
 
   const rows: MarketRow[] = items.slice(0, 30).map(repo => {
