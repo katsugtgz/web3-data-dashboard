@@ -1,0 +1,534 @@
+{
+  "broken": {
+    "missingCampaigns": {
+      "data": {}
+    },
+    "nullCampaigns": {
+      "data": {
+        "campaigns": null
+      }
+    },
+    "missingList": {
+      "data": {
+        "campaigns": {}
+      }
+    },
+    "nullList": {
+      "data": {
+        "campaigns": {
+          "list": null
+        }
+      }
+    },
+    "nonArrayList": {
+      "data": {
+        "campaigns": {
+          "list": "unavailable"
+        }
+      }
+    },
+    "nonObjectData": {
+      "data": "shutdown"
+    },
+    "graphqlErrorsArray": {
+      "errors": [
+        {
+          "message": "campaign participation counts are unavailable"
+        }
+      ],
+      "data": null
+    },
+    "graphqlErrorsWithData": {
+      "errors": [
+        {
+          "message": "partial outage"
+        }
+      ],
+      "data": {
+        "campaigns": {
+          "list": []
+        }
+      }
+    },
+    "graphqlErrorsString": {
+      "errors": "rate limited",
+      "data": {
+        "campaigns": {
+          "list": []
+        }
+      }
+    },
+    "graphqlErrorsObject": {
+      "errors": {
+        "message": "service retired"
+      },
+      "data": {
+        "campaigns": {
+          "list": []
+        }
+      }
+    },
+    "allNullAndPrimitiveItems": {
+      "data": {
+        "campaigns": {
+          "list": [null, "not-a-campaign", 42]
+        }
+      }
+    },
+    "renamedSchemaItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "title": "Renamed field",
+              "org": {
+                "verified": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    "nonStringIdItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": 12345,
+              "name": "NumericId",
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "badSpaceTypeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "BadSpace",
+              "space": "Overlayer"
+            }
+          ]
+        }
+      }
+    },
+    "renamedSpaceVerifiedItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "MissingVerified",
+              "space": {
+                "verified": true,
+                "followersCount": 50000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "badSpaceFollowersTypeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "StringFollowers",
+              "space": {
+                "isVerified": true,
+                "followersCount": "50000"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "badParticipantsShapeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "FlatParticipants",
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              },
+              "participants": 5000
+            }
+          ]
+        }
+      }
+    },
+    "badParticipantsKeyItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "RenamedParticipants",
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              },
+              "participants": {
+                "total": 5000
+              }
+            }
+          ]
+        }
+      }
+    },
+    "badParticipantsTypeItems": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC1",
+              "name": "StringParticipants",
+              "space": {
+                "isVerified": true,
+                "followersCount": 50000
+              },
+              "participants": {
+                "participantsCount": "5000"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "validEmpty": {
+    "emptyList": {
+      "data": {
+        "campaigns": {
+          "list": []
+        }
+      }
+    }
+  },
+  "validFilteredToZero": {
+    "sunsetExpired": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GCbiktZfS9",
+              "name": "Claim the Overlayer Onboarding OAT",
+              "type": "Oat",
+              "status": "Expired",
+              "startTime": 1777845600,
+              "endTime": 1796428800,
+              "chain": "GRAVITY_ALPHA",
+              "participants": { "participantsCount": 5659 },
+              "rewardName": "",
+              "tokenReward": null,
+              "space": {
+                "id": "85915",
+                "name": "Overlayer",
+                "alias": "Overlayer",
+                "links": "{\"HomePage\":\"https://overlayer.fi/\"}",
+                "followersCount": 12856,
+                "isVerified": true
+              }
+            },
+            {
+              "id": "GCAfktZwyH",
+              "name": "Follow the Ecosystem",
+              "type": "Points",
+              "status": "Expired",
+              "startTime": 1777845600,
+              "endTime": 1796428800,
+              "chain": "GRAVITY_ALPHA",
+              "participants": { "participantsCount": 5464 },
+              "rewardName": "",
+              "tokenReward": null,
+              "space": {
+                "id": "85915",
+                "name": "Overlayer",
+                "alias": "Overlayer",
+                "links": "{\"HomePage\":\"https://overlayer.fi/\"}",
+                "followersCount": 12856,
+                "isVerified": true
+              }
+            },
+            {
+              "id": "GCeQhtZeiD",
+              "name": "$50 Wingbits ($WINGS) Sticker & Meme Contest",
+              "type": "PointsMysteryBox",
+              "status": "Expired",
+              "startTime": 1777273200,
+              "endTime": 1796428800,
+              "chain": "GRAVITY_ALPHA",
+              "participants": { "participantsCount": 1346 },
+              "rewardName": "",
+              "tokenReward": null,
+              "space": {
+                "id": "85396",
+                "name": "ADREVA",
+                "alias": "ADREVA",
+                "links": "{\"HomePage\":\"https://www.adrevanetwork.com/\"}",
+                "followersCount": 44347,
+                "isVerified": true
+              }
+            },
+            {
+              "id": "GCVFztZgtp",
+              "name": "$25 OneAsset \"Shareable Moments\" Contest",
+              "type": "PointsMysteryBox",
+              "status": "Expired",
+              "startTime": 1777878000,
+              "endTime": 1796428800,
+              "chain": "GRAVITY_ALPHA",
+              "participants": { "participantsCount": 1320 },
+              "rewardName": "",
+              "tokenReward": null,
+              "space": {
+                "id": "85396",
+                "name": "ADREVA",
+                "alias": "ADREVA",
+                "links": "{\"HomePage\":\"https://www.adrevanetwork.com/\"}",
+                "followersCount": 44347,
+                "isVerified": true
+              }
+            },
+            {
+              "id": "GCWedtZrSC",
+              "name": "Stay Updated with INFINIT Galxe Quests",
+              "type": "Points",
+              "status": "Expired",
+              "startTime": 1777309200,
+              "endTime": 1796428800,
+              "chain": "GRAVITY_ALPHA",
+              "participants": { "participantsCount": 1511 },
+              "rewardName": "",
+              "tokenReward": null,
+              "space": {
+                "id": "72104",
+                "name": "INFINIT",
+                "alias": "INFINIT",
+                "links": "{\"HomePage\":\"https://infinit.tech/\"}",
+                "followersCount": 159401,
+                "isVerified": true
+              }
+            },
+            {
+              "id": "GCSSdtZb4u",
+              "name": "Follow INFINIT's X",
+              "type": "Points",
+              "status": "Expired",
+              "startTime": 1777309200,
+              "endTime": 1796428800,
+              "chain": "GRAVITY_ALPHA",
+              "participants": { "participantsCount": 1105 },
+              "rewardName": "",
+              "tokenReward": null,
+              "space": {
+                "id": "72104",
+                "name": "INFINIT",
+                "alias": "INFINIT",
+                "links": "{\"HomePage\":\"https://infinit.tech/\"}",
+                "followersCount": 159401,
+                "isVerified": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    "antiSpamRejected": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GC_UNVERIFIED",
+              "name": "Unverified Mega Quest",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
+              "endTime": 1797200000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 25000 },
+              "space": { "id": "10", "name": "Unverified", "alias": "unverified", "followersCount": 90000, "isVerified": false }
+            },
+            {
+              "id": "GC_LOW_FOLLOWERS",
+              "name": "Below Follower Threshold",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
+              "endTime": 1797200000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 25000 },
+              "space": { "id": "11", "name": "SmallSpace", "alias": "smallspace", "followersCount": 9999, "isVerified": true }
+            },
+            {
+              "id": "GC_LOW_PARTICIPANTS",
+              "name": "Below Participant Threshold",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
+              "endTime": 1797200000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 999 },
+              "space": { "id": "12", "name": "QuietSpace", "alias": "quietspace", "followersCount": 50000, "isVerified": true }
+            },
+            {
+              "id": "GC_PARENT",
+              "name": "Parent Collection",
+              "type": "Parent",
+              "status": "Active",
+              "startTime": 1796600000,
+              "endTime": 1797200000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 5000 },
+              "space": { "id": "13", "name": "ParentSpace", "alias": "parentspace", "followersCount": 50000, "isVerified": true }
+            },
+            {
+              "id": "GC_DISCORD_ROLE",
+              "name": "Claim Discord Role",
+              "type": "DiscordRole",
+              "status": "Active",
+              "startTime": 1796600000,
+              "endTime": 1797200000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 5000 },
+              "space": { "id": "14", "name": "RoleSpace", "alias": "rolespace", "followersCount": 50000, "isVerified": true }
+            },
+            {
+              "id": "GC_FUTURE",
+              "name": "Not Started Yet",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796800000,
+              "endTime": 1797200000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 5000 },
+              "space": { "id": "15", "name": "FutureSpace", "alias": "futurespace", "followersCount": 50000, "isVerified": true }
+            },
+            {
+              "id": "GC_ENDED",
+              "name": "Already Ended",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796000000,
+              "endTime": 1796600000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 5000 },
+              "space": { "id": "16", "name": "EndedSpace", "alias": "endedspace", "followersCount": 50000, "isVerified": true }
+            },
+            {
+              "id": "GC_GAMBLING",
+              "name": "Casino Slots Bonus Quest",
+              "type": "Points",
+              "status": "Active",
+              "startTime": 1796600000,
+              "endTime": 1797200000,
+              "chain": "BASE",
+              "participants": { "participantsCount": 5000 },
+              "space": { "id": "17", "name": "BetFury", "alias": "betfury", "followersCount": 50000, "isVerified": true }
+            }
+          ]
+        }
+      }
+    },
+    "unverifiedStaleDeletedAndDraft": {
+      "data": {
+        "campaigns": {
+          "list": [
+            {
+              "id": "GCt8HtZDFA",
+              "name": "Early Bird Waitlist Quest",
+              "type": "Token",
+              "status": "Draft",
+              "startTime": 1792627200,
+              "endTime": 1795107540,
+              "participants": { "participantsCount": 620 },
+              "space": { "id": "9001", "name": "Lendary", "alias": "lendary", "followersCount": 8341, "isVerified": false }
+            },
+            {
+              "id": "GCX77tZSDU",
+              "name": "Deleted Parent Campaign",
+              "type": "Parent",
+              "status": "Deleted",
+              "startTime": null,
+              "endTime": null,
+              "participants": { "participantsCount": 0 },
+              "space": { "id": "9002", "name": "RemovedSpace", "alias": "removed", "followersCount": 112, "isVerified": false }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "validWithMixedMalformed": {
+    "data": {
+      "campaigns": {
+        "list": [
+          null,
+          "not-a-campaign",
+          {
+            "id": 999,
+            "name": "NumericId",
+            "type": "Points",
+            "status": "Active",
+            "startTime": 1796600000,
+            "endTime": 1797200000,
+            "participants": { "participantsCount": 5000 },
+            "space": { "id": "99", "name": "Bad", "alias": "bad", "followersCount": 50000, "isVerified": true }
+          },
+          {
+            "id": "GC_NON_STRING_NAME",
+            "name": { "text": "Bad" },
+            "type": "Points",
+            "status": "Active",
+            "startTime": 1796600000,
+            "endTime": 1797200000,
+            "participants": { "participantsCount": 5000 },
+            "space": { "id": "98", "name": "Bad", "alias": "bad", "followersCount": 50000, "isVerified": true }
+          },
+          {
+            "id": "GC_NON_STRING_SPACE_FIELDS",
+            "name": "Good Title With Weird Space Fields",
+            "type": "Points",
+            "status": "Active",
+            "startTime": 1796600000,
+            "endTime": 1797200000,
+            "chain": 8453,
+            "participants": { "participantsCount": 3200 },
+            "space": { "id": "97", "name": 123, "alias": { "slug": "x" }, "thumbnail": { "url": "https://appeco.galxe.com/bad.png" }, "followersCount": 50000, "isVerified": true }
+          },
+          {
+            "id": "GC_VALID_1",
+            "name": "Season 3 Community Voyage",
+            "type": "Points",
+            "status": "Active",
+            "startTime": 1796600000,
+            "endTime": 1797200000,
+            "chain": "BASE",
+            "participants": { "participantsCount": 4200 },
+            "rewardName": "",
+            "tokenReward": null,
+            "space": {
+              "id": "101",
+              "name": "CleanProto",
+              "alias": "cleanproto",
+              "links": "{\"HomePage\":\"https://cleanproto.xyz/\"}",
+              "followersCount": 25000,
+              "isVerified": true
+            }
+          }
+        ]
+      }
+    }
+  }
+}
