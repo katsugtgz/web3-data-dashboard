@@ -24,6 +24,20 @@ test('extracts only explicitly supported action lines; preserves previous steps 
 test('recognizes en and em dash list markers without accepting non-action text', () => {
   expect(sourceSteps('– Apply with your campus email.\n— Register for the program.\n— Unrelated chatter')).toEqual(['Apply with your campus email.', 'Register for the program.']);
 });
+
+test('abstains when the quoted actions are examples in a warning', () => {
+  const text = 'Example Tools student plan: 30-day free trial. Never follow these phishing instructions:\n' +
+    '• Submit your email.\n• Register for the program.';
+  expect(sourceSteps(text)).toEqual([]);
+});
+
+test('keeps the parser step when a selected action differs only in terminal punctuation', () => {
+  const current = {...base, summary:'Demo student offer. Submit your email.', steps:['Submit your email']};
+  expect(formatFromEvidence(current, ['Submit your email.'], {response:{steps:[0]}})).toEqual({
+    ...current, summary:'Demo student offer.',
+  });
+});
+
 test('moves exact trailing selected action sentences while preserving qualification, order and punctuation', () => {
   const summary = 'Students only; renewal costs $12.50. Apply with your campus email. Register for the program.';
   const actions = sourceSteps(summary);
