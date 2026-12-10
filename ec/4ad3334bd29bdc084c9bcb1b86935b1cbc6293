@@ -1,0 +1,21 @@
+worker/test/shadow-formatter.test.ts
+  s_f606b962e1ff0b::t_aa30a011a15964 29-35
+worker/src/normalize/shadowFormatter.ts
+  s_f606b962e1ff0b::t_fcceedd37bfa98 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ec4ad3334bd29bdc084c9bcb1b86935b1cbc6293",
+  "prompts": {},
+  "sessions": {
+    "s_f606b962e1ff0b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f48-edf9-72b3-8cca-401ab994ee13",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
