@@ -1,0 +1,19 @@
+docs/ai-decision-shadow.md
+  s_f606b962e1ff0b::t_0f1bdaa40d728e 35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "64963a99a99fcca9a490f921e6f4583244b78b76",
+  "prompts": {},
+  "sessions": {
+    "s_f606b962e1ff0b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f48-edf9-72b3-8cca-401ab994ee13",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
