@@ -1,0 +1,14 @@
+worker/src/normalize/shadowFormatter.ts
+  h_cc1f32aec57e6b 53-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "81fcaee1748b349e852d0b1e5105b74fb954a060",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
