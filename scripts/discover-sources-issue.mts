@@ -1,10 +1,13 @@
 import { readFile } from 'node:fs/promises';
+import { isGamblingSourceHandle } from '../shared/gamblingFilter';
 import type { CandidateSource } from '../worker/src/sources/discover';
 import { SEED_SOURCES, type SourceConfig } from '../worker/src/sources/registry';
 
 const USER_AGENT = 'web3-radar-discovery/1.0';
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_PAGES = 100;
+// My Age Time Tower was reviewed in #46. Both handles can surface as candidates.
+const EXCLUDED_CANDIDATE_HANDLES = new Set(['myageapp', 'appmyage']);
 
 export interface CliArgs {
   dryRun: boolean;
@@ -79,6 +82,14 @@ function formatLastSeen(ts: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function sourceGroupCount(fromSources: readonly string[]): number {
+  return new Set(fromSources.map(source => {
+    const id = source.toLowerCase();
+    // These channels repeated the same four referrals from one announcement in #9.
+    return id === 'telegram:infomindao' ? 'telegram:airdropfind' : id;
+  })).size;
+}
+
 async function loadCandidates(inputPath: string | null, dryRun: boolean, apiBase: string): Promise<CandidateSource[]> {
   if (inputPath) {
     return JSON.parse(await readFile(inputPath, 'utf8')) as CandidateSource[];
@@ -102,7 +113,12 @@ export function renderCandidatesIssueBody(
   candidates: CandidateSource[],
   sources: readonly SourceConfig[] = SEED_SOURCES,
 ): string {
-  const snippet = candidates.slice(0, 20).map(c => ({
+  const eligible = candidates
+    .filter(c => !EXCLUDED_CANDIDATE_HANDLES.has(c.handle.toLowerCase()) && !isGamblingSourceHandle(c.handle))
+    .map(candidate => ({ candidate, groups: sourceGroupCount(candidate.fromSources) }))
+    .filter(({ groups }) => groups >= 2)
+    .slice(0, 20);
+  const snippet = eligible.map(({ candidate: c }) => ({
     platform: 'telegram',
     handle: c.handle,
     lang: inferCandidateLang(c.fromSources, sources),
@@ -111,11 +127,11 @@ export function renderCandidatesIssueBody(
     enabled: false,
   }));
 
-  const rows = candidates.slice(0, 20).map(c => {
+  const rows = eligible.map(({ candidate: c, groups }) => {
     const handleCell = formatHandleCodeSpan(c.handle);
     const fromCell = c.fromSources.slice(0, 4).map(escapeTableText).join(', ');
     const lastSeenCell = formatLastSeen(c.lastSeen);
-    return `| ${handleCell} | ${c.mentions} | ${c.fromSources.length} (${fromCell}) | ${lastSeenCell} |`;
+    return `| ${handleCell} | ${c.mentions} | ${groups} (${fromCell}) | ${lastSeenCell} |`;
   });
 
   // Escape backticks inside JSON strings as \u0060 so untrusted handles cannot
@@ -123,10 +139,11 @@ export function renderCandidatesIssueBody(
   const safeJson = JSON.stringify(snippet, null, 2).replace(/`/g, '\\u0060');
 
   return [
-    'Automated weekly list of public Telegram channels discovered via forwards & mentions in ≥ 2 distinct seed sources.',
+    'Automated weekly list of public Telegram channels discovered via forwards and mentions in at least two source groups.',
+    'Airdrop Finder and WINGFO count as one group because they often cite the same announcements.',
     'Review and copy desired entries into `worker/sources.json` (set `enabled: true` only after verifying).',
     '',
-    '| Handle | Mentions | Distinct sources | Last seen |',
+    '| Handle | Mentions | Source groups (channels) | Last seen |',
     '| --- | ---: | --- | --- |',
     ...(rows.length > 0 ? rows : ['| _None qualified yet_ | 0 | 0 | — |']),
     '',

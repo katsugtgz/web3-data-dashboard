@@ -26,6 +26,35 @@ describe('discover-sources-issue CLI parsing', () => {
 });
 
 describe('discover-sources-issue Markdown rendering & safety', () => {
+  test('omits gambling candidates from the table and copyable registry snippet', () => {
+    const md = renderCandidatesIssueBody(['myageapp', 'AppMyAge', 'polymarket', 'cand_two'].map(handle => ({
+      handle,
+      mentions: 2,
+      firstSeen: 1_795_240_000_000,
+      lastSeen: 1_795_240_000_000,
+      fromSources: ['telegram:airdropfind', 'telegram:airdropalphs'],
+    })));
+
+    expect(md).toContain('| `@cand_two` |');
+    expect(md).toContain('"handle": "cand_two"');
+    for (const blocked of ['myageapp', 'appmyage', 'polymarket']) {
+      expect(md.toLowerCase()).not.toContain(blocked);
+    }
+  });
+
+  test('requires a second source group when Airdrop Finder and WINGFO share a candidate', () => {
+    const pair = ['telegram:airdropfind', 'telegram:InfoMindao'];
+    const candidate = {mentions: 3, firstSeen: 1_795_240_000_000, lastSeen: 1_795_240_000_000};
+    const md = renderCandidatesIssueBody([
+      {...candidate, handle: 'shared_announcement', fromSources: pair},
+      {...candidate, handle: 'separate_source', fromSources: [...pair, 'telegram:knto_alpha']},
+    ]);
+
+    expect(md).not.toContain('shared_announcement');
+    expect(md).toContain('| `@separate_source` | 3 | 2 (telegram:airdropfind, telegram:InfoMindao, telegram:knto_alpha) |');
+    expect(md).toContain('"handle": "separate_source"');
+  });
+
   test('wraps handles in backticks to avoid GitHub @mentions while retaining @handle', () => {
     const md = renderCandidatesIssueBody([
       {
