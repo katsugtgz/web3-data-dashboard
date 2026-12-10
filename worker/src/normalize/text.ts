@@ -29,7 +29,7 @@ export const STOP_NAMES = new Set<string>([
   'INSIGHT', 'REGULATION', 'REPORT', 'SURVEY', 'NEWSLETTER', 'ROLLUP', 'BTW', 'GM', 'GN', 'LFG', 'WAGMI',
   'TBA', 'FCFS', 'NFT', 'NFTS', 'SBT', 'DAO', 'DEX', 'CEX', 'KYC', 'USD', 'USDT', 'USDC', 'AI', 'ETH',
   'BTC', 'SOL', 'BNB', 'BITCOIN', 'ETHEREUM', 'SOLANA', 'STRATEGY', 'SELLER', 'WAITLIST', 'WHITELIST',
-  'ALLOWLIST', 'MINT', 'MINTDATE', 'CHECKER', 'WINNER', 'WINNERLIST', 'ELIGIBILITY', 'CAMPAIGN',
+  'ALLOWLIST', 'MINT', 'MINTDATE', 'CHECKER', 'ALLOCATION', 'WINNER', 'WINNERLIST', 'ELIGIBILITY', 'CAMPAIGN',
   'PHASE', 'EPOCH', 'REMINDER', 'URGENT', 'GIVEAWAY', 'FAM', 'FRENS', 'GUYS',
   // Wire/macro/political/person names, CEX exchanges, and KYC vendors seen causing false clusters live
   'HUANG', 'JENSEN', 'NVIDIA', 'NVDA', 'TRUMP', 'DEMOCRATS', 'REPUBLICANS', 'RUSSIA', 'CHINA', 'AMERICA',
@@ -67,7 +67,7 @@ export function isStopName(word: string): boolean {
 
 // Indonesian/Malay function words and casual Telegram slang (word-boundary matched).
 const INDONESIAN_MARKER_RE =
-  /\b(?:yang|yg|untuk|buat|dengan|dari|tidak|gak|enggak|udah|sudah|belum|blm|kalo|kalau|bisa|aja|cuma|banget|bgt|pake|pakai|dapet|dapat|kalian|gue|gw|aku|kamu|bang|ges|cok|anjink|sumpah|gada|sepi|buruan|keburu|soalnya|komen|nonton|ceritain|diceritain|rusak|linknya|mending|langsung|tapi|juga|lagi|masih|harus|punya|gimana|kenapa|siapa|disini|disana|klo|jadi|biar|cuan|garapan|bansos|musang|museng|receh|serok|bingung|takpalah|tumben|gabut|maen|walaupun|keliatan|dibutuhkan|sehari|upah|turun|nyari|dulu|alhamdulillah|absen|siap2|cek|reff|kelakuan|oiya|jelas|lucu|andai|mohon|maaf|mirip|intinya|dapetin|kripto|ngedump|perasaan|sebenrnya|sekrang|bersebrangan|gampang|ngatain|kemaslhatan|coba|nih|hoki|sirkel|klaim|akhirnya|pengidap|penyakit|gila|hantam|jejak|mumpung|dan|semua|bukan|atau|mantap|skuy|gaskeun|garap|alokasi|hadiah|gratis|skrg|udh|utk)\b/gi;
+  /\b(?:yang|yg|untuk|buat|dengan|dari|tidak|gak|enggak|udah|sudah|belum|blm|kalo|kalau|bisa|aja|cuma|banget|bgt|pake|pakai|dapet|dapat|kalian|gue|gw|aku|kamu|bang|ges|cok|anjink|sumpah|gada|sepi|buruan|keburu|soalnya|komen|nonton|ceritain|diceritain|rusak|linknya|mending|langsung|tapi|juga|lagi|masih|harus|punya|gimana|kenapa|siapa|disini|disana|klo|jadi|biar|cuan|garapan|bansos|musang|museng|receh|serok|bingung|takpalah|tumben|gabut|maen|walaupun|keliatan|dibutuhkan|sehari|upah|turun|nyari|dulu|alhamdulillah|absen|siap2|cek|reff|kelakuan|oiya|jelas|lucu|andai|mohon|maaf|mirip|intinya|dapetin|kripto|ngedump|perasaan|sebenrnya|sekrang|bersebrangan|gampang|ngatain|kemaslhatan|coba|nih|hoki|sirkel|klaim|akhirnya|pengidap|penyakit|gila|hantam|jejak|mumpung|dan|semua|bukan|atau|mantap|skuy|gaskeun|garap|alokasi|hadiah|gratis|skrg|udh|utk|banyak|jaman|pada|gerak)\b/gi;
 
 // Turkish-specific letters & common wire translation words (`AstronomicaNews` EN+TR posts).
 const TURKISH_DIACRITIC_RE = /[ğşışİçöüĞŞÇÖÜ]/;

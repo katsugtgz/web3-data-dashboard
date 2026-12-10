@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   buildAirdrops,
   collectLiveTelegramPosts,
+  filterGithubSpamSection,
   finalizeSnapshotAirdrops,
   finalizeSnapshotCluster,
   fixtureFallbackNeeded,
@@ -1006,6 +1007,46 @@ describe('snapshot hardening (M-34)', () => {
     } finally {
       console.warn = prevWarn;
     }
+  });
+
+  test('filterGithubSpamSection strips arbitrage-bot spam repos from Worker markets payloads', () => {
+    const payload = {
+      generatedAt: 1_796_658_022_000,
+      sectors: [],
+      sections: [
+        {
+          id: 'github',
+          title: 'GitHub',
+          blurb: '',
+          cols: ['Repo', 'Language', 'Stars', 'Updated'],
+          source: 'GitHub',
+          sourceUrl: 'https://github.com',
+          fetchedAt: 1_796_658_022_000,
+          stale: false,
+          rows: [
+            {
+              id: 'decdn/decdn',
+              cells: ['decdn/decdn', 'Rust', '53', '2026-12-07'],
+              sortValues: ['decdn/decdn', 'Rust', 53, 1_796_656_741_000],
+            },
+            {
+              id: 'Rustypinoyra7251/how-to-build-solidity-arbitrage-bot-contract-basics',
+              cells: ['Rustypinoyra7251/how-to-build-solidity-arbitrage-bot-contract-basics', 'Solidity', '1', '2026-12-07'],
+              sortValues: ['Rustypinoyra7251/how-to-build-solidity-arbitrage-bot-contract-basics', 'Solidity', 1, 1_796_656_741_000],
+            },
+            {
+              id: 'Harbor-ville677323/defi-trade-automation',
+              cells: ['Harbor-ville677323/defi-trade-automation', 'JavaScript', '1', '2026-12-07'],
+              sortValues: ['Harbor-ville677323/defi-trade-automation', 'JavaScript', 1, 1_796_656_741_000],
+            },
+          ],
+        },
+      ],
+    } as unknown as MarketsResponse;
+
+    const cleaned = filterGithubSpamSection(payload);
+    const gh = cleaned.sections.find(s => s.id === 'github');
+    expect(gh?.rows.map(r => r.id)).toEqual(['decdn/decdn']);
   });
 });
 

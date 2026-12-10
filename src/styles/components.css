@@ -2890,7 +2890,7 @@ table.demo thead th:first-child {
 }
 
 .kpi-viz:has(.kpi-sparkline) {
-  min-height: 76px;
+  min-height: 104px;
 }
 
 .kpi-sparkline {

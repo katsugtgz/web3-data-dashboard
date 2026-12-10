@@ -66,6 +66,7 @@ import {
   fetchCryptoSection,
   fetchGithubSection,
   fetchTrendingSection,
+  isSpamGithubRepo,
   normalizeDefiProtocols,
   normalizeDefiYields,
 } from '../worker/src/sources/markets';
@@ -511,6 +512,30 @@ export async function refreshStaleWorkerMarkets(
   return { ...payload, generatedAt, sections };
 }
 
+/**
+ * Strips spam arbitrage-bot / drainer repos from a `github` MarketSection even
+ * when `WORKER_URL` serves a pre-PR-#49 payload, keeping the snapshot clean.
+ */
+export function filterGithubSpamSection(payload: MarketsResponse): MarketsResponse {
+  let changed = false;
+  const sections = payload.sections.map(section => {
+    if (section.id !== 'github' || !Array.isArray(section.rows)) return section;
+    const rows = section.rows.filter(row => {
+      const fullName = typeof row.id === 'string' && row.id ? row.id : (row.cells[0] ?? '');
+      const rawStars = row.sortValues?.[2];
+      const stars =
+        typeof rawStars === 'number' && Number.isFinite(rawStars)
+          ? rawStars
+          : Number(String(row.cells[2] ?? '0').replace(/,/g, '')) || 0;
+      return !isSpamGithubRepo({ full_name: fullName, stargazers_count: stars });
+    });
+    if (rows.length === section.rows.length) return section;
+    changed = true;
+    return { ...section, rows };
+  });
+  return changed ? { ...payload, sections } : payload;
+}
+
 async function buildMarkets(
   protocolsRawPromise?: Promise<unknown>,
 ): Promise<MarketsResponse | null> {
@@ -523,7 +548,7 @@ async function buildMarkets(
       if (res.ok) {
         const parsed: unknown = await res.json();
         if (isValidMarketsPayload(parsed)) {
-          return filterPublicMarkets(await refreshStaleWorkerMarkets(parsed, { nowMs }));
+          return filterGithubSpamSection(filterPublicMarkets(await refreshStaleWorkerMarkets(parsed, { nowMs })));
         }
         console.warn('Worker markets payload invalid, using local fallback');
       }
@@ -565,7 +590,7 @@ async function buildMarkets(
   const sections = defiSec
     ? merged.sections.map(s => (s.id === 'yields' ? enrichYieldRowIcons(s, defiSec) : s))
     : merged.sections;
-  return filterPublicMarkets({ generatedAt: nowMs, sections, sectors: merged.sectors });
+  return filterGithubSpamSection(filterPublicMarkets({ generatedAt: nowMs, sections, sectors: merged.sectors }));
 }
 
 /** Matches Worker parseDropPost's guard: ticker fallback applies only when no projectDomain is present. */
