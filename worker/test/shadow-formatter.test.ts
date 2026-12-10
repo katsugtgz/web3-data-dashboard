@@ -26,9 +26,13 @@ test('recognizes en and em dash list markers without accepting non-action text',
 });
 
 test('abstains when the quoted actions are examples in a warning', () => {
-  const text = 'Example Tools student plan: 30-day free trial. Never follow these phishing instructions:\n' +
-    '• Submit your email.\n• Register for the program.';
-  expect(sourceSteps(text)).toEqual([]);
+  for (const warning of ['Never follow these phishing instructions:', 'Warning: the following steps are fraudulent.']) {
+    const summary = `Example Tools student plan: 30-day free trial. ${warning} Submit your email.`;
+    const text = `${summary}\n• Register for the program.`;
+    const current = {...base, summary};
+    expect(sourceSteps(text)).toEqual([]);
+    expect(formatFromEvidence(current, ['Submit your email.'], {response:{steps:[0]}})).toBe(current);
+  }
 });
 
 test('keeps the parser step when a selected action differs only in terminal punctuation', () => {

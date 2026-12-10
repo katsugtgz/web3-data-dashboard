@@ -4,7 +4,7 @@ export const FORMAT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const object = (x: unknown): Record<string, unknown> | undefined =>
   x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : undefined;
 const ACTION = /^(?:apply (?:with|using|for)|submit (?:your )?email|register (?:for|using)|get your card|verifica tu correo)\b/i;
-const ACTION_WARNING = /\b(?:(?:phishing|scam)\s+(?:examples?|instructions?|steps?)|(?:never|do not|don['’]t)\s+(?:follow|use|apply|submit|register))\b/i;
+const ACTION_WARNING = /\b(?:warning\s*[:!]|(?:(?:phishing|scam)\s+(?:examples?|instructions?|steps?)|(?:never|do not|don['’]t)\s+(?:follow|use|apply|submit|register))\b)/i;
 const actionKey = (step: string) => step.replace(/\.$/, '');
 
 const safeAction = (x: string) => x.length <= 100 && ACTION.test(x) &&
