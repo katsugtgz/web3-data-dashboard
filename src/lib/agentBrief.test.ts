@@ -386,6 +386,9 @@ describe('agentBrief rich feed metadata', () => {
     expect(md).toContain('- Funding: $1.20M');
     expect(md).toContain('- Domain trust: not verified');
     expect(buildBrief({ ...richItem, verifiedDomain: true }, profile)).toContain('- Domain trust: verified');
+    expect(buildBrief({ ...richItem, domain: undefined, verifiedDomain: true }, profile)).not.toContain(
+      'Domain trust:',
+    );
   });
 
   test('lists reported steps as fenced, single-line, URL-redacted reference data', () => {

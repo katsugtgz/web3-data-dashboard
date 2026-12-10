@@ -125,6 +125,14 @@ describe('filter hardening (audit 2026-11-30)', () => {
     expect(parseDropPost('空洞任务信息', []).isRelevantDrop).toBe(false);
   });
 
+  test('short Indonesian chatter and generic Allocation checker phrases are handled cleanly', () => {
+    const idChatter = parseDropPost('banyak wallet jaman satoshi pada gerak', []);
+    expect(idChatter.isRelevantDrop).toBe(false);
+    expect(idChatter.isNonLatinSource).toBe(true);
+    const allocOnly = parseDropPost('The Allocation Checker will go live within a few days after the snapshot.', []);
+    expect(allocOnly.project).not.toBe('The Allocation');
+  });
+
   test('whitelist/giveaway form hosts count as actionable', () => {
     expect(parseDropPost('HOKI giveaway: submit your MEXC UID https://forms.gle/AbCd1234', []).isRelevantDrop).toBe(
       true,

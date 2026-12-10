@@ -270,7 +270,7 @@ function buildOfferLines(item: FeedItem): string[] {
     const countdown = pill.id === 'deadline' ? describeDeadline(item.deadline).countdown : null;
     lines.push(`- ${pill.label}: ${value}${countdown ? ` (${countdown})` : ''}`);
   }
-  if (typeof item.verifiedDomain === 'boolean') {
+  if (item.domain?.trim() && typeof item.verifiedDomain === 'boolean') {
     lines.push(`- Domain trust: ${item.verifiedDomain ? 'verified' : 'not verified'}`);
   }
   return lines;
