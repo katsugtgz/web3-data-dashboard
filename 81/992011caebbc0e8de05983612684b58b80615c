@@ -1,0 +1,22 @@
+scripts/discover-sources-issue.test.ts
+  s_f606b962e1ff0b::t_ffc309824aa308 29-44
+  s_f606b962e1ff0b::t_70630fd8014d19 45-57
+scripts/discover-sources-issue.mts
+  s_f606b962e1ff0b::t_f02a9924962206 2,9-10,85-92,116-121,130,134,142-143,146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "81992011caebbc0e8de05983612684b58b80615c",
+  "prompts": {},
+  "sessions": {
+    "s_f606b962e1ff0b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f48-edf9-72b3-8cca-401ab994ee13",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
