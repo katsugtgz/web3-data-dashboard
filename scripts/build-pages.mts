@@ -1,9 +1,8 @@
-import { withOpportunities } from '../shared/opportunities';
-import { isPublicDropNoise } from '../shared/dropNoise';
+import { publicAirdrops } from '../shared/publicAirdrops';
+import { publicDropItems } from '../shared/publicDrops';
 import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { findGamblingAirdropViolations, findGamblingFeedViolations, isGamblingSourceHandle } from '../shared/gamblingFilter';
-import { withOfficialTestnets } from '../shared/officialTestnets';
 import { filterPublicMarkets } from '../shared/publicMarkets';
 import type { AirdropFeed, FeedResponse, MarketsResponse, SourceHealth } from '../shared/types';
 import { checkTaskRefs } from './check-task-refs.mts';
@@ -95,7 +94,7 @@ export async function copyAndValidateSnapshots(srcDir: string, destDir: string, 
   if (markets.sections.length === 0) throw new Error('No supported market sections in Pages snapshot');
   const feedPath = join(destDir, 'feed.json');
   const feed = JSON.parse(await readFile(feedPath, 'utf8')) as FeedResponse;
-  const cleanItems = feed.items.filter(item => !isPublicDropNoise(item));
+  const cleanItems = publicDropItems(feed.items);
   if (!cleanItems.length) throw new Error('No public Drops after opportunity filtering; refusing empty Pages snapshot');
   const sourcesPath = join(destDir, 'sources.json');
   const sources = JSON.parse(await readFile(sourcesPath, 'utf8')) as SourceHealth[];
@@ -103,9 +102,9 @@ export async function copyAndValidateSnapshots(srcDir: string, destDir: string, 
   if (!cleanSources.length) throw new Error('No supported sources in Pages snapshot');
   await Promise.all([
     ...(cleanSources.length === sources.length ? [] : [writeFile(sourcesPath, JSON.stringify(cleanSources))]),
-    writeFile(airdropPath, JSON.stringify(withOpportunities(withOfficialTestnets(airdrops), [], now))),
+    writeFile(airdropPath, JSON.stringify(publicAirdrops(airdrops, now))),
     writeFile(marketPath, JSON.stringify(markets)),
-    ...(cleanItems.length === feed.items.length ? [] : [writeFile(feedPath, JSON.stringify({...feed, items: cleanItems}))]),
+    ...(cleanItems === feed.items ? [] : [writeFile(feedPath, JSON.stringify({...feed, items: cleanItems}))]),
   ]);
   return copied;
 }

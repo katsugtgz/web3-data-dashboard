@@ -605,6 +605,31 @@ describe('X best-effort syndication parser & backoff', () => {
     }
   });
 
+  test('classifies empty, rate-limited, server-error and timed-out timelines without leaking evidence', async () => {
+    const prevFetch = globalThis.fetch;
+    try {
+      for (const [status, reason] of [[200, 'empty'], [429, 'rate_limited'], [503, 'upstream_http'], [0, 'timeout']] as const) {
+        const calls: string[] = [];
+        globalThis.fetch = (async input => {
+          calls.push(String(input));
+          if (status === 0) throw new DOMException('private upstream details', 'TimeoutError');
+          return new Response('', { status });
+        }) as typeof fetch;
+        const db = createSqliteD1();
+        await db.prepare(
+          `INSERT INTO sources (id, platform, handle, lang, trust, enabled)
+           VALUES ('x:fixture', 'x', 'fixture', 'en', 0.85, 1)`,
+        ).run();
+        const result = await pollXBatch(db, 1, Date.parse('2026-12-12T00:00:00Z'), null, undefined, 'https://mirror.example');
+        expect(result).toMatchObject({ polled: 1, degraded: 1, failures: { [reason]: 1 } });
+        expect(calls).toHaveLength(2);
+        expect(JSON.stringify(result)).not.toContain('private upstream details');
+      }
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
   test('RSSHub 429/503 falls through to syndication once (body cancelled, no retry storm) and health-aware backoff throttles the source', async () => {
     const prevFetch = globalThis.fetch;
     const base = 'http://rsshub:1200/twitter/user';
@@ -1221,7 +1246,7 @@ describe('X best-effort syndication parser & backoff', () => {
       expect(requested).toEqual(['https://mirror.example/DefiIgnas/rss']);
       expect(accepted.map(p => p.idStr)).toEqual(['212500002']);
 
-      // 3. Stale-only mirror response + failing syndication returns the stale mirror posts instead of throwing/degrading
+      // 3. Stale-only mirror response + failing syndication must not refresh source health
       requested.length = 0;
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         const url = String(input);
@@ -1235,12 +1260,13 @@ describe('X best-effort syndication parser & backoff', () => {
         return new Response('rate limited', { status: 429 });
       }) as unknown as typeof fetch;
 
-      const staleFallback = await fetchXTimelineBestEffort('DefiIgnas', 'https://mirror.example', now);
+      await expect(fetchXTimelineBestEffort('DefiIgnas', 'https://mirror.example', now)).rejects.toMatchObject({
+        failures: ['stale', 'rate_limited'],
+      });
       expect(requested).toEqual([
         'https://mirror.example/DefiIgnas/rss',
         'https://syndication.twitter.com/srv/timeline-profile/screen-name/DefiIgnas',
       ]);
-      expect(staleFallback.map(p => p.idStr)).toEqual(['212500003']);
 
       const db = createSqliteD1();
       await db
@@ -1250,12 +1276,12 @@ describe('X best-effort syndication parser & backoff', () => {
         )
         .run();
       const pollRes = await pollXBatch(db, 3, now, null, undefined, 'https://mirror.example');
-      expect(pollRes.degraded).toBe(0);
+      expect(pollRes.degraded).toBe(1);
       expect(pollRes.insertedPosts).toBe(0);
       const quietRow = await db
-        .prepare(`SELECT status, fail_count, last_seen_id FROM sources WHERE id = 'x:QuietAcct'`)
-        .first<{ status: string; fail_count: number; last_seen_id: string }>();
-      expect(quietRow).toEqual({ status: 'ok', fail_count: 0, last_seen_id: '212500003' });
+        .prepare(`SELECT status, fail_count, last_seen_id, last_ok_at FROM sources WHERE id = 'x:QuietAcct'`)
+        .first<{ status: string; fail_count: number; last_seen_id: string | null; last_ok_at: number | null }>();
+      expect(quietRow).toEqual({ status: 'degraded', fail_count: 1, last_seen_id: null, last_ok_at: null });
     } finally {
       globalThis.fetch = prevFetch;
     }

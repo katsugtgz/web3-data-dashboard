@@ -89,7 +89,7 @@ describe('Galxe Quest sunset policy', () => {
           id: 'surf:hybrid',
           source: 'Surf',
           url: 'https://hybrid.xyz/',
-          tk: '2/2',
+          tk: '3/3',
           tasks: [
             {
               title: 'Mainnet Swap',
@@ -98,6 +98,15 @@ describe('Galxe Quest sunset policy', () => {
               cost: 0,
               timeMinutes: 5,
               url: 'https://hybrid.xyz/swap',
+            },
+            {
+              title: 'Sunset redemption',
+              type: 'other',
+              status: 'OPEN',
+              cost: 0,
+              timeMinutes: null,
+              source: 'Galxe',
+              url: 'https://app.galxe.com/sunset',
             },
             {
               title: 'Legacy Galxe Sprint',
@@ -122,10 +131,10 @@ describe('Galxe Quest sunset policy', () => {
     const postSunset = applyGalxeSunsetToAirdropFeed(feed, GALXE_QUEST_END_MS);
     expect(postSunset.cards.map(c => [c.r, c.id, c.tk])).toEqual([
       [1, 'asso7878:beep', '0/1'],
-      [2, 'surf:hybrid', '1/2'],
+      [2, 'surf:hybrid', '2/3'],
     ]);
     expect(postSunset.cards[0].tasks?.[0].status).toBe('CLOSED');
-    expect(postSunset.cards[1].tasks?.map(t => t.status)).toEqual(['OPEN', 'CLOSED']);
+    expect(postSunset.cards[1].tasks?.map(t => t.status)).toEqual(['OPEN', 'OPEN', 'CLOSED']);
     expect(postSunset.counts).toEqual({ active: 2, preToken: 2 });
   });
 });

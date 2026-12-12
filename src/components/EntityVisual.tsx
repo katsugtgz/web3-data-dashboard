@@ -6,6 +6,8 @@ import {
   getCryptoVisual,
   getSourceVisual,
   isHostIconPlaceholder,
+  isRecentHostIconFailure,
+  rememberHostIconFailure,
   resolveEntityVisual,
   sanitizeImageUrl,
   type BrandPalette,
@@ -426,13 +428,15 @@ export function EntityAvatar({
     loadedUrl: null,
   });
 
-  const activeIndex = imgState.key === urlsKey ? imgState.index : 0;
+  let activeIndex = imgState.key === urlsKey ? imgState.index : 0;
+  while (activeIndex < urls.length && isRecentHostIconFailure(urls[activeIndex])) activeIndex++;
   const activeUrl = activeIndex < urls.length ? urls[activeIndex] : null;
   const isLoaded = Boolean(activeUrl && imgState.key === urlsKey && imgState.loadedUrl === activeUrl);
 
   const handleImageError = () => {
+    rememberHostIconFailure(activeUrl);
     setImgState(prev => {
-      const currentIdx = prev.key === urlsKey ? prev.index : 0;
+      const currentIdx = prev.key === urlsKey ? Math.max(activeIndex, prev.index) : activeIndex;
       return {
         key: urlsKey,
         index: advanceAvatarImageIndex(currentIdx, urls.length),

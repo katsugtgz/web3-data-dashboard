@@ -11,6 +11,8 @@ export interface CardTask {
   participation?: import('./participation').Participation;
   title: string;
   type: string;
+  /** Keep the checklist key assigned before a generic ASSO7878 network label was corrected. */
+  legacyType?: 'mainnet';
   status: string;
   cost: number;
   timeMinutes: number | null;
@@ -176,6 +178,8 @@ export interface FeedItem {
   summary: string;
   summarySource?: 'rule' | 'ai';
   links: { url: string; known: boolean }[];
+  /** URLs were scoped using per-post project evidence during normalization. */
+  linkAttribution?: 'project';
   sources: FeedSourceRef[];
   sourceCount: number;
   score: number;

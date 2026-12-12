@@ -18,6 +18,10 @@ This probes `radar-origin.json` emitted from the same resolved Vite configuratio
 
 Ages are evaluated against the data clock: 15 minutes for crypto/trending, 90 minutes for DeFi/yields/GitHub and heavy-ingest auxiliary snapshots, 6 hours for the curated Airdrops feed, 24 hours for the latest Drops content. Age beyond (not equal to) the budget is stale. A failed refresh of existing content is stale immediately; missing or invalid successful timestamps are unavailable. Legacy live payloads without refresh metadata still show their real origin and age.
 
+## Heavy-ingest inputs
+
+Run `bun scripts/check-heavy-freshness.mts https://<worker>/health` from an independent monitor or operator workstation. It checks DeFi, yields, and the three curated auxiliary snapshots against the 90-minute budget, even if aggregate `ok` is true. Exit 1 means at least one input is stale or unavailable, or the probe failed. Point it at the Worker whose ingest cadence you want to monitor. Docker uses its own SQLite database and scheduler.
+
 ## Migration / rollback
 
 Migration `0011_snapshot_attempt.sql` adds a nullable column only. Do not infer historical attempts, reset successful timestamps, or rewrite/delete rows. Local Bun startup applies existing migration tooling. **If deploying to D1 later, apply the migration before deploying the new backend or manually invoking the new heavy-ingest SQL writer.** Merging the dashboard does not require a Worker deployment. Roll back application code without dropping the column. Legacy binaries can read/write the old columns; roll forward to resume attempt telemetry.

@@ -1,3 +1,4 @@
+import { filterPublicMarkets } from '../shared/publicMarkets';
 import { describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,6 @@ import { join } from 'node:path';
 import {
   buildAirdrops,
   collectLiveTelegramPosts,
-  filterGithubSpamSection,
   finalizeSnapshotAirdrops,
   finalizeSnapshotCluster,
   fixtureFallbackNeeded,
@@ -208,31 +208,30 @@ describe('finalizeSnapshotCluster (Worker safety & link parity)', () => {
       'https://app.galxe.com/quest/alphaproto',
       'https://zealy.io/cw/alphaproto',
     ];
-    const cappedItem = finalizeSnapshotCluster(
-      {
-        id: 'c-cap',
-        project: 'AlphaProto',
-        domain: 'alphaproto.xyz',
-        chains: new Set(['Ethereum']),
-        taskTypes: new Set(['testnet', 'other']),
-        summary: 'AlphaProto testnet claim',
-        urls: new Set(manyUrls),
-        rawIpUrls: new Set(),
-        sources: [{ platform: 'feed', handle: 'airdrops_io_rss', postUrl: 'https://airdrops.io/p/1', postedAt: now }],
-        sourceIds: new Set(['feed:airdrops_io_rss']),
-        sourceHandles: new Set(['airdrops_io_rss']),
-        trustMax: 0.8,
-        firstSeen: now,
-        lastSeen: now,
-        texts: ['AlphaProto testnet claim'],
-      },
-      {
-        projectDomains: new Map([['alphaproto.xyz', 'AlphaProto']]),
-        platformDomains: new Set(['zealy.io']),
-        allKnownDomains: new Set(['alphaproto.xyz', 'zealy.io']),
-        nowMs: now,
-      },
-    );
+    const accumulator = {
+      id: 'c-cap',
+      project: 'AlphaProto',
+      domain: 'alphaproto.xyz',
+      chains: new Set(['Ethereum']),
+      taskTypes: new Set(['testnet', 'other']),
+      summary: 'AlphaProto testnet claim',
+      urls: new Set(manyUrls),
+      rawIpUrls: new Set(),
+      sources: [{ platform: 'feed', handle: 'airdrops_io_rss', postUrl: 'https://airdrops.io/p/1', postedAt: now }],
+      sourceIds: new Set(['feed:airdrops_io_rss']),
+      sourceHandles: new Set(['airdrops_io_rss']),
+      trustMax: 0.8,
+      firstSeen: now,
+      lastSeen: now,
+      texts: ['AlphaProto testnet claim'],
+    } satisfies Parameters<typeof finalizeSnapshotCluster>[0];
+    const context = {
+      projectDomains: new Map([['alphaproto.xyz', 'AlphaProto']]),
+      platformDomains: new Set(['zealy.io']),
+      allKnownDomains: new Set(['alphaproto.xyz', 'zealy.io']),
+      nowMs: now,
+    };
+    const cappedItem = finalizeSnapshotCluster(accumulator, context);
 
     expect(cappedItem.links.length).toBe(6);
     expect(cappedItem.links[0]).toEqual({ url: 'https://alphaproto.xyz/claim', known: true });
@@ -241,6 +240,9 @@ describe('finalizeSnapshotCluster (Worker safety & link parity)', () => {
     expect(cappedItem.risk.reasons).toEqual([]);
     expect(cappedItem.verifiedDomain).toBe(true);
     expect(cappedItem.taskTypes).toEqual(['testnet']);
+
+    expect(finalizeSnapshotCluster({ ...accumulator, domain: undefined }, context).verifiedDomain).toBeUndefined();
+    expect(finalizeSnapshotCluster({ ...accumulator, domain: 'unknown.example' }, context).verifiedDomain).toBe(false);
 
     // Reconciles plain-http exact https twin cleanly (no stale Insecure transport warning).
     const twinItem = finalizeSnapshotCluster(
@@ -1009,7 +1011,7 @@ describe('snapshot hardening (M-34)', () => {
     }
   });
 
-  test('filterGithubSpamSection strips arbitrage-bot spam repos from Worker markets payloads', () => {
+  test('filterPublicMarkets strips arbitrage-bot spam repos from Worker markets payloads', () => {
     const payload = {
       generatedAt: 1_796_658_022_000,
       sectors: [],
@@ -1044,9 +1046,17 @@ describe('snapshot hardening (M-34)', () => {
       ],
     } as unknown as MarketsResponse;
 
-    const cleaned = filterGithubSpamSection(payload);
+    const cleaned = filterPublicMarkets(payload);
     const gh = cleaned.sections.find(s => s.id === 'github');
     expect(gh?.rows.map(r => r.id)).toEqual(['decdn/decdn']);
+    const github = payload.sections[0];
+    const establishedBot = { cells: ['owner/arbitrage-bot', 'Rust', '1,100', '2026-12-07'] };
+    expect(filterPublicMarkets({
+      ...payload, sections: [{ ...github, rows: [...github.rows.slice(1), establishedBot] }],
+    }).sections[0].rows).toEqual([establishedBot]);
+    expect(filterPublicMarkets({
+      ...payload, sections: [{ ...github, rows: github.rows.slice(1) }],
+    }).sections[0]).toMatchObject({ id: 'github', rows: [], fetchedAt: github.fetchedAt });
   });
 });
 

@@ -14,6 +14,7 @@ import http.client
 import json
 import re
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -308,7 +309,12 @@ def _fetch(opener, url):
     """HTTPS GET with no cookie or credential header. Returns at most ``MAX_HTTP_BODY_BYTES`` of JSON."""
     headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     request = urllib.request.Request(url, headers=headers, method="GET")
-    with contextlib.closing(opener.open(request, timeout=HTTP_TIMEOUT_SECONDS)) as response:
+    try:
+        response = opener.open(request, timeout=HTTP_TIMEOUT_SECONDS)
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise
+    with contextlib.closing(response):
         status = getattr(response, "status", None)
         if status is None:
             status = response.getcode()

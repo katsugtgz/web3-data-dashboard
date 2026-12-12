@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isPublicDropNoise } from '../../shared/dropNoise';
+import { publicDropItems } from '../../shared/publicDrops';
 import { filterGamblingFeedItems } from '../../shared/gamblingFilter';
 import type { FeedItem } from '../../shared/types';
 import { createFeedSession, reconcileFeedUpdate, type FeedSort } from '../lib/feedFetch';
@@ -72,7 +72,7 @@ function useSortedFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (nextIt
           }
           const isLiveResult = res.source === 'api';
           const known = knownIdsRef.current ?? new Set<string>();
-          const cleanItems = filterGamblingFeedItems(res.body.items).filter(i=>!isPublicDropNoise(i));
+          const cleanItems = publicDropItems(filterGamblingFeedItems(res.body.items));
           const cleanBody = cleanItems === res.body.items ? res.body : { ...res.body, items: cleanItems };
           // Never label retained snapshot items as live, even during a partial
           // cursor scan. The first complete live result replaces fallback data.

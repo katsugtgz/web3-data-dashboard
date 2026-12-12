@@ -216,7 +216,7 @@ export interface TaskKeyPair {
 
 export function getCardTaskKeyPairs(
   card: Pick<Card, 'id' | 'n'>,
-  tasks: readonly { title: string; type: string }[],
+  tasks: readonly Pick<CardTask, 'title' | 'type' | 'legacyType'>[],
 ): TaskKeyPair[] {
   const primaryKeys = getTaskStorageKeys(cardStorageKey(card), tasks);
   const legacyProjectKey = cardLegacyStorageKey(card);
@@ -269,14 +269,15 @@ export function taskStorageKey(projectKey: string, taskTitle: string, taskType =
 
 export function getTaskStorageKeys(
   projectKey: string,
-  tasks: readonly { title: string; type: string }[],
+  tasks: readonly Pick<CardTask, 'title' | 'type' | 'legacyType'>[],
 ): string[] {
   const seen = new Map<string, number>();
   return tasks.map(t => {
-    const base = JSON.stringify([projectKey, t.title, t.type]);
+    const type = t.legacyType === 'mainnet' && t.type === 'testnet' ? t.legacyType : t.type;
+    const base = JSON.stringify([projectKey, t.title, type]);
     const occ = seen.get(base) ?? 0;
     seen.set(base, occ + 1);
-    return taskStorageKey(projectKey, t.title, t.type, occ);
+    return taskStorageKey(projectKey, t.title, type, occ);
   });
 }
 

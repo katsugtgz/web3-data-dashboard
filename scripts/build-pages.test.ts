@@ -1,3 +1,4 @@
+import { beep, canopy, ondo } from '../shared/test/legacyCatalog';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -39,6 +40,67 @@ describe('build-pages snapshot validation', () => {
     expect(copied.sort()).toEqual(['airdrops.json', 'feed.json', 'markets.json', 'sources.json']);
     const airdrops = await Bun.file(join(dest, 'airdrops.json')).json();
     expect(airdrops.cards.filter((c: { n: string }) => c.n === 'GIWA')).toHaveLength(1);
+  });
+
+  test('sanitizes legacy feed attribution, domain trust and chatter in the published copy', async () => {
+    const src = await makeTempDir();
+    const dest = await makeTempDir();
+    await seedValidSnapshots(src);
+    const raw = JSON.stringify({ generatedAt: 1, items: [
+      ondo,
+      { ...ondo, id: 'unknown', domain: undefined, verifiedDomain: true, links: [] },
+      { ...ondo, id: 'chatter', summary: 'hehe 🤣', links: [{ url: 'https://opensea.io', known: true }] },
+      { ...ondo, id: 'noise', summary: 'Siap-siap adu cut 😹', links: [] },
+    ] });
+    await writeFile(join(src, 'feed.json'), raw);
+    await copyAndValidateSnapshots(src, dest);
+    const result = await Bun.file(join(dest, 'feed.json')).json();
+    expect(result.items.map((i: { id: string }) => i.id)).toEqual(['ondo', 'unknown']);
+    expect(result.items[0].links).toEqual([ondo.links[0], ondo.links[1], ondo.links[4]]);
+    expect(result.items[0].sources).toEqual(ondo.sources);
+    expect(result.items[1].verifiedDomain).toBeUndefined();
+    expect(await Bun.file(join(src, 'feed.json')).text()).toBe(raw);
+  });
+
+  test('deduplicates proven aliases of the same X post while retaining a different status', async () => {
+    const src = await makeTempDir();
+    const dest = await makeTempDir();
+    await seedValidSnapshots(src);
+    const item = {
+      ...ondo,
+      sourceCount: 3,
+      sources: [
+        { platform: 'x', handle: 'first', postUrl: 'https://x.com/first/status/2129881635290329326', postedAt: 3 },
+        { platform: 'x', handle: 'alias', postUrl: 'https://twitter.com/alias/status/2129881635290329326?s=20', postedAt: 2 },
+        { platform: 'x', handle: 'other', postUrl: 'https://x.com/other/status/2129881635290329327', postedAt: 1 },
+      ],
+    };
+    await writeFile(join(src, 'feed.json'), JSON.stringify({ generatedAt: 1, items: [item] }));
+    await copyAndValidateSnapshots(src, dest);
+    const stored = await Bun.file(join(dest, 'feed.json')).json();
+    expect(stored.items[0]).toMatchObject({
+      sourceCount: 2,
+      sources: [item.sources[0], item.sources[2]],
+    });
+  });
+
+  test('repairs cached Testnet labels and closes Galxe tasks at the cutoff in Pages data', async () => {
+    const src = await makeTempDir();
+    const dest = await makeTempDir();
+    await seedValidSnapshots(src);
+    await writeFile(join(src, 'airdrops.json'), JSON.stringify({
+      cards: [beep, canopy], tge: [], counts: { active: 2, preToken: 2 }, fetchedAt: 1,
+    }));
+    const cutoff = Date.UTC(2026, 11, 6);
+    await copyAndValidateSnapshots(src, dest, cutoff - 1);
+    const card = async (id = beep.id) => {
+      const result = await Bun.file(join(dest, 'airdrops.json')).json();
+      return result.cards.find((c: { id: string }) => c.id === id);
+    };
+    expect(await card()).toMatchObject({ tk: '1/1', tasks: [{ status: 'Ongoing' }] });
+    await copyAndValidateSnapshots(src, dest, cutoff);
+    expect(await card(canopy.id)).toMatchObject({ best: { ty: 'testnet' }, taskTypes: ['testnet'] });
+    expect(await card()).toMatchObject({ tk: '0/1', tasks: [{ status: 'CLOSED' }] });
   });
 
   test('copies task refs byte for byte, JSON files only', async () => {

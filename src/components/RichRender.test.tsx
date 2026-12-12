@@ -218,6 +218,11 @@ describe('FeedCard', () => {
   const renderCard = (item: FeedItem, radarCard: Card | null = null) =>
     render(<FeedCard item={item} radarCard={radarCard} onDetails={noop} onCopyBrief={noop} onOpenRadar={noop} />);
 
+  test('hides domain verification for legacy cards without a domain', () => {
+    const html = renderCard({ ...RICH_ITEM, domain: undefined, verifiedDomain: true });
+    expect(html).not.toContain('pill-verified');
+  });
+
   test('adds offer pills, a steps preview, trust badges, the OG band, and a Details action for a rich drop', () => {
     const html = renderCard(RICH_ITEM, CARD);
 

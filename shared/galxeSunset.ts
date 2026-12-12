@@ -50,14 +50,15 @@ export function galxeQuestSunsetNote(nowMs = Date.now()): string {
 }
 
 function isPureGalxeCard(card: Card): boolean {
+  if (isGalxeSunsetUrl(card.url)) return false;
   const source = card.source?.trim().toLowerCase();
   if (source === 'galxe') return true;
   return typeof card.id === 'string' && card.id.startsWith('galxe:');
 }
 
-function isSunsetGalxeTask(task: CardTask): boolean {
-  if (task.source?.trim().toLowerCase() === 'galxe') return true;
-  return isGalxeQuestUrl(task.url);
+export function isRetiredGalxeTask(task: CardTask, nowMs: number): boolean {
+  return nowMs >= GALXE_QUEST_END_MS && !isGalxeSunsetUrl(task.url) &&
+    (task.source?.trim().toLowerCase() === 'galxe' || isGalxeQuestUrl(task.url));
 }
 
 /**
@@ -83,8 +84,10 @@ export function applyGalxeSunsetToAirdropFeed(feed: AirdropFeed, nowMs = Date.no
       continue;
     }
 
+    const retiredUrl = isGalxeQuestUrl(card.url);
     if (!Array.isArray(card.tasks) || card.tasks.length === 0) {
-      nextCards.push(card);
+      if (retiredUrl) changed = true;
+      nextCards.push(retiredUrl ? { ...card, url: null } : card);
       continue;
     }
 
@@ -92,7 +95,7 @@ export function applyGalxeSunsetToAirdropFeed(feed: AirdropFeed, nowMs = Date.no
     let openCount = 0;
     const nextTasks = card.tasks.map(task => {
       const isAlreadyClosed = task.status.trim().toUpperCase() === 'CLOSED';
-      if (!isAlreadyClosed && isSunsetGalxeTask(task)) {
+      if (!isAlreadyClosed && isRetiredGalxeTask(task, nowMs)) {
         tasksChanged = true;
         return { ...task, status: 'CLOSED' };
       }
@@ -100,7 +103,7 @@ export function applyGalxeSunsetToAirdropFeed(feed: AirdropFeed, nowMs = Date.no
       return task;
     });
 
-    if (!tasksChanged) {
+    if (!tasksChanged && !retiredUrl) {
       nextCards.push(card);
       continue;
     }
@@ -108,6 +111,8 @@ export function applyGalxeSunsetToAirdropFeed(feed: AirdropFeed, nowMs = Date.no
     changed = true;
     nextCards.push({
       ...card,
+      // Keep the old URL as task evidence only, never as the project's primary action.
+      url: retiredUrl ? null : card.url,
       tasks: nextTasks,
       tk: `${openCount}/${nextTasks.length}`,
     });
@@ -122,7 +127,7 @@ export function applyGalxeSunsetToAirdropFeed(feed: AirdropFeed, nowMs = Date.no
     counts: removed
       ? {
           active: cards.length,
-          preToken: cards.filter(c => !c.b.includes('token')).length,
+          preToken: cards.filter(c => !c.opportunity && !c.b?.includes('token')).length,
         }
       : feed.counts,
   };

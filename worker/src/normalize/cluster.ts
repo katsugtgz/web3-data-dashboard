@@ -1,3 +1,4 @@
+import { xStatusId } from '../../../shared/publicDrops';
 import { isPublicDropNoise } from '../../../shared/dropNoise';
 import type {
   AirdropFeed,
@@ -1385,6 +1386,7 @@ interface ClusterPostAgg {
    * provenance survives when one handle posts repeatedly into one cluster. */
   sourceUrlCounts: Map<string, number>;
   distinctSourceIds: Set<string>;
+  xStatusSources: Map<string, string>;
   minPostedAt: number;
   maxPostedAt: number;
   projectUrls: string[];
@@ -1686,14 +1688,14 @@ export async function queryFeed(
     const legacyIds: string[] = [];
     for (const c of clusters) {
       if (c.is_drop != null) continue;
-      const domLower = c.domain?.toLowerCase();
+      const domLower = c.domain?.trim().toLowerCase();
       if (domLower && (isNewsDomain(domLower) || LEGACY_BLOCKED_DOMAINS.has(domLower))) continue;
       legacyIds.push(c.id);
     }
     const metaDomains = [
       ...new Set(
         clusters
-          .map(c => c.domain?.toLowerCase())
+          .map(c => c.domain?.trim().toLowerCase())
           .filter((d): d is string => Boolean(d) && !isPlatformDomain(d!)),
       ),
     ];
@@ -1727,6 +1729,7 @@ export async function queryFeed(
           sourcePlatformRefs: new Map(),
           sourceUrlCounts: new Map(),
           distinctSourceIds: new Set(),
+          xStatusSources: new Map(),
           minPostedAt: row.posted_at,
           maxPostedAt: row.posted_at,
           projectUrls: [],
@@ -1747,15 +1750,18 @@ export async function queryFeed(
         if (row.posted_at > entry.maxPostedAt) entry.maxPostedAt = row.posted_at;
       }
 
-      entry.distinctSourceIds.add(row.source_id);
-
       const platform = row.platform ?? 'telegram';
       const handle = row.handle ?? 'unknown';
+      const statusId = platform === 'x' ? xStatusId(row.post_url) : undefined;
+      const firstStatusSource = statusId ? entry.xStatusSources.get(statusId) : undefined;
+      const evidenceSourceId = firstStatusSource ?? row.source_id;
+      if (statusId && !firstStatusSource) entry.xStatusSources.set(statusId, row.source_id);
+      entry.distinctSourceIds.add(evidenceSourceId);
       // Keep the newest two usable posts per handle, with one representative
       // for each enabled platform. Both are bounded in memory and taken from
       // the same query; no extra D1 reads or higher reference cap are needed.
       const firstForPlatform = FEED_SOURCE_PLATFORMS.has(platform) && !entry.sourcePlatformRefs.has(platform);
-      if (firstForPlatform || entry.sources.length < MAX_FEED_SOURCE_REFS) {
+      if (!firstStatusSource && (firstForPlatform || entry.sources.length < MAX_FEED_SOURCE_REFS)) {
         const sourceKey = `${platform}:${handle.toLowerCase()}`;
         const seenCount = entry.sourceUrlCounts.get(sourceKey) ?? 0;
         const safeUrl = seenCount < 2 ? parseSafeHttpUrl(row.post_url, { allowBareDomain: true }) : null;
@@ -1833,7 +1839,7 @@ export async function queryFeed(
                   srcs = new Set<string>();
                   entry.cleanDomainSources.set(dom, srcs);
                 }
-                srcs.add(row.source_id);
+                srcs.add(evidenceSourceId);
               }
               const xHandle = extractXHandle(u);
               if (xHandle && entry.cleanXHandles.size < 4) {
@@ -1883,7 +1889,7 @@ export async function queryFeed(
       const storedReasons = parseJsonArray<string>(c.risk_reasons);
 
       // Defensive read-time gate for legacy D1 rows stored before pipeline cleanup.
-      const domLower = c.domain?.toLowerCase();
+      const domLower = c.domain?.trim().toLowerCase();
       if (domLower && (isNewsDomain(domLower) || LEGACY_BLOCKED_DOMAINS.has(domLower))) {
         continue;
       }
@@ -2006,6 +2012,7 @@ export async function queryFeed(
         summary,
         summarySource: c.summary_source,
         links,
+        linkAttribution: 'project',
         sources: publicSourceRefs(postData),
         sourceCount: postData ? postData.distinctSourceIds.size : c.source_count,
         score: c.score,
@@ -2016,8 +2023,7 @@ export async function queryFeed(
       if (c.ticker && !MAJOR_TICKERS.has(c.ticker.toUpperCase())) item.ticker = c.ticker;
       if (cleanDomain) item.domain = cleanDomain;
 
-      // Domain trust: an item with no resolvable domain has nothing untrusted to flag.
-      item.verifiedDomain = !cleanDomain || allKnownDomains.has(cleanDomain);
+      if (cleanDomain) item.verifiedDomain = allKnownDomains.has(cleanDomain);
 
       const radar = resolveRadarCard({ project, domain: cleanDomain, ticker: item.ticker }, opts.logoIndex);
       const domainMeta = cleanDomain ? domainMetaByDomain.get(cleanDomain) : undefined;
