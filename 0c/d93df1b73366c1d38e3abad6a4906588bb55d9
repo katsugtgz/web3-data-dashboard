@@ -1,0 +1,18 @@
+README.md
+  h_cc1f32aec57e6b 25-26
+worker/src/sources/x.ts
+  h_cc1f32aec57e6b 1,168-172,283-287,440-453,463,467,612-649,655-658,664-666,670,694,701,713,721-726,728,730-731,736-741,747-748,753,846-850,852-853,856,858-859,965,967,976
+worker/test/x-freshness.test.ts
+  h_cc1f32aec57e6b 1-180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0cd93df1b73366c1d38e3abad6a4906588bb55d9",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
