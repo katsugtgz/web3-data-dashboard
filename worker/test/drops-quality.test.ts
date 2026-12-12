@@ -1837,9 +1837,9 @@ describe('D1 clustering, sliding windows, pagination, ingest verdict persistence
     expect(risk.logo).toBeUndefined();
     expect(risk.ogImage).toBe('https://rogue.app/og.png');
 
-    // No domain resolves to verified (nothing untrusted to flag).
+    // Without a domain there is no verification verdict.
     const domainless = byId.get('domainless')!;
-    expect(domainless.verifiedDomain).toBe(true);
+    expect(domainless.verifiedDomain).toBeUndefined();
     expect(domainless.domain).toBeUndefined();
     expect(domainless.logo).toBeUndefined();
 
@@ -1848,8 +1848,6 @@ describe('D1 clustering, sliding windows, pagination, ingest verdict persistence
     expect(stale.verifiedDomain).toBe(false);
     expect(stale.logo).toBeUndefined();
     expect(stale.tvlUsd).toBeUndefined();
-
-    expect(feed.items.every(i => typeof i.verifiedDomain === 'boolean')).toBe(true);
 
     // DefiLlama protocol rows lend TVL and logos by domain without claiming a Radar card id.
     const defiIndex = buildFeedLogoIndex(null, {
@@ -2035,6 +2033,25 @@ describe('D1 clustering, sliding windows, pagination, ingest verdict persistence
     const legacyFeed = await queryFeed(legacy.db, new Set(['novaprotocol.xyz']));
     expect(legacyFeed.items[0]).toMatchObject({ id: 'legacy-rich', verifiedDomain: true });
     expect(legacyFeed.items[0]!.steps).toBeUndefined();
+  });
+
+  test('counts an X status once across timeline handles and retains distinct source evidence', async () => {
+    const db = createSqliteD1();
+    const now = Date.now();
+    await db.prepare(
+      `INSERT INTO clusters (id, project, domain, chains, task_types, summary, summary_source, risk_level, risk_reasons, score, source_count, first_seen, last_seen, is_drop)
+       VALUES ('evidence', 'Sample', 'sample.xyz', '[]', '["quest"]', 'Sample quest opens', 'rule', 'ok', '[]', 1.0, 3, ?1, ?1, 1)`,
+    ).bind(now).run();
+    for (const [handle, status] of [['alpha', '2129881635290329326'], ['beta', '2129881635290329326'], ['gamma', '2129881635290329327']]) {
+      await db.prepare(`INSERT INTO sources (id, platform, handle, lang, trust, enabled)
+        VALUES (?1, 'x', ?2, 'en', 0.8, 1)`).bind(`x:${handle}`, handle).run();
+      await db.prepare(`INSERT INTO posts (id, source_id, post_url, posted_at, text, urls, cluster_id, created_at)
+        VALUES (?1, ?2, ?3, ?4, 'Sample quest opens', '["https://sample.xyz/quest"]', 'evidence', ?4)`)
+        .bind(`x:${handle}:${status}`, `x:${handle}`, `https://x.com/${handle}/status/${status}`, now).run();
+    }
+    const feed = await queryFeed(db, new Set(['sample.xyz']));
+    expect(feed.items[0]).toMatchObject({ id: 'evidence', sourceCount: 2 });
+    expect(feed.items[0].sources.map(ref => ref.handle)).toEqual(['alpha', 'gamma']);
   });
 
   test('L2: ingest strips every retired registry warning from a legacy row and keeps only real warn reasons', async () => {

@@ -1,3 +1,5 @@
+import { beep } from '../../shared/test/legacyCatalog';
+import { publicAirdrops } from '../../shared/publicAirdrops';
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import legacy from '../../worker/test/fixtures/participation/solana-mobile-legacy.json';
@@ -42,4 +44,12 @@ test('Cards, compact and detail show identical decision facts for the historical
       expect(html).toContain(text);
     expect(html).not.toContain('$10');
   }
+});
+
+test('an ended Galxe quest cannot be opened as the primary task', () => {
+  const feed = { cards: [beep], tge: [], counts: { active: 1, preToken: 1 }, fetchedAt: 1 };
+  const card = publicAirdrops(feed, Date.UTC(2026, 11, 6)).cards.find(c => c.id === beep.id)!;
+  const html = renderToStaticMarkup(<ProjectCard {...common} card={card} />);
+  expect(html).not.toContain('Open task');
+  expect(html).toContain('Details');
 });

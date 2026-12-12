@@ -1,3 +1,4 @@
+import { normalizeAssoTestnetCard } from './assoTaskTypes';
 import { DIGEST_RE } from './dropNoise';
 // Only a maintained, reviewed issuer campaign may promote a discovery post.
 // A name, task keyword, Telegram bot, or redirect destination is never an issuer credential.
@@ -12,6 +13,8 @@ export interface Opportunity {
   evidenceUrl: string;
   sourcePost: string | null;
   reviewedAt: string;
+  /** Exclusive publication cutoff (ms). Older catalogs omit it. */
+  cutoffMs?: number;
   eligibility: string | null;
   region: string | null;
   durationDays: number | null;
@@ -29,7 +32,7 @@ export interface Campaign {
   type: string;
   // Absolute upper bound for displaying reviewed terms, even for undated offers.
   reviewBy: string;
-  terms: Omit<Opportunity, 'sourcePost'>;
+  terms: Omit<Opportunity, 'sourcePost' | 'cutoffMs'>;
   signals: RegExp;
   reviewedPost?: string;
   digestItem?: string;
@@ -193,7 +196,14 @@ function campaignCutoff(c: Campaign): number {
 const cutoffByCardId = new Map(CAMPAIGNS.map(c => ['opportunity:' + c.id, campaignCutoff(c)]));
 
 function cardCutoff(card: Card): number {
-  return card.id ? cutoffByCardId.get(card.id) ?? Infinity : Infinity;
+  if (!card.id?.startsWith('opportunity:')) return Infinity;
+  const published = card.opportunity?.cutoffMs;
+  const cutoff = typeof published === 'number' && Number.isSafeInteger(published) && published > 0
+    ? published
+    : cutoffByCardId.get(card.id) ?? Infinity;
+  const deadline = card.opportunity?.deadline ?? card.deadline;
+  const expires = typeof deadline === 'string' ? Date.parse(deadline) : NaN;
+  return Number.isFinite(expires) ? Math.min(cutoff, expires) : cutoff;
 }
 
 export function isOpportunityCardCurrent(card: Card, now: number): boolean {
@@ -271,12 +281,13 @@ export function withOpportunities(
       // Preserve first-match semantics for legacy snapshots with duplicate IDs.
       if (!priorCards.has(card.id)) priorCards.set(card.id, card);
     } else {
-      cards.push(card);
+      cards.push(normalizeAssoTestnetCard(card));
     }
   }
   for (const c of registry) {
     const t = c.terms;
-    if (now < Date.parse(t.reviewedAt) || !(now < campaignCutoff(c))) continue;
+    const cutoffMs = campaignCutoff(c);
+    if (now < Date.parse(t.reviewedAt) || !(now < cutoffMs)) continue;
     const old = priorCards.get('opportunity:' + c.id);
     const observed = latest.get(c.id);
     const prior = old?.opportunity?.sourcePost;
@@ -306,7 +317,7 @@ export function withOpportunities(
       source: t.issuer,
       description: c.summary,
       verifiedDomain: true,
-      opportunity: { ...t, sourcePost },
+      opportunity: { ...t, sourcePost, cutoffMs },
       ...(t.deadline ? { deadline: t.deadline } : {}),
     });
   }

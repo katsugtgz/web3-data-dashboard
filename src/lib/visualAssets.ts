@@ -2541,6 +2541,24 @@ const HOST_ICON_BLOCKED_DOMAINS = new Set([
 ]);
 
 const HOST_ICON_URL_PREFIX = 'https://www.google.com/s2/favicons?domain=';
+const HOST_ICON_FAILURE_TTL_MS = 10 * 60_000;
+const MAX_FAILED_HOST_ICONS = 128;
+const hostIconFailures = new Map<string, number>();
+
+export function rememberHostIconFailure(url: string | null): void {
+  if (!url?.startsWith(HOST_ICON_URL_PREFIX)) return;
+  hostIconFailures.delete(url);
+  if (hostIconFailures.size >= MAX_FAILED_HOST_ICONS) {
+    const oldest = hostIconFailures.keys().next().value;
+    if (oldest !== undefined) hostIconFailures.delete(oldest);
+  }
+  hostIconFailures.set(url, Date.now() + HOST_ICON_FAILURE_TTL_MS);
+}
+
+export function isRecentHostIconFailure(url: string): boolean {
+  return (hostIconFailures.get(url) ?? 0) > Date.now();
+}
+
 // Google answers unknown and dead domains with its own 16x16 globe as a valid PNG,
 // so the browser fires load, not error. Anything smaller than this counts as a failed load.
 const HOST_ICON_MIN_EDGE_PX = 32;

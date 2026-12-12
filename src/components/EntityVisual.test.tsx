@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { advanceAvatarImageIndex } from '../lib/visualAssets';
+import { advanceAvatarImageIndex, rememberHostIconFailure } from '../lib/visualAssets';
 import {
   ChainBadge,
   CryptoTickerPill,
@@ -71,6 +71,19 @@ describe('EntityAvatar', () => {
     expect(html).toContain('<svg');
     expect(html).toContain('QF');
     expect(html).not.toContain('<img');
+  });
+
+  test('uses the inline fallback on remount after a host favicon fails', () => {
+    const domain = 'failed-favicon.example';
+    const url = `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+    const render = () => renderToStaticMarkup(<EntityAvatar name="Fixture" domain={domain} />);
+    expect(render()).toContain('<img');
+    rememberHostIconFailure(url);
+    expect(render()).not.toContain('<img');
+    expect(render()).toContain('<svg');
+    const direct = 'https://images.asksurf.ai/fixture.png';
+    rememberHostIconFailure(direct);
+    expect(renderToStaticMarkup(<EntityAvatar name="Fixture" domain={domain} src={direct} />)).toContain(direct);
   });
 
   test('renders safe lazy no-referrer <img> over inline SVG fallback when upstream URL exists', () => {

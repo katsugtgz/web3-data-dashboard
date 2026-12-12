@@ -1,7 +1,7 @@
 import { withOpportunities, discoverObservations, type Observation } from '../shared/opportunities';
 import { applyGalxeSunsetToAirdropFeed } from '../shared/galxeSunset';
 import { withOfficialTestnets } from '../shared/officialTestnets';
-import { isPublicDropNoise } from '../shared/dropNoise';
+import { publicDropItems } from '../shared/publicDrops';
 import { filterPublicMarkets, isPublicMarketSectionId } from '../shared/publicMarkets';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import type {
@@ -66,7 +66,6 @@ import {
   fetchCryptoSection,
   fetchGithubSection,
   fetchTrendingSection,
-  isSpamGithubRepo,
   normalizeDefiProtocols,
   normalizeDefiYields,
 } from '../worker/src/sources/markets';
@@ -157,10 +156,6 @@ export function fixtureFallbackNeeded(
   return channelPosts.size === 0;
 }
 
-function dropNoiseFilter(items: FeedItem[]): FeedItem[] {
-  return items.some(isPublicDropNoise) ? items.filter(i => !isPublicDropNoise(i)) : items;
-}
-
 /** Keep safe live items first. Only read the committed fallback if none survive the public policy. */
 export async function selectFeedOutput(
   liveFeed: FeedResponse,
@@ -168,14 +163,14 @@ export async function selectFeedOutput(
   readPrior = readExistingFeed,
 ): Promise<FeedResponse> {
   if (liveChannelsSucceeded > 0 && Array.isArray(liveFeed.items) && liveFeed.items.length > 0) {
-    const cleanLiveItems = dropNoiseFilter(filterGamblingFeedItems(liveFeed.items));
+    const cleanLiveItems = publicDropItems(filterGamblingFeedItems(liveFeed.items));
     if (cleanLiveItems.length > 0) {
       return cleanLiveItems === liveFeed.items ? liveFeed : { ...liveFeed, items: cleanLiveItems };
     }
   }
   const existingFeed = await readPrior();
   if (existingFeed && Array.isArray(existingFeed.items) && existingFeed.items.length > 0) {
-    const cleanPriorItems = dropNoiseFilter(filterGamblingFeedItems(existingFeed.items));
+    const cleanPriorItems = publicDropItems(filterGamblingFeedItems(existingFeed.items));
     if (cleanPriorItems.length > 0) {
       return cleanPriorItems === existingFeed.items ? existingFeed : { ...existingFeed, items: cleanPriorItems };
     }
@@ -512,30 +507,6 @@ export async function refreshStaleWorkerMarkets(
   return { ...payload, generatedAt, sections };
 }
 
-/**
- * Strips spam arbitrage-bot / drainer repos from a `github` MarketSection even
- * when `WORKER_URL` serves a pre-PR-#49 payload, keeping the snapshot clean.
- */
-export function filterGithubSpamSection(payload: MarketsResponse): MarketsResponse {
-  let changed = false;
-  const sections = payload.sections.map(section => {
-    if (section.id !== 'github' || !Array.isArray(section.rows)) return section;
-    const rows = section.rows.filter(row => {
-      const fullName = typeof row.id === 'string' && row.id ? row.id : (row.cells[0] ?? '');
-      const rawStars = row.sortValues?.[2];
-      const stars =
-        typeof rawStars === 'number' && Number.isFinite(rawStars)
-          ? rawStars
-          : Number(String(row.cells[2] ?? '0').replace(/,/g, '')) || 0;
-      return !isSpamGithubRepo({ full_name: fullName, stargazers_count: stars });
-    });
-    if (rows.length === section.rows.length) return section;
-    changed = true;
-    return { ...section, rows };
-  });
-  return changed ? { ...payload, sections } : payload;
-}
-
 async function buildMarkets(
   protocolsRawPromise?: Promise<unknown>,
 ): Promise<MarketsResponse | null> {
@@ -548,7 +519,7 @@ async function buildMarkets(
       if (res.ok) {
         const parsed: unknown = await res.json();
         if (isValidMarketsPayload(parsed)) {
-          return filterGithubSpamSection(filterPublicMarkets(await refreshStaleWorkerMarkets(parsed, { nowMs })));
+          return filterPublicMarkets(await refreshStaleWorkerMarkets(parsed, { nowMs }));
         }
         console.warn('Worker markets payload invalid, using local fallback');
       }
@@ -590,7 +561,7 @@ async function buildMarkets(
   const sections = defiSec
     ? merged.sections.map(s => (s.id === 'yields' ? enrichYieldRowIcons(s, defiSec) : s))
     : merged.sections;
-  return filterGithubSpamSection(filterPublicMarkets({ generatedAt: nowMs, sections, sectors: merged.sectors }));
+  return filterPublicMarkets({ generatedAt: nowMs, sections, sectors: merged.sectors });
 }
 
 /** Matches Worker parseDropPost's guard: ticker fallback applies only when no projectDomain is present. */
@@ -699,7 +670,7 @@ export function finalizeSnapshotCluster(
   const rawIpUrlsList = [...acc.rawIpUrls].sort((a, b) => a.localeCompare(b));
   const chainsList = [...acc.chains].sort((a, b) => a.localeCompare(b));
   const texts = [...acc.texts].sort((a, b) => a.localeCompare(b));
-  const domLower = acc.domain?.toLowerCase();
+  const domLower = acc.domain?.trim().toLowerCase();
   const cleanDomain = domLower && !isPlatformDomain(domLower) ? domLower : undefined;
 
   const domainSourceCounts = new Map<string, number>();
@@ -773,7 +744,6 @@ export function finalizeSnapshotCluster(
     { project: acc.project, domain: acc.domain, ticker: acc.ticker, riskLevel: safety.level },
     ctx.logoIndex,
   );
-  const verifiedDomain = !acc.domain || ctx.allKnownDomains.has(acc.domain.toLowerCase());
   return {
     id: acc.id,
     project: acc.project,
@@ -785,13 +755,14 @@ export function finalizeSnapshotCluster(
     summary: acc.summary,
     summarySource: 'rule',
     links,
+    linkAttribution: 'project',
     sources: [...acc.sources]
       .sort((a, b) => b.postedAt - a.postedAt || a.postUrl.localeCompare(b.postUrl))
       .slice(0, 10),
     sourceCount: acc.sourceIds.size,
     score,
     risk: safety as { level: RiskLevel; reasons: string[] },
-    verifiedDomain,
+    ...(cleanDomain ? { verifiedDomain: ctx.allKnownDomains.has(cleanDomain) } : {}),
     ...(acc.surf ? { surf: acc.surf } : {}),
     firstSeen: acc.firstSeen,
     lastSeen: acc.lastSeen,
@@ -828,7 +799,7 @@ async function buildDropsAndSources(
           Array.isArray(sources) &&
           sources.length > 0
         ) {
-          const cleanItems = filterGamblingFeedItems(feed.items);
+          const cleanItems = publicDropItems(filterGamblingFeedItems(feed.items));
           if (cleanItems.length > 0) {
             return {
               feed: cleanItems === feed.items ? feed : { ...feed, items: cleanItems },

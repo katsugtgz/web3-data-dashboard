@@ -1,3 +1,5 @@
+import { normalizeAssoTestnetCard } from '../../shared/assoTaskTypes';
+import { canopy } from '../../shared/test/legacyCatalog';
 import { describe, expect, test } from 'bun:test';
 import type { Card } from '../../shared/types';
 import {
@@ -294,4 +296,15 @@ describe('migrateLegacySheetIds (PRRT_kwDOV0YtbM67w6DY)', () => {
     expect(res.saved).toEqual(saved);
     expect(res.doneTasks).toEqual(doneTasks);
   });
+});
+
+test('correcting a Testnet label preserves saved checklist progress and toggles', () => {
+  const original = getCardTaskKeyPairs(canopy, canopy.tasks!)[0];
+  const corrected = normalizeAssoTestnetCard(canopy);
+  const pair = getCardTaskKeyPairs(corrected, corrected.tasks!)[0];
+  const done = new Set([original.primary]);
+  expect(isTaskKeyDone(done, pair)).toBe(true);
+  const cleared = toggleStorageEntry(done, pair.primary, pair.legacy ?? undefined);
+  expect(cleared.size).toBe(0);
+  expect(toggleStorageEntry(cleared, pair.primary)).toEqual(done);
 });

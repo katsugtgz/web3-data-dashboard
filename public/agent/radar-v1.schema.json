@@ -332,6 +332,7 @@
                 }
               },
               "task_types": {
+                "description": "Known public catalog task types. List and show may contain additional string labels.",
                 "type": "array",
                 "items": {
                   "type": "string"

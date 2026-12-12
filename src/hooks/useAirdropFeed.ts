@@ -1,7 +1,6 @@
+import { publicAirdrops } from '../../shared/publicAirdrops';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyGalxeSunsetToAirdropFeed } from '../../shared/galxeSunset';
-import { earliestOpportunityCutoff, isOpportunityCardCurrent, pruneExpiredOpportunities, withOpportunities } from '../../shared/opportunities';
-import { withOfficialTestnets } from '../../shared/officialTestnets';
+import { earliestOpportunityCutoff, isOpportunityCardCurrent, pruneExpiredOpportunities } from '../../shared/opportunities';
 import type { AirdropFeed, Card } from '../../shared/types';
 import { getJson } from '../lib/api';
 import { createPollLifecycle, type PollMode } from '../lib/polling';
@@ -87,7 +86,7 @@ export function useAirdropFeed(onCardsChange?: (cards: readonly Card[]) => void,
           hasLiveRef.current = res.source === 'api';
           etagRef.current = res.etag;
           const now = Date.now();
-          const sanitized = applyGalxeSunsetToAirdropFeed(withOpportunities(withOfficialTestnets(res.body), [], now), now);
+          const sanitized = publicAirdrops(res.body, now);
           publishFeed(sanitized);
           setIsLiveApi(res.source === 'api');
         }

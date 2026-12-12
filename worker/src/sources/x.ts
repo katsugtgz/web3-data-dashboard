@@ -569,6 +569,23 @@ export async function resolveTcoUrlsInPosts(
   return posts;
 }
 
+type XFailure = 'empty' | 'stale' | 'rate_limited' | 'upstream_http' | 'timeout' | 'transport' | 'processing';
+
+class XTimelineError extends Error {
+  constructor(readonly failures: readonly XFailure[]) {
+    super('X endpoints unavailable');
+  }
+}
+
+function httpFailure(status: number): XFailure {
+  return status === 429 ? 'rate_limited' : 'upstream_http';
+}
+
+function transportFailures(error: unknown): readonly XFailure[] {
+  if (error instanceof XTimelineError) return error.failures;
+  return [error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'transport'];
+}
+
 /** Fetches one mirror's RSS with manual redirect validation and mirror-host filtering. */
 async function fetchMirrorTimeline(
   base: string,
@@ -599,9 +616,10 @@ async function fetchMirrorTimeline(
     res = candidate;
     break;
   }
-  if (!res?.ok) {
-    await res?.body?.cancel();
-    return null;
+  if (!res) return null;
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new XTimelineError([httpFailure(res.status)]);
   }
   const body = await res.text();
   if (res.url) {
@@ -634,16 +652,23 @@ export async function fetchXTimelineBestEffort(
         .map(i => DEFAULT_X_MIRROR_BASES[(handleHash(handle) + i) % DEFAULT_X_MIRROR_BASES.length])
         .filter((b, i, arr) => arr.indexOf(b) === i);
 
-  let staleMirrorPosts: ParsedXPost[] | null = null;
+  const failures = new Set<XFailure>();
+  const recentPosts = (posts: ParsedXPost[]) => {
+    const recent = posts.filter(p => p.postedAt >= cutoffMs);
+    if (recent.length === 0) failures.add(posts.length === 0 ? 'empty' : 'stale');
+    return recent;
+  };
   for (const base of bases) {
     try {
       const result = await fetchMirrorTimeline(base, handle, nowMs);
-      if (!result || result.posts.length === 0) continue;
-      const fresh = result.posts.some(p => p.postedAt >= cutoffMs);
-      if (fresh) return result.posts.filter(p => p.postedAt >= cutoffMs);
-      if (!staleMirrorPosts) staleMirrorPosts = result.posts;
-    } catch {
-      // Mirror unavailable; try the next instance.
+      if (!result) {
+        failures.add('transport');
+        continue;
+      }
+      const posts = recentPosts(result.posts);
+      if (posts.length > 0) return posts;
+    } catch (error) {
+      for (const reason of transportFailures(error)) failures.add(reason);
     }
   }
 
@@ -656,20 +681,17 @@ export async function fetchXTimelineBestEffort(
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (res.ok) {
-      const body = await res.text();
-      if (body.trim()) {
-        const parsed = parseNextDataTimeline(body, handle, nowMs);
-        if (parsed.length > 0) return parsed;
-      }
+      const posts = recentPosts(parseNextDataTimeline(await res.text(), handle, nowMs));
+      if (posts.length > 0) return posts;
     } else {
+      failures.add(httpFailure(res.status));
       await res.body?.cancel();
     }
-  } catch {
-    // Expected failure on X syndication endpoint; degrade cleanly
+  } catch (error) {
+    for (const reason of transportFailures(error)) failures.add(reason);
   }
 
-  if (staleMirrorPosts) return staleMirrorPosts;
-  throw new Error(`X endpoints unavailable for @${handle}`);
+  throw new XTimelineError([...failures]);
 }
 
 interface XSourceRow {
@@ -687,6 +709,7 @@ export interface XPollSummary {
   insertedPosts: number;
   degraded: number;
   ingestedResults: IngestPostResult[];
+  failures?: Partial<Record<XFailure, number>>;
 }
 
 function compareSnowflakeIds(a: string, b: string): number {
@@ -704,7 +727,7 @@ async function pollSingleXSource(
   nowMs: number,
   fetcher: (handle: string, nowMs?: number) => Promise<ParsedXPost[]>,
   tcoBudget?: TcoResolveBudget,
-): Promise<{ insertedPosts: number; degraded: boolean; ingestedResults: IngestPostResult[] }> {
+): Promise<{ insertedPosts: number; failures: readonly XFailure[]; ingestedResults: IngestPostResult[] }> {
   const cutoffMs = nowMs - FOURTEEN_DAYS_MS;
   const maxAllowedTs = nowMs + MAX_FUTURE_SKEW_MS;
   let committedId = src.last_seen_id ?? '';
@@ -712,7 +735,8 @@ async function pollSingleXSource(
   try {
     const posts = await fetcher(src.handle, nowMs);
     const validPosts = posts.filter(p => Number.isFinite(p.postedAt) && p.postedAt <= maxAllowedTs);
-    if (validPosts.length === 0) throw new Error(`0 tweets parsed for @${src.handle}`);
+    if (validPosts.length === 0) throw new XTimelineError(['empty']);
+    if (!validPosts.some(p => p.postedAt >= cutoffMs)) throw new XTimelineError(['stale']);
 
     let maxSeen = src.last_seen_id ?? '';
     const newPosts = validPosts.filter(p => {
@@ -829,9 +853,9 @@ async function pollSingleXSource(
       .bind(src.id, finalSeen || src.last_seen_id, nowMs)
       .run();
 
-    return { insertedPosts: ingestedResults.length, degraded: false, ingestedResults };
+    return { insertedPosts: ingestedResults.length, failures: [], ingestedResults };
   } catch (err) {
-    console.error(`x-poll-error:${src.id}`, err);
+    const failures: readonly XFailure[] = err instanceof XTimelineError ? err.failures : ['processing'];
     const backoff = computeXBackoff(src.fail_count ?? 0, src.first_fail_at ?? null, nowMs);
     await db
       .prepare(
@@ -854,7 +878,7 @@ async function pollSingleXSource(
       )
       .bind(src.id, nowMs, backoff.failCount, backoff.firstFailAt, backoff.status, backoff.nextPollAt, committedId || null)
       .run();
-    return { insertedPosts: ingestedResults.length, degraded: true, ingestedResults };
+    return { insertedPosts: ingestedResults.length, failures, ingestedResults };
   }
 }
 
@@ -888,8 +912,7 @@ export async function pollXBatch(
   let platformDomains: Set<string> | undefined;
   try {
     ({ projectDomains, platformDomains } = await loadKnownDomains(db, nowMs));
-  } catch (err) {
-    console.error('x-poll-error:loadKnownDomains', err);
+  } catch {
     await Promise.all(
       sources.map(src =>
         db
@@ -898,7 +921,7 @@ export async function pollXBatch(
           .run(),
       ),
     );
-    return { polled: sources.length, insertedPosts: 0, degraded: sources.length, ingestedResults: [] };
+    return { polled: sources.length, insertedPosts: 0, degraded: sources.length, ingestedResults: [], failures: { processing: sources.length } };
   }
   const surfIndex = buildSurfIndex(surfFeed);
   const parseCtx: ParseContext = { knownDomains: projectDomains };
@@ -921,9 +944,8 @@ export async function pollXBatch(
             effectiveFetcher,
             tcoBudget,
           );
-        } catch (err) {
-          console.error(`x-poll-error:${src.id}`, err);
-          return { insertedPosts: 0, degraded: true, ingestedResults: [] };
+        } catch {
+          return { insertedPosts: 0, failures: ['processing'] as const, ingestedResults: [] };
         }
       }),
     )
@@ -931,12 +953,14 @@ export async function pollXBatch(
 
   let insertedPosts = 0;
   let degraded = 0;
+  const failures: NonNullable<XPollSummary['failures']> = {};
   const ingestedResults: IngestPostResult[] = [];
   for (const o of outcomes) {
     insertedPosts += o.insertedPosts;
-    if (o.degraded) degraded++;
+    if (o.failures.length > 0) degraded++;
+    for (const reason of o.failures) failures[reason] = (failures[reason] ?? 0) + 1;
     ingestedResults.push(...o.ingestedResults);
   }
 
-  return { polled: sources.length, insertedPosts, degraded, ingestedResults };
+  return { polled: sources.length, insertedPosts, degraded, ingestedResults, ...(degraded ? { failures } : {}) };
 }

@@ -12,11 +12,11 @@ interface Props {
  * signals stay in the separate Warn/Risk badge.
  */
 export function DomainPill({ verified, domain }: Props) {
-  if (verified === undefined || verified === null) return null;
+  if (verified == null || !domain?.trim()) return null;
 
   if (verified) {
     return (
-      <span className="badge pill-verified" title={domain ? `Domain verified: ${domain}` : 'Project domain verified'}>
+      <span className="badge pill-verified" title={`Domain verified: ${domain}`}>
         <ShieldCheckIcon size={11} />
         <span>Verified</span>
       </span>
@@ -26,11 +26,7 @@ export function DomainPill({ verified, domain }: Props) {
   return (
     <span
       className="badge pill-unverified"
-      title={
-        domain
-          ? `Domain not verified yet: ${domain}. This is a note, not a security alert.`
-          : 'Project domain not verified yet. This is a note, not a security alert.'
-      }
+      title={`Domain not verified yet: ${domain}. This is a note, not a security alert.`}
     >
       <GlobeIcon size={11} />
       <span>Unverified</span>

@@ -1,7 +1,9 @@
-import { BADGES, TASK_TYPES, TYPES } from '../shared/constants';
+import { normalizeAssoTestnetCard } from '../shared/assoTaskTypes';
 import { applyGalxeSunsetToAirdropFeed } from '../shared/galxeSunset';
 import { filterGamblingAirdropFeed } from '../shared/gamblingFilter';
 import { withOfficialTestnets } from '../shared/officialTestnets';
+import { pruneExpiredOpportunities } from '../shared/opportunities';
+import { AIRDROP_TASK_TYPES, BADGES, TYPES } from '../shared/constants';
 import type { AirdropFeed, Card } from '../shared/types';
 import { publicUrl, ReadError, type Page, type Read } from './browse/transport';
 
@@ -21,7 +23,7 @@ export const context = {
     releases: REPO + '/releases',
   },
   project_types: TYPES,
-  task_types: TASK_TYPES,
+  task_types: AIRDROP_TASK_TYPES,
   badges: BADGES,
   commands: [
     'radar context --json',
@@ -86,7 +88,10 @@ function decode(p: Page, nowMs: number): AirdropFeed {
       !value.cards.every(usable)
     )
       throw Error();
-    return applyGalxeSunsetToAirdropFeed(withOfficialTestnets(filterGamblingAirdropFeed(value)), nowMs);
+    // An installed CLI may predate the catalog. Never rebuild its offers from the binary.
+    const feed = withOfficialTestnets(filterGamblingAirdropFeed(value));
+    const current = pruneExpiredOpportunities(feed, nowMs);
+    return applyGalxeSunsetToAirdropFeed({ ...current, cards: current.cards.map(normalizeAssoTestnetCard) }, nowMs);
   } catch {
     throw new ReadError('invalid_data', 'Invalid airdrop catalog');
   }

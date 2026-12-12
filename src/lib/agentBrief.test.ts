@@ -1,3 +1,4 @@
+import { canopy, ondo } from '../../shared/test/legacyCatalog';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,6 +53,41 @@ describe('agentBrief generator', () => {
       lastSeen: Date.now(),
     };
     expect(buildBrief(riskItem, profile)).toBeNull();
+  });
+
+  test('scopes legacy mixed-project links in the UI and brief without losing supporting links', () => {
+    const brief = buildBrief(ondo, profile);
+    expect(brief).not.toContain('bluwhale.com');
+    expect(brief).not.toContain('edgex.exchange');
+    expect(brief).toContain('ondo.foundation');
+    expect(brief).toContain(ondo.sources[0].postUrl);
+    expect(brief).toContain('https://airdrops.io/ondo-perps');
+  });
+
+  test('omits closed quests and their URLs from briefs while retaining live redemption', () => {
+    const quest = 'https://app.galxe.com/quest/sample/GC123';
+    const sunset = 'https://app.galxe.com/sunset';
+    const card: Card = {
+      r: 1, id: 'asso7878:sample', n: 'Sample', t: null, g: 'C', b: [], img: '', f: 'Unknown',
+      tk: '1/2', h: 0, u: 'today', fit: [], best: { n: 'Retired Quest', ty: 'quest', c: 'Free', m: 'Unknown' },
+      sc: 10, sub: [1, 1, null], url: quest, tasks: [
+        { title: 'Retired Quest', type: 'quest', status: 'CLOSED', cost: 0, timeMinutes: null, url: quest },
+        { title: 'Review redemption', type: 'other', status: 'OPEN', cost: 0, timeMinutes: null, url: sunset },
+      ],
+    };
+    const brief = buildBrief(card, profile);
+    expect(brief).not.toContain('Retired Quest');
+    expect(brief).not.toContain(quest);
+    expect(brief).toContain('Review redemption');
+    expect(brief).toContain(sunset);
+    expect(buildBrief({ ...card, tasks: card.tasks?.slice(0, 1) }, profile)).not.toContain('Retired Quest');
+  });
+
+  test('labels legacy ASSO7878 testnet steps by their network in the brief', () => {
+    const brief = buildBrief(canopy, profile);
+    expect(brief).toContain('# Task: Canopy — testnet');
+    expect(brief).toContain('Wallet setup (testnet');
+    expect(brief).not.toContain('(mainnet');
   });
 
   test('keeps curated tasks human-only, isolates their URLs, and reports cost accurately', () => {

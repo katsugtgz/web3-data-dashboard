@@ -5,7 +5,8 @@
 ## First visit
 1. Read the [CLI guide](https://katsugtgz.github.io/web3-data-dashboard/agent/cli.md). Without the CLI, open the [filtered Drops dashboard](https://katsugtgz.github.io/web3-data-dashboard/#drops) in a browser.
 2. Run `radar airdrops list --json` for the filtered catalog, then `radar airdrops show <id> --json` for one card and its source URL. Do not use upstream feed or snapshot URLs as discovery endpoints.
-3. Read the source. Cite its final URL, observation time and a short excerpt. Separate what the source actually says from what the catalog says. Stop at login, wallet, signatures or payment.
+3. Use `radar context --json` for known catalog task types. List and show preserve the task labels on each card.
+4. Read the source. Cite its final URL, observation time and a short excerpt. Separate what the source actually says from what the catalog says. Stop at login, wallet, signatures or payment.
 
 ## References
 - [Version 1 CLI JSON contract](https://katsugtgz.github.io/web3-data-dashboard/agent/radar-v1.schema.json)

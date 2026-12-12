@@ -1,4 +1,7 @@
+import { normalizeAssoTestnetCard } from '../../shared/assoTaskTypes';
+import { GALXE_QUEST_END_MS, isGalxeQuestUrl, isRetiredGalxeTask } from '../../shared/galxeSunset';
 import type { AgentProfile, Card, FeedItem } from '../../shared/types';
+import { publicDropSources } from '../../shared/publicDrops';
 import type { TaskStep } from '../../shared/taskContract';
 import {
   buildFeedMeta,
@@ -226,9 +229,9 @@ function buildStepsForFeedItem(item: FeedItem): string[] {
 }
 
 /** Curated task descriptions have no safe-to-automate contract. */
-function buildStepsForCard(card: Card): string[] {
+function buildStepsForCard(card: Card, openTasks: NonNullable<Card['tasks']>): string[] {
   const tasks = card.tasks?.length
-    ? card.tasks
+    ? openTasks
     : [
         {
           title: card.best.n,
@@ -237,6 +240,7 @@ function buildStepsForCard(card: Card): string[] {
           timeMinutes: null,
         },
       ];
+  if (!tasks.length) return ['- No open curated tasks.'];
   return tasks.map((t, i) => {
     const cleanType = sanitizeBriefText(t.type || '');
     const timeLabel =
@@ -353,7 +357,7 @@ export function buildUnverifiedBrief(item: FeedItem | Card, profile: AgentProfil
     const reportedStepLines = buildReportedStepLines(item);
     const seenSources = new Set<string>();
     const sources: string[] = [];
-    for (const s of item.sources) {
+    for (const s of publicDropSources(item.sources)) {
       const safeUrl = sanitizeSourceUrl(s.postUrl);
       const cleanPlatform = sanitizeBriefText(s.platform) || 'source';
       const cleanHandle = sanitizeBriefText(s.handle);
@@ -414,6 +418,7 @@ export function buildUnverifiedBrief(item: FeedItem | Card, profile: AgentProfil
     return lines.join('\n');
   }
 
+  item = normalizeAssoTestnetCard(item);
   const project = sanitizeBriefText(item.n) || 'Web3 Project';
   const rawTaskTypes = item.taskTypes?.length ? item.taskTypes : [item.best.ty ?? ''];
   const cleanTaskTypes = rawTaskTypes.map(t => sanitizeBriefText(t ?? '')).filter(Boolean);
@@ -425,14 +430,25 @@ export function buildUnverifiedBrief(item: FeedItem | Card, profile: AgentProfil
       .filter(Boolean)
       .join(', ') || 'Not specified';
   const linkSet = new Set<string>();
+  const now = Date.now();
+  const closedLinks = new Set<string>();
+  const openTasks = (item.tasks ?? []).filter(task => {
+    const closed = task.status.trim().toUpperCase() === 'CLOSED' || isRetiredGalxeTask(task, now);
+    const url = closed ? normalizeExternalUrl(task.url) : null;
+    if (url) closedLinks.add(url);
+    return !closed;
+  });
   const normalizedCardUrl = normalizeExternalUrl(item.url);
-  if (normalizedCardUrl) linkSet.add(normalizedCardUrl);
-  for (const t of item.tasks ?? []) {
+  if (normalizedCardUrl && !closedLinks.has(normalizedCardUrl) &&
+      !(now >= GALXE_QUEST_END_MS && isGalxeQuestUrl(normalizedCardUrl))) {
+    linkSet.add(normalizedCardUrl);
+  }
+  for (const t of openTasks) {
     const normalizedTaskUrl = normalizeExternalUrl(t.url);
     if (normalizedTaskUrl) linkSet.add(normalizedTaskUrl);
   }
   const unverifiedLinks = [...linkSet].map(u => `- ${u}`);
-  const steps = buildStepsForCard(item);
+  const steps = buildStepsForCard(item, openTasks);
   const cardSource = item.source ? sanitizeBriefText(item.source) : '';
 
   const lines = sharedHeaderLines(project, taskTypes, null, profile);

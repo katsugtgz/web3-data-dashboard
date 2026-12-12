@@ -283,6 +283,24 @@ describe('ASSO7878 Google Sheet parser', () => {
     expect(feed.tge[0].source).toBe('ASSO7878');
   });
 
+  test('types generic ecosystem actions by network while preserving specific actions', () => {
+    const header = makeAssoRow({ 0: '分类', 2: '项目名称', 3: '融资$' });
+    const makeProject = (name: string, network: string) => makeAssoRow({
+      0: '主网生态', 2: name, 14: '1.交互', 15: '2.Mint NFT', 21: network,
+    });
+    const [testnet, mainnet] = parseAsso7878Sheet(
+      [header, makeProject('Sample Test', '测试'), makeProject('Sample Main', '主网')].join('\n'),
+      Date.parse('2026-11-24T00:00:00Z'),
+    ).cards;
+    expect(testnet).toMatchObject({
+      id: 'asso7878:sample-test-9e54d2a5',
+      best: { ty: 'testnet' },
+      taskTypes: ['testnet', 'mint'],
+      tasks: [{ type: 'testnet', legacyType: 'mainnet', status: 'Testnet' }, { type: 'mint', status: 'Testnet' }],
+    });
+    expect(mainnet).toMatchObject({ best: { ty: 'mainnet' }, taskTypes: ['mainnet', 'mint'] });
+  });
+
   test('strips extended referral params on sheet URLs while preserving functional query params', () => {
     const header = makeAssoRow({ 0: '分类', 2: '项目名称', 3: '融资$' });
     const rows = [

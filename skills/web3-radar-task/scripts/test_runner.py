@@ -459,7 +459,7 @@ class RunnerTests(unittest.TestCase):
         for label, outcome, expected in (
             ("mismatch", json.dumps(dict(CHAIN_BODY, caip2="polkadot:other")).encode("utf-8"), ("needs_user", "mismatched", "fail")),
             ("transport", urllib.error.URLError("connection refused"), blocked),
-            ("http", urllib.error.HTTPError(CHAIN_URL, 503, "Service Unavailable", Message(), None), blocked),
+            ("http", urllib.error.HTTPError(CHAIN_URL, 503, "Service Unavailable", Message(), io.BytesIO(b"upstream error")), blocked),
             ("too large", b"x" * (runner.contract.MAX_HTTP_BODY_BYTES + 1), blocked),
             ("not json", b"<html>gateway</html>", blocked),
             ("timeout", socket.timeout(), blocked),
@@ -472,6 +472,8 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(report["missing_capabilities"], [] if expected[0] == "needs_user" else ["network_read"])
                 self.assertEqual(report["checkpoint"], expected_cp if label == "mismatch" else None)
                 self.assertNotIn("Service Unavailable", json.dumps(report))
+                if isinstance(outcome, urllib.error.HTTPError):
+                    self.assertTrue(outcome.fp.closed)
 
     @no_network
     def test_http_matching_pins_still_need_a_human(self):

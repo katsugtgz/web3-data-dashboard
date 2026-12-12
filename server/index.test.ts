@@ -1,3 +1,4 @@
+import { beep } from '../shared/test/legacyCatalog';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
@@ -121,7 +122,7 @@ describe('static site', () => {
     const { db, handle } = makeApp({ distDir: staleDist });
     try {
       writeFileSync(join(staleDist,'data','airdrops.json'), JSON.stringify({
-        fetchedAt:T0, cards:[{id:'legacy:polymarket',n:'Polymarket',url:'https://polymarket.com'}, {id:'known-safe', n:'Network faucet', b:[]}], tge:[]
+        fetchedAt:T0, cards:[{id:'legacy:polymarket',n:'Polymarket',url:'https://polymarket.com'}, {id:'known-safe', n:'Network faucet', b:[]}, beep], tge:[]
       }));
       writeFileSync(join(staleDist,'data','feed.json'), JSON.stringify({
         generatedAt:T0, items:[{id:'p', project:'Polymarket',summary:'Claim your points'}, {id:'f', project:'Network Faucet',summary:'Join the testnet'}],
@@ -133,7 +134,9 @@ describe('static site', () => {
         ],
       }));
       const cards = await (await handle(new Request('http://radar.test/data/airdrops.json'))).json() as {cards:{id:string}[]};
-      expect(cards.cards.map(c=>c.id)).toEqual(['known-safe']);
+      expect(cards.cards.some(c => c.id === 'legacy:polymarket')).toBe(false);
+      expect(cards.cards.some(c => c.id === 'known-safe')).toBe(true);
+      expect(cards.cards.find(c => c.id === beep.id)).toMatchObject({ tk: '0/1', tasks: [{ status: 'CLOSED' }] });
       const drops = await (await handle(new Request('http://radar.test/data/feed.json'))).json() as {items:{id:string}[]};
       expect(drops.items.map(i=>i.id)).toEqual(['f']);
       const markets = await (await handle(new Request('http://radar.test/data/markets.json'))).json() as {sections:{id:string;rows:{id:string}[]}[]};

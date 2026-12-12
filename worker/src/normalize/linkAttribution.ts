@@ -12,7 +12,7 @@ import {
   isSocialDomain,
   type CleanedUrlParts,
 } from './domains';
-import { isStopName } from './text';
+import { isStopName } from './stopNames';
 
 const RESERVED_X_PATHS = new Set(['i', 'intent', 'search', 'hashtag']);
 
@@ -1196,6 +1196,26 @@ export function selectFeedLinks(rawUrls: readonly string[], opts: SelectFeedLink
   }
 
   return out;
+}
+
+/**
+ * Older payloads flattened links before recording their provenance. Only infer
+ * an inherited roundup when there is a direct project URL and multiple brands.
+ */
+export function filterLegacyProjectLinks<T extends ResolvedFeedLink>(
+  links: T[],
+  project: ProjectLinkIdentity,
+  sourceHandles: ReadonlySet<string>,
+): T[] {
+  const domain = project.projectDomain?.trim().toLowerCase();
+  if (!domain || links.length < 3 || isPlatformDomain(domain)) return links;
+  const urls = links.map(link => link.url);
+  const hasOwnLink = urls.some(raw => domainsShareOwnership(getRegistrableDomain(raw) ?? '', domain));
+  if (!hasOwnLink || countDistinctNonPlatformBrands(urls, { excludeWorkflow: true }) < 3) return links;
+  const selected = new Set(selectFeedLinks(urls, { ...project, projectDomain: domain, sourceHandles, maxLinks: links.length })
+    .map(canonicalLinkKey));
+  const scoped = links.filter(link => selected.has(canonicalLinkKey(link.url)));
+  return scoped.length === links.length ? links : scoped;
 }
 
 /**

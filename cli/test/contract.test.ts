@@ -1,3 +1,5 @@
+import { CAMPAIGNS, withOpportunities } from '../../shared/opportunities';
+import { beep, canopy } from '../../shared/test/legacyCatalog';
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { run } from '../radar';
@@ -26,6 +28,74 @@ const page = (url: string, body: string, mime = 'application/json'): Page => ({
   bytes: Buffer.byteLength(body),
 });
 const fixture: Read = async (url) => page(url, make());
+
+test('catalog context covers list, detail and shipped snapshot task types', async () => {
+  const output = await run(['context'], fixture, now);
+  const vocab = output.result.data as { task_types: string[] };
+  const shipped = await Bun.file(new URL('../../data/snapshot/airdrops.json', import.meta.url)).json();
+  const observed: string[] = shipped.cards.flatMap((c: { taskTypes?: string[] }) => c.taskTypes ?? []);
+  expect(vocab.task_types).toEqual(expect.arrayContaining([...new Set(observed)]));
+  const row = { ...card, best: { n: 'Stake', ty: 'staking', c: 'Free', m: 'Unknown' }, taskTypes: ['mainnet', 'staking'], tasks: [
+    { title: 'Stake', status: 'OPEN', type: 'staking', cost: 0, url: 'https://example.com/stake' },
+  ] };
+  const read: Read = async url => page(url, make([row]));
+  const listed = await run(['airdrops', 'list'], read, now);
+  const shown = await run(['airdrops', 'show', row.id], read, now);
+  expect(listed.result.data).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({
+    id: row.id, name: row.n, chain: null, badges: row.b, source_url: row.url,
+    task_types: row.taskTypes, updated_at: null,
+  })]) });
+  expect(shown.result.data).toMatchObject({ card: { id: row.id, task_types: row.taskTypes,
+    tasks: [{ title: 'Stake', type: 'staking' }],
+  } });
+});
+
+test('legacy ASSO7878 catalog rows expose corrected network types with their original IDs', async () => {
+  const read: Read = async url => page(url, make([canopy]));
+  const shown = await run(['airdrops', 'show', canopy.id], read, now);
+  expect(shown.result.data).toMatchObject({ card: { id: canopy.id, task_types: ['testnet'] } });
+  const listed = await run(['airdrops', 'list'], read, now);
+  expect(listed.result.data).toMatchObject({
+    items: expect.arrayContaining([expect.objectContaining({ id: canopy.id, task_types: ['testnet'] })]),
+  });
+});
+
+test('CLI preserves newer upstream offers without synthesizing absent ones', async () => {
+  const offer = { ...card, id: 'opportunity:future-offer', n: 'Upstream offer' };
+  const expired = { ...offer, id: 'opportunity:unknown-expired', deadline: '2026-12-11' };
+  const read: Read = async url => page(url, make([offer, expired]));
+  const clock = () => Date.parse('2026-12-12T00:00:00Z');
+  const listed = await run(['airdrops', 'list'], read, clock);
+  const { items } = listed.result.data as { items: { id: string }[] };
+  expect(items.filter(i => i.id.startsWith('opportunity:')).map(i => i.id)).toEqual([offer.id]);
+  const shown = await run(['airdrops', 'show', offer.id], read, clock);
+  expect(shown.result.data).toMatchObject({ card: { id: offer.id, name: offer.n, source_url: offer.url } });
+});
+
+test('CLI honors a renewed catalog offer until its published cutoff, even with an older registry', async () => {
+  const original = CAMPAIGNS.find(c => c.id === 'gemini-free')!;
+  const start = Date.parse(original.reviewBy) + 86_400_000;
+  const cutoff = start + 30 * 86_400_000;
+  const renewed = { ...original, reviewBy: new Date(cutoff).toISOString(),
+    terms: { ...original.terms, reviewedAt: new Date(start).toISOString() } };
+  const feed = withOpportunities(JSON.parse(make([], start)), [], start, [renewed]);
+  const read: Read = async url => page(url, JSON.stringify(feed));
+  const args = ['airdrops', 'show', 'opportunity:gemini-free'];
+  expect((await run(args, read, () => cutoff - 1)).result.data).toMatchObject({ card: { name: renewed.title } });
+  expect((await run(args, read, () => cutoff)).result.status).toBe('not_found');
+});
+
+test('CLI drops expired bundled offers at read time and preserves ordinary card IDs', async () => {
+  const data = make([beep, { ...card, id: 'opportunity:ai-grammatic-seven-days' }]);
+  const clock = () => Date.parse('2026-12-30T00:00:00Z');
+  const read: Read = async (url) => page(url, data);
+  const expired = await run(['airdrops', 'show', 'opportunity:ai-grammatic-seven-days'], read, clock);
+  expect(expired.result.status).toBe('not_found');
+  const ordinary = await run(['airdrops', 'show', 'asso7878:beep'], read, clock);
+  expect(ordinary.result.data).toMatchObject({ card: {
+    id: 'asso7878:beep', tasks: [{ status: 'CLOSED' }],
+  } });
+});
 
 test('one URL onboarding: index links → actual CLI → stable ID → public source evidence', async () => {
   const index = await Bun.file(new URL('../../public/llms.txt', import.meta.url)).text();

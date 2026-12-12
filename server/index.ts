@@ -1,9 +1,10 @@
+import { publicAirdrops } from '../shared/publicAirdrops';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import workerApp, { type Env } from '../worker/src/index';
 import { filterPublicMarkets, isPublicSnapshot } from '../shared/publicMarkets';
-import { filterGamblingAirdropFeed, filterGamblingFeedItems, isGamblingSourceHandle } from '../shared/gamblingFilter';
-import { isPublicDropNoise } from '../shared/dropNoise';
+import { filterGamblingFeedItems, isGamblingSourceHandle } from '../shared/gamblingFilter';
+import { publicDropItems } from '../shared/publicDrops';
 import type { AirdropFeed, FeedResponse, MarketsResponse, SourceHealth } from '../shared/types';
 import { listSnapshotMeta, snapshotsReady, toHealthMap } from '../worker/src/lib/db';
 import { openDb, type RadarDb } from './db';
@@ -146,11 +147,11 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const headers = { 'Cache-Control': cacheControl, 'X-Content-Type-Options': 'nosniff' };
     if (target === join(dataPath, 'airdrops.json')) {
       const feed = await file.json() as AirdropFeed;
-      return snapshotData(filterGamblingAirdropFeed(feed), method, headers);
+      return snapshotData(publicAirdrops(feed, deps.now?.() ?? Date.now()), method, headers);
     }
     if (target === join(dataPath, 'feed.json')) {
       const feed = await file.json() as FeedResponse;
-      return snapshotData({ ...feed, items: filterGamblingFeedItems(feed.items).filter(i => !isPublicDropNoise(i)) }, method, headers);
+      return snapshotData({ ...feed, items: publicDropItems(filterGamblingFeedItems(feed.items)) }, method, headers);
     }
     if (target === join(dataPath, 'markets.json')) {
       const feed = await file.json() as MarketsResponse;

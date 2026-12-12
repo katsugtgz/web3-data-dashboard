@@ -7,6 +7,9 @@ export function nonOpportunityReason(text: string, urls: readonly string[]): str
   // Short Indonesian chat invite, not an announcement or a project task.
   if (!urls.length && /^(?:sp|siapa|sapa)\s+(?:(?:yg|yang)\s+)?(?:mau|mo|pengen)\s+(?:garap|ngerjain)\s+(?:airdrop|testnet)(?:\s+(?:lg|lagi|bareng|nih))*[?.!\s]*$/i.test(text.trim()))
     return 'participation-chatter';
+  if (/^(?:hehe|haha|wkwk)[.!\s\p{Extended_Pictographic}\uFE0F]*$/iu.test(text.trim())) return 'participation-chatter';
+  if (!urls.length && /^siap(?:[- ]siap|2)\s+adu\s+cut[.!?\s\p{Extended_Pictographic}]*$/iu.test(text.trim()))
+    return 'participation-chatter';
   if (/\b(?:price[- ]based prediction polls?|price prediction contests?|prediction markets?)\b/i.test(text))
     return 'prediction';
   const extraReward =

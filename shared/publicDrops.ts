@@ -1,0 +1,65 @@
+import { filterLegacyProjectLinks } from '../worker/src/normalize/linkAttribution';
+import { isPublicDropNoise } from './dropNoise';
+import type { FeedItem, FeedSourceRef } from './types';
+
+const X_STATUS_RE = /^https?:\/\/(?:(?:www|mobile)\.)?(?:x\.com|twitter\.com)\/(?:[a-z0-9_]+|i\/web)\/status(?:es)?\/(\d{5,})(?=[/?#]|$)/i;
+
+export function xStatusId(url: string): string | undefined {
+  return X_STATUS_RE.exec(url)?.[1];
+}
+
+export function publicDropLinks(
+  item: Pick<FeedItem, 'links' | 'domain' | 'sources'> & Partial<Pick<FeedItem, 'project' | 'ticker' | 'linkAttribution'>>,
+): FeedItem['links'] {
+  if (item.linkAttribution === 'project' || !item.links?.length) return item.links;
+  return filterLegacyProjectLinks(
+    item.links,
+    { projectDomain: item.domain, projectName: item.project, ticker: item.ticker },
+    new Set((item.sources ?? []).map(ref => ref.handle)),
+  );
+}
+
+export function publicDropSources(sources: FeedSourceRef[]): FeedSourceRef[] {
+  if (!sources?.some(ref => ref.platform === 'x')) return sources;
+  const seen = new Set<string>();
+  const distinct = sources.filter(ref => {
+    const status = ref.platform === 'x' ? xStatusId(ref.postUrl) : undefined;
+    if (!status) return true;
+    if (seen.has(status)) return false;
+    seen.add(status);
+    return true;
+  });
+  return distinct.length === sources.length ? sources : distinct;
+}
+
+function distinctSourceCount(sources: FeedSourceRef[]): number {
+  return new Set(sources.map(ref => `${ref.platform}:${ref.handle.toLowerCase()}`)).size;
+}
+
+export function publicDropItems(items: FeedItem[]): FeedItem[] {
+  const result: FeedItem[] = [];
+  let changed = false;
+  for (const item of items) {
+    if (isPublicDropNoise(item)) {
+      changed = true;
+      continue;
+    }
+    const links = publicDropLinks(item);
+    const sources = publicDropSources(item.sources);
+    const hasInvalidVerification = item.verifiedDomain != null && !item.domain?.trim();
+    if (hasInvalidVerification || links !== item.links || sources !== item.sources) {
+      changed = true;
+      const copy = { ...item, links, sources };
+      // A capped source list cannot say whether an omitted reference also
+      // corroborates the cluster. Only adjust counts when all sources were listed.
+      if (sources !== item.sources && distinctSourceCount(item.sources) === item.sourceCount) {
+        copy.sourceCount = distinctSourceCount(sources);
+      }
+      if (hasInvalidVerification) delete copy.verifiedDomain;
+      result.push(copy);
+    } else {
+      result.push(item);
+    }
+  }
+  return changed ? result : items;
+}

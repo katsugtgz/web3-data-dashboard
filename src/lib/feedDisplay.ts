@@ -1,3 +1,4 @@
+import { publicDropLinks } from '../../shared/publicDrops';
 import type { Card, FeedItem, FeedSourceRef, SourceHealth } from '../../shared/types';
 import { formatRaiseShort, normalizeExternalUrl } from './format';
 
@@ -748,7 +749,7 @@ function selectBalancedCandidates(candidates: LinkCandidate[], max: number): Lin
 }
 
 export function prepareFeedLinks(
-  item: Pick<FeedItem, 'links' | 'domain' | 'sources'>,
+  item: Parameters<typeof publicDropLinks>[0],
   options?: { max?: number },
 ): DisplayLink[] {
   const max = options?.max ?? 3;
@@ -757,7 +758,7 @@ export function prepareFeedLinks(
   const sourceMatchers = buildSourceMatchers(item.sources);
   const deduped = new Map<string, LinkCandidate>();
 
-  item.links.forEach((rawLink, order) => {
+  publicDropLinks(item).forEach((rawLink, order) => {
     const parsed = sanitizeFeedUrl(rawLink.url);
     if (!parsed) return;
     if (isDroppedNoiseUrl(parsed.url, parsed.hadBoostParam, sourceMatchers)) return;

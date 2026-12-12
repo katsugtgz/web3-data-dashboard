@@ -710,7 +710,14 @@ export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
       ? pollFeedBatch(env.DB, feedBatch, nowMs, surf)
       : Promise.resolve({ polled: 0, insertedPosts: 0, degraded: 0, ingestedResults: [] }),
   ]);
-  if (xRes.status === 'rejected') console.error('cron-error:pollXBatch', xRes.reason);
+  if (xRes.status === 'rejected') {
+    console.error('cron-error:pollXBatch');
+  } else if (xRes.value.degraded > 0) {
+    const { polled, degraded, insertedPosts } = xRes.value;
+    console.warn('x-poll-health', {
+      polled, degraded, insertedPosts, failures: 'failures' in xRes.value ? xRes.value.failures : undefined,
+    });
+  }
   if (feedRes.status === 'rejected') console.error('cron-error:pollFeedBatch', feedRes.reason);
   const xIngested = xRes.status === 'fulfilled' ? xRes.value.ingestedResults : [];
   const feedIngested = feedRes.status === 'fulfilled' ? feedRes.value.ingestedResults : [];
@@ -795,7 +802,9 @@ export function buildCacheKey(requestUrl: string | URL): Request {
   const url = typeof requestUrl === 'string' ? new URL(requestUrl) : requestUrl;
   const base = `${url.origin}${url.pathname}`;
   // A new filter revision must not reuse edge bodies from before the policy.
-  const revision = url.pathname === '/airdrops.json' ? '7' : '6';
+  const revision = url.pathname === '/airdrops.json' ? '8'
+    : url.pathname === '/feed.json' || url.pathname === '/markets.json' ? '7'
+    : '6';
   if (url.pathname !== '/feed.json') {
     return new Request(`${base}?__radar_public=${revision}`, { method: 'GET' });
   }

@@ -1,3 +1,4 @@
+import { normalizeAssoTestnetCard } from '../../../shared/assoTaskTypes';
 import { affirmativeAssetText, sheetParticipation } from '../../../shared/participation';
 import type { AirdropFeed, Badge, Card, CardTask, FitKey, Grade, Tge } from '../../../shared/types';
 import { filterGamblingAirdropFeed } from '../../../shared/gamblingFilter';
@@ -789,7 +790,7 @@ export function parseAsso7878Sheet(csv: string, nowMs = Date.now()): AirdropFeed
   assignDeterministicSheetCardIds('asso7878', cards);
 
   return filterGamblingAirdropFeed({
-    cards,
+    cards: cards.map(normalizeAssoTestnetCard),
     tge,
     counts: {
       active: cards.length,

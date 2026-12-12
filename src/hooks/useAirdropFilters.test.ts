@@ -1,3 +1,5 @@
+import { canopy } from '../../shared/test/legacyCatalog';
+import { withOpportunities } from '../../shared/opportunities';
 import { describe, expect, test } from 'bun:test';
 import { TYPE_MAP } from '../../shared/constants';
 import type { Card } from '../../shared/types';
@@ -68,4 +70,22 @@ describe('countPreTokenCards', () => {
     expect(countPreTokenCards(cards)).toBe(2);
     harness.unmount();
   });
+});
+
+
+test('the Testnet filter reaches a legacy ASSO7878 card omitted by the Mainnet filter', () => {
+  const { cards } = withOpportunities({
+    cards: [canopy], counts: { active: 1, preToken: 1 }, tge: [], fetchedAt: 1,
+  }, [], Date.UTC(2026, 11, 12));
+  const saved = new Set<string>();
+  const harness = createHookHarness();
+  const render = () => harness.render(() => useAirdropFilters(cards, saved, TYPE_MAP));
+  try {
+    render().setType('Testnet');
+    expect(render().visible.map(card => card.id)).toEqual([canopy.id]);
+    render().setType('Mainnet');
+    expect(render().visible).toEqual([]);
+  } finally {
+    harness.unmount();
+  }
 });

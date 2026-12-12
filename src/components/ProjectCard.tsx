@@ -311,7 +311,9 @@ function ProjectChipRow({ tags, riskLabel }: { tags: ProjectTag[]; riskLabel?: s
 }
 
 function CardBestTask({ card: c, onDetails }: { card: Card; onDetails: (card: Card) => void }) {
-  const href = normalizeExternalUrl(c.url);
+  const best = c.tasks?.find(task => task.title === c.best.n && task.type === c.best.ty);
+  const closed = best?.status.trim().toUpperCase() === 'CLOSED';
+  const href = closed ? null : normalizeExternalUrl(c.url ?? best?.url);
 
   return (
     <div className="best task-preview">

@@ -70,6 +70,9 @@ export const TYPE_MAP: Record<string, string[]> = {
   Other: ['verified-offer'],
 };
 
+// The curated catalog can use more specific action labels than Drops.
+export const AIRDROP_TASK_TYPES = [...new Set([...TASK_TYPES, ...Object.values(TYPE_MAP).flat()])];
+
 export const TABS: Tab[] = [
   { id: 'drops', label: 'Drops' },
   { id: 'airdrops', label: 'Airdrops' },
