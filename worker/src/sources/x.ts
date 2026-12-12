@@ -1,3 +1,4 @@
+import { DROPS_MAX_AGE } from '../../../shared/freshness';
 import type { AirdropFeed } from '../../../shared/types';
 import { FETCH_TIMEOUT_MS, USER_AGENT } from '../lib/format';
 import {
@@ -164,7 +165,11 @@ const FOURTEEN_DAYS_MS = 14 * 86_400_000;
 const MAX_POSTS_PER_POLL = 10;
 const MIRROR_TIMEOUT_MS = Math.min(FETCH_TIMEOUT_MS, 7000);
 
-const MAX_MIRROR_REDIRECTS = 3;
+// The five-minute cron also polls other feeds. Budget the X slice separately:
+// 3 × (4 physical RSS hops + 1 syndication) + 8 shared t.co resolutions = 23.
+const MAX_X_BATCH = 3;
+const MAX_RSS_REQUESTS = 4;
+const COMPARE_TIMEOUT_MS = 3_000;
 
 /**
  * Hosts an operator may point X_RSS_MIRROR_BASE at over plain http: loopback or a
@@ -275,6 +280,11 @@ export function parseXRssTimeline(
   mirrorHost?: string | string[],
   nowMs = Date.now(),
 ): ParsedXPost[] {
+  return readMirror(xml, handle, mirrorHost, nowMs).posts;
+}
+
+function readMirror(xml: string, handle: string, mirrorHost: string | string[] | undefined, nowMs: number) {
+  let hasRecentMatch = false;
   const items = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) ?? [];
   const out: ParsedXPost[] = [];
   const seenIds = new Set<string>();
@@ -427,6 +437,20 @@ export function parseXRssTimeline(
     );
     const urls = [...new Set([...cleanUrls, ...allRawIpUrls])];
 
+    // A repost can be useful, but a recent date on someone else's status
+    // is not a reason to stop looking for this account. Check the raw link,
+    // not the canonical feed URL we generate for the parser below.
+    if (!hasRecentMatch && statusMatch?.input && postedAt <= nowMs && nowMs - postedAt <= DROPS_MAX_AGE) {
+      try {
+        const link = new URL(statusMatch.input);
+        const author = link.pathname.match(/^\/([\w]+)\/status(?:es)?\/(\d+)\/?$/i);
+        hasRecentMatch = author?.[1].toLowerCase() === handle.toLowerCase() && author[2] === idStr &&
+          (/^(?:(?:www|mobile)\.)?(?:twitter|x)\.com$/.test(link.hostname) || isMirrorHost(link.hostname));
+      } catch {
+        // A bare GUID still works for ingestion, but provides no account evidence.
+      }
+    }
+
     out.push({
       idStr,
       postUrl: `https://x.com/${handle}/status/${idStr}`,
@@ -436,12 +460,11 @@ export function parseXRssTimeline(
     });
   }
 
-  return out;
+  return { posts: out, hasRecentMatch };
 }
 
 /**
- * Public Nitter instances that still serve RSS without an account. Probed 2026-12-01:
- * all four answer 200 from a residential IP; `xitter.cf` and `nitter.cf` are fastest.
+ * Public Nitter instances. Availability varies by time and egress network.
  * Order matters only as a tie-break; the starting index is derived from the handle so
  * one instance does not absorb every poll of a batch.
  */
@@ -586,27 +609,65 @@ function transportFailures(error: unknown): readonly XFailure[] {
   return [error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'transport'];
 }
 
+// Scope circuits to a single batch, not an isolate. Wait for the previous
+// headers on this origin before issuing a sibling request: otherwise all
+// three concurrent handles can hit the same denied host before the first 429.
+class TimelineTransport {
+  private readonly pending = new Map<string, Promise<void>>();
+  private readonly denied = new Map<string, XFailure>();
+
+  get(url: string, signal: AbortSignal, accept?: string): Promise<Response> {
+    const origin = new URL(url).origin;
+    const previous = this.pending.get(origin);
+    const request = (async () => {
+      await previous;
+      const reason = this.denied.get(origin);
+      if (reason) throw new XTimelineError([reason]);
+      signal.throwIfAborted();
+      const response = await fetch(url, {
+        headers: { 'User-Agent': USER_AGENT, ...(accept && { Accept: accept }) },
+        redirect: 'manual',
+        signal,
+      });
+      if ([401, 403, 429].includes(response.status)) {
+        this.denied.set(origin, httpFailure(response.status));
+      }
+      return response;
+    })();
+    // One handle's timeout or network failure is not a denial for other handles.
+    this.pending.set(origin, request.then(() => undefined, () => undefined));
+    // Queued comparisons must not inherit a previous handle's longer deadline.
+    // Keep the queue intact even if this caller leaves early.
+    if (!previous) return request;
+    return new Promise<Response>((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      request.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+    });
+  }
+}
+
 /** Fetches one mirror's RSS with manual redirect validation and mirror-host filtering. */
 async function fetchMirrorTimeline(
   base: string,
   handle: string,
   nowMs: number,
-): Promise<{ posts: ParsedXPost[]; hosts: string[] } | null> {
+  transport: TimelineTransport,
+  budget: { remaining: number },
+  signal: AbortSignal,
+) {
   const mirror = parseSafeMirrorBase(base);
   if (!mirror) return null;
   let currentUrl = `${mirror.base}/${encodeURIComponent(handle)}/rss`;
   const mirrorHosts: string[] = [mirror.host];
   let res: Response | null = null;
-  for (let hop = 0; hop <= MAX_MIRROR_REDIRECTS; hop++) {
-    const candidate = await fetch(currentUrl, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml,application/xml,text/xml,*/*' },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS),
-    });
+  while (budget.remaining > 0) {
+    budget.remaining--;
+    const candidate = await transport.get(currentUrl, signal, 'application/rss+xml,application/xml,text/xml,*/*');
     if (candidate.status >= 300 && candidate.status < 400) {
       const location = candidate.headers.get('location');
       await candidate.body?.cancel();
-      if (!location || hop === MAX_MIRROR_REDIRECTS) return null;
+      if (!location || !budget.remaining) return null;
       const nextTarget = parseSafeMirrorRedirectUrl(location, currentUrl, mirror.localOrigin);
       if (!nextTarget) return null;
       mirrorHosts.push(nextTarget.host);
@@ -630,13 +691,14 @@ async function fetchMirrorTimeline(
       // Ignore unparseable res.url
     }
   }
-  return { posts: parseXRssTimeline(body, handle, mirrorHosts, nowMs), hosts: mirrorHosts };
+  return readMirror(body, handle, mirrorHosts, nowMs);
 }
 
 export async function fetchXTimelineBestEffort(
   handle: string,
   rssMirrorBaseOrNowMs?: string | number,
   nowMsArg?: number,
+  transport = new TimelineTransport(),
 ): Promise<ParsedXPost[]> {
   const rssMirrorBase = typeof rssMirrorBaseOrNowMs === 'string' ? rssMirrorBaseOrNowMs : undefined;
   const nowMs =
@@ -648,9 +710,7 @@ export async function fetchXTimelineBestEffort(
   // pool so a batch of handles spreads across instances instead of stacking on one.
   const bases = rssMirrorBase?.trim()
     ? [rssMirrorBase.trim()]
-    : [0, 1, 2, 3]
-        .map(i => DEFAULT_X_MIRROR_BASES[(handleHash(handle) + i) % DEFAULT_X_MIRROR_BASES.length])
-        .filter((b, i, arr) => arr.indexOf(b) === i);
+    : DEFAULT_X_MIRROR_BASES.map((_, i, pool) => pool[(handleHash(handle) + i) % pool.length]);
 
   const failures = new Set<XFailure>();
   const recentPosts = (posts: ParsedXPost[]) => {
@@ -658,28 +718,39 @@ export async function fetchXTimelineBestEffort(
     if (recent.length === 0) failures.add(posts.length === 0 ? 'empty' : 'stale');
     return recent;
   };
+  // Preserve whole eligible posts by ID: a newer cache can omit an older,
+  // unprocessed post that advancing the source cursor would otherwise skip.
+  // The Drops age is an early stop, NOT a tighter ingestion window.
+  const selected = new Map<string, ParsedXPost>();
+  const budget = { remaining: MAX_RSS_REQUESTS };
+  let comparison: AbortSignal | undefined;
   for (const base of bases) {
+    if (!budget.remaining || comparison?.aborted) break;
     try {
-      const result = await fetchMirrorTimeline(base, handle, nowMs);
+      const signal = comparison ?? AbortSignal.timeout(MIRROR_TIMEOUT_MS);
+      const result = await fetchMirrorTimeline(base, handle, nowMs, transport, budget, signal);
       if (!result) {
         failures.add('transport');
         continue;
       }
-      const posts = recentPosts(result.posts);
-      if (posts.length > 0) return posts;
+      for (const post of recentPosts(result.posts)) {
+        if (!selected.has(post.idStr)) selected.set(post.idStr, post);
+      }
+      if (result.hasRecentMatch) break;
+      // Once we have a usable timeline, all optional comparisons share one deadline.
+      if (selected.size) comparison ??= AbortSignal.timeout(COMPARE_TIMEOUT_MS);
     } catch (error) {
       for (const reason of transportFailures(error)) failures.add(reason);
     }
   }
 
+  if (selected.size) return [...selected.values()];
+
   // Only syndication.twitter.com is attempted (cdn.syndication.twimg.com returns
   // 200 with empty 0B body and was removed to avoid wasted subrequests).
   const syndicationUrl = `https://syndication.twitter.com/srv/timeline-profile/screen-name/${encodeURIComponent(handle)}`;
   try {
-    const res = await fetch(syndicationUrl, {
-      headers: { 'User-Agent': USER_AGENT },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
+    const res = await transport.get(syndicationUrl, AbortSignal.timeout(FETCH_TIMEOUT_MS));
     if (res.ok) {
       const posts = recentPosts(parseNextDataTimeline(await res.text(), handle, nowMs));
       if (posts.length > 0) return posts;
@@ -772,19 +843,20 @@ async function pollSingleXSource(
     // never classifies (its only signal was behind the shortlink) gives up after the
     // retry window, so the cursor can never stall permanently.
     let holdId: string | null = null;
-    if (unresolved.size > 0) {
-      // Look the candidates up by primary key rather than scanning a source's posts.
-      const postIds = [...unresolved].map(p => `x:${src.handle}:${p.idStr}`);
+    const pending = orderedPosts.filter(p => unresolved.has(p) && nowMs - p.postedAt < TCO_RETRY_WINDOW_MS);
+    if (pending.length > 0) {
+      // Combined feeds can exceed D1's 100-bind cap. Keep one indexed query,
+      // with only IDs that can still hold the cursor, not one query per chunk.
+      const postIds = pending.map(p => `x:${src.handle}:${p.idStr}`);
       const rows = await db
-        .prepare(`SELECT id FROM posts WHERE id IN (${postIds.map((_, i) => `?${i + 1}`).join(',')})`)
-        .bind(...postIds)
+        .prepare('SELECT id FROM posts WHERE id IN (SELECT value FROM json_each(?1))')
+        .bind(JSON.stringify(postIds))
         .all<{ id: string }>();
       const ingested = new Set((rows.results ?? []).map(r => r.id));
-      for (const p of orderedPosts) {
-        if (!unresolved.has(p)) continue;
+      for (const p of pending) {
         if (ingested.has(`x:${src.handle}:${p.idStr}`)) continue;
-        if (nowMs - p.postedAt >= TCO_RETRY_WINDOW_MS) continue;
-        holdId ??= p.idStr;
+        holdId = p.idStr;
+        break;
       }
     }
 
@@ -890,8 +962,9 @@ export async function pollXBatch(
   fetcher?: (handle: string, nowMs?: number) => Promise<ParsedXPost[]>,
   rssMirrorBase?: string,
 ): Promise<XPollSummary> {
+  const transport = new TimelineTransport();
   const effectiveFetcher =
-    fetcher ?? ((handle: string, ts?: number) => fetchXTimelineBestEffort(handle, rssMirrorBase, ts));
+    fetcher ?? ((handle: string, ts?: number) => fetchXTimelineBestEffort(handle, rssMirrorBase, ts, transport));
   const res = await db
     .prepare(
       `SELECT id, handle, lang, trust, last_seen_id, fail_count, first_fail_at
@@ -900,7 +973,7 @@ export async function pollXBatch(
        ORDER BY last_polled_at ASC NULLS FIRST
        LIMIT ?2`,
     )
-    .bind(nowMs, batchSize)
+    .bind(nowMs, Math.max(0, Math.min(batchSize, MAX_X_BATCH)))
     .all<XSourceRow>();
 
   const sources = res.results ?? [];
