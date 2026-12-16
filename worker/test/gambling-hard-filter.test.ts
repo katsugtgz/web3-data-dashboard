@@ -185,6 +185,18 @@ describe('gambling / betting / casino end-to-end hard filters', () => {
     const sportsbookPost = parseDropPost('New airdrop: wager $50 on decentralized sportsbook slots & roulette https://fastspin.xyz/airdrop');
     expect(sportsbookPost.isRelevantDrop).toBe(false);
 
+    // Worm prediction market waitlist has zero betting keywords; domain worm.wtf must still reject it.
+    const wormPost = parseDropPost('New Waitlist: Worm · Submit email · Done', ['https://worm.wtf/waitlist']);
+    expect(wormPost.isRelevantDrop).toBe(false);
+    expect(
+      classifyDropRelevance({
+        text: 'New Waitlist: Worm · Submit email · Done',
+        urls: ['https://worm.wtf/waitlist'],
+        projectDomain: 'worm.wtf',
+        taskTypes: ['waitlist'],
+      }),
+    ).toEqual({ isDrop: false, reason: 'gambling-or-betting' });
+
     const rel = classifyDropRelevance({
       text: 'Complete quests and bet on sportsbook odds for airdrop rewards',
       urls: ['https://example.bet/quest'],
@@ -244,6 +256,7 @@ Play in @MyAgeApp : Games on the Home screen.`;
         makeCard({ r: 1, n: 'Polymarket', url: 'https://polymarket.com/', best: { n: 'Bet', ty: 'predictions', c: '$200', m: '10 min' }, taskTypes: ['predictions'] }),
         makeCard({ r: 2, n: 'Yeet', url: 'https://comingsoon.yeet.com/' }),
         makeCard({ r: 3, n: 'Variational', url: 'https://omni.variational.io/' }),
+        makeCard({ r: 4, n: 'UrlLessProto', url: null, tasks: [{ title: 'Open', type: 'testnet', status: 'OPEN', cost: 0, timeMinutes: 5, url: null }] }),
       ],
       tge: [
         { n: 'predict.fun', t: 'PREDICT', s: 'Claimable', d: 'TBA', url: 'https://predict.fun/' },
@@ -272,6 +285,7 @@ Play in @MyAgeApp : Games on the Home screen.`;
         `INSERT INTO clusters (id, project, domain, chains, task_types, summary, summary_source, risk_level, risk_reasons, score, source_count, first_seen, last_seen, is_drop)
          VALUES
            ('c-gamble', 'Rollbit', 'rollbit.com', '[]', '["quest"]', 'Rollbit crypto casino wager airdrop', 'rule', 'ok', '[]', 95, 1, ?1, ?1, 1),
+           ('83b3cc44d162f343cfbb2ad82656326b278178dc', 'Worm', 'worm.wtf', '[]', '["social","waitlist"]', 'New Waitlist: Worm · Submit email · Done', 'rule', 'ok', '[]', 91, 1, ?1, ?1, 1),
            ('c-clean', 'NovaChain', 'novachain.xyz', '["Base"]', '["testnet"]', 'NovaChain testnet live', 'rule', 'ok', '[]', 85, 1, ?1, ?1, 1)`,
       )
       .bind(NOW)
@@ -281,6 +295,7 @@ Play in @MyAgeApp : Games on the Home screen.`;
         `INSERT INTO posts (id, source_id, cluster_id, post_url, posted_at, text, urls, created_at)
          VALUES
            ('p1', 'telegram:ch1', 'c-gamble', 'https://t.me/ch1/1', ?1, 'Rollbit casino airdrop', '["https://rollbit.com/airdrop"]', ?1),
+           ('p-worm', 'telegram:ch1', '83b3cc44d162f343cfbb2ad82656326b278178dc', 'https://t.me/ch1/3', ?1, 'New Waitlist: Worm · Submit email · Done', '["https://worm.wtf/waitlist"]', ?1),
            ('p2', 'telegram:ch1', 'c-clean', 'https://t.me/ch1/2', ?1, 'NovaChain testnet', '["https://novachain.xyz/testnet"]', ?1)`,
       )
       .bind(NOW)
@@ -312,6 +327,36 @@ Play in @MyAgeApp : Games on the Home screen.`;
       await writeFile(join(dir, 'feed.json'), JSON.stringify({ generatedAt: NOW, items: [] }));
       const violations = await checkNoGamblingInDir(dir);
       expect(violations.length).toBeGreaterThan(0);
+
+      // Worm waitlist with no betting keywords in feed.json must also be caught.
+      await writeFile(
+        join(dir, 'airdrops.json'),
+        JSON.stringify({ cards: [makeCard({ n: 'CleanProto' })], tge: [], counts: { active: 1, preToken: 1 }, fetchedAt: NOW }),
+      );
+      await writeFile(
+        join(dir, 'feed.json'),
+        JSON.stringify({
+          generatedAt: NOW,
+          items: [
+            {
+              id: '83b3cc44d162f343cfbb2ad82656326b278178dc',
+              project: 'Worm',
+              domain: 'worm.wtf',
+              chains: [],
+              taskTypes: ['social', 'waitlist'],
+              summary: 'New Waitlist: Worm · Submit email · Done',
+              links: [{ url: 'https://worm.wtf/waitlist', known: false }],
+              sources: [],
+              sourceCount: 1,
+              score: 0.91,
+              risk: { level: 'ok', reasons: [] },
+              firstSeen: NOW,
+              lastSeen: NOW,
+            },
+          ],
+        }),
+      );
+      expect(await checkNoGamblingInDir(dir)).toHaveLength(1);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

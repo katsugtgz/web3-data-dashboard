@@ -243,6 +243,32 @@ describe('build-pages snapshot validation', () => {
       }),
     );
     await expect(validatePagesDataDir(dir)).rejects.toThrow(/gambling\/betting/i);
+
+    await seedValidSnapshots(dir);
+    await writeFile(
+      join(dir, 'feed.json'),
+      JSON.stringify({
+        generatedAt: 1,
+        items: [
+          {
+            id: '83b3cc44d162f343cfbb2ad82656326b278178dc',
+            project: 'Worm',
+            domain: 'worm.wtf',
+            chains: [],
+            taskTypes: ['social', 'waitlist'],
+            summary: 'New Waitlist: Worm · Submit email · Done',
+            links: [{ url: 'https://worm.wtf/waitlist', known: false }],
+            sources: [],
+            sourceCount: 1,
+            score: 0.9148,
+            risk: { level: 'ok', reasons: [] },
+            firstSeen: 1,
+            lastSeen: 1,
+          },
+        ],
+      }),
+    );
+    await expect(validatePagesDataDir(dir)).rejects.toThrow(/gambling\/betting/i);
   });
 });
 

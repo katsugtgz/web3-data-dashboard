@@ -55,6 +55,7 @@ jobs:
           jq -e 'type == "array" and length > 0' dist/data/sources.json > /dev/null
           jq -e 'type == "object" and .kind == "task_manifest" and .schema_version == 1' dist/data/tasks/manifest.json > /dev/null
           bun scripts/check-no-gambling.mts dist/data
+          bun scripts/check-no-github-spam.mts dist/data/markets.json
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

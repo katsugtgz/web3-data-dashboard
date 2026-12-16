@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { filterGamblingFeedItems } from '../../shared/gamblingFilter';
 import { GIWA_FEED_ID } from '../../shared/officialTestnets';
+import { publicDropItems } from '../../shared/publicDrops';
 import type { FeedItem, FeedResponse } from '../../shared/types';
 import { reconcileFeedUpdate } from '../lib/feedFetch';
 
@@ -33,5 +35,34 @@ describe('useFeed first list', () => {
     // A list that already carries the entry is passed through as is.
     const again = reconcileFeedUpdate([], first.knownIds, { ...server, items: first.items }, 'initial');
     expect(again.items).toBe(first.items);
+  });
+
+  test('drops Worm prediction market waitlist (worm.wtf) before reaching UI state', () => {
+    const worm: FeedItem = {
+      id: '83b3cc44d162f343cfbb2ad82656326b278178dc',
+      project: 'Worm',
+      domain: 'worm.wtf',
+      chains: [],
+      taskTypes: ['social', 'waitlist'],
+      summary: 'New Waitlist: Worm · Submit email · Done',
+      links: [{ url: 'https://worm.wtf/waitlist', known: false }],
+      sources: [{ platform: 'telegram', handle: 'testnet_guide', postUrl: 'https://t.me/testnet_guide/13358', postedAt: 1000 }],
+      sourceCount: 1,
+      score: 0.9148,
+      risk: { level: 'ok', reasons: [] },
+      firstSeen: 1000,
+      lastSeen: 1000,
+    };
+    const clean = drop('a');
+
+    // Both the useFeed sanitization chain and reconcileFeedUpdate independently drop Worm.
+    expect(publicDropItems(filterGamblingFeedItems([worm, clean])).map(it => it.id)).toEqual(['a']);
+
+    const initial = reconcileFeedUpdate([], new Set(), { generatedAt: 1, items: [worm, clean] }, 'initial');
+    expect(initial.items.map(it => it.id)).toEqual(['a', GIWA_FEED_ID]);
+
+    const bg = reconcileFeedUpdate(initial.items, initial.knownIds, { generatedAt: 2, items: [worm, clean] }, 'background');
+    expect(bg.items.map(it => it.id)).toEqual(['a', GIWA_FEED_ID]);
+    expect(bg.pending).toEqual([]);
   });
 });

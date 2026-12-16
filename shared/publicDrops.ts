@@ -1,5 +1,6 @@
 import { filterLegacyProjectLinks } from '../worker/src/normalize/linkAttribution';
 import { isPublicDropNoise } from './dropNoise';
+import { isGamblingFeedItem } from './gamblingFilter';
 import type { FeedItem, FeedSourceRef } from './types';
 
 const X_STATUS_RE = /^https?:\/\/(?:(?:www|mobile)\.)?(?:x\.com|twitter\.com)\/(?:[a-z0-9_]+|i\/web)\/status(?:es)?\/(\d{5,})(?=[/?#]|$)/i;
@@ -40,7 +41,7 @@ export function publicDropItems(items: FeedItem[]): FeedItem[] {
   const result: FeedItem[] = [];
   let changed = false;
   for (const item of items) {
-    if (isPublicDropNoise(item)) {
+    if (isGamblingFeedItem(item) || isPublicDropNoise(item)) {
       changed = true;
       continue;
     }

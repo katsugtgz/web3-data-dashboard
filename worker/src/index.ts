@@ -5,6 +5,7 @@ import { earliestOpportunityCutoff, withOpportunities } from '../../shared/oppor
 import { MARKET_SECTIONS_ORDER } from '../../shared/constants';
 import { applyGalxeSunsetToAirdropFeed } from '../../shared/galxeSunset';
 import { withOfficialTestnets } from '../../shared/officialTestnets';
+import { dropUrlLessCards } from '../../shared/publicAirdrops';
 import { filterPublicMarkets, isPublicSnapshot } from '../../shared/publicMarkets';
 import type {
   AirdropFeed,
@@ -943,7 +944,7 @@ export default {
           if (!Array.isArray(parsed?.cards) || !Array.isArray(parsed.tge)) return null;
           const observations=await readPublicCampaignObservations(env.DB);
           const now = Date.now();
-          const filtered=applyGalxeSunsetToAirdropFeed(withOpportunities(withOfficialTestnets(parsed),observations,now,undefined,false),now);
+          const filtered=dropUrlLessCards(applyGalxeSunsetToAirdropFeed(withOpportunities(withOfficialTestnets(parsed),observations,now,undefined,false),now));
           const body=JSON.stringify({ ...filtered, fetchedAt: row.fetched_at, ...(row.ok === 1 ? {} : { refreshFailed: true }) });
           return { body, freshUntil: earliestOpportunityCutoff(filtered.cards) };
         }),

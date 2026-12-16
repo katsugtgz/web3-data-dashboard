@@ -122,10 +122,14 @@ describe('static site', () => {
     const { db, handle } = makeApp({ distDir: staleDist });
     try {
       writeFileSync(join(staleDist,'data','airdrops.json'), JSON.stringify({
-        fetchedAt:T0, cards:[{id:'legacy:polymarket',n:'Polymarket',url:'https://polymarket.com'}, {id:'known-safe', n:'Network faucet', b:[]}, beep], tge:[]
+        fetchedAt:T0, counts:{active:3,preToken:3}, cards:[{id:'legacy:polymarket',n:'Polymarket',url:'https://polymarket.com'}, {id:'known-safe', n:'Network faucet', b:[], url:'https://faucet.example/'}, beep], tge:[]
       }));
       writeFileSync(join(staleDist,'data','feed.json'), JSON.stringify({
-        generatedAt:T0, items:[{id:'p', project:'Polymarket',summary:'Claim your points'}, {id:'f', project:'Network Faucet',summary:'Join the testnet'}],
+        generatedAt:T0, items:[
+          {id:'p', project:'Polymarket',summary:'Claim your points'},
+          {id:'83b3cc44d162f343cfbb2ad82656326b278178dc', project:'Worm', domain:'worm.wtf', summary:'New Waitlist: Worm · Submit email · Done', links:[{url:'https://worm.wtf/waitlist', known:false}]},
+          {id:'f', project:'Network Faucet',summary:'Join the testnet'},
+        ],
       }));
       writeFileSync(join(staleDist,'data','markets.json'), JSON.stringify({
         generatedAt:T0, sections:[

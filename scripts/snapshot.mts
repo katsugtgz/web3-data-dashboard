@@ -1,6 +1,7 @@
 import { withOpportunities, discoverObservations, type Observation } from '../shared/opportunities';
 import { applyGalxeSunsetToAirdropFeed } from '../shared/galxeSunset';
 import { withOfficialTestnets } from '../shared/officialTestnets';
+import { dropUrlLessCards } from '../shared/publicAirdrops';
 import { publicDropItems } from '../shared/publicDrops';
 import { filterPublicMarkets, isPublicMarketSectionId } from '../shared/publicMarkets';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -1092,7 +1093,7 @@ export function finalizeSnapshotAirdrops(
   observations: readonly Observation[],
   runNowMs = nowMs,
 ): AirdropFeed {
-  return applyGalxeSunsetToAirdropFeed(withOpportunities(withOfficialTestnets(airdrops), observations, runNowMs), runNowMs);
+  return dropUrlLessCards(applyGalxeSunsetToAirdropFeed(withOpportunities(withOfficialTestnets(airdrops), observations, runNowMs), runNowMs));
 }
 
 // import.meta.main guard: the test file imports this module for helpers

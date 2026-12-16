@@ -3,6 +3,7 @@ import { applyGalxeSunsetToAirdropFeed } from '../shared/galxeSunset';
 import { filterGamblingAirdropFeed } from '../shared/gamblingFilter';
 import { withOfficialTestnets } from '../shared/officialTestnets';
 import { pruneExpiredOpportunities } from '../shared/opportunities';
+import { dropUrlLessCards } from '../shared/publicAirdrops';
 import { AIRDROP_TASK_TYPES, BADGES, TYPES } from '../shared/constants';
 import type { AirdropFeed, Card } from '../shared/types';
 import { publicUrl, ReadError, type Page, type Read } from './browse/transport';
@@ -91,7 +92,7 @@ function decode(p: Page, nowMs: number): AirdropFeed {
     // An installed CLI may predate the catalog. Never rebuild its offers from the binary.
     const feed = withOfficialTestnets(filterGamblingAirdropFeed(value));
     const current = pruneExpiredOpportunities(feed, nowMs);
-    return applyGalxeSunsetToAirdropFeed({ ...current, cards: current.cards.map(normalizeAssoTestnetCard) }, nowMs);
+    return dropUrlLessCards(applyGalxeSunsetToAirdropFeed({ ...current, cards: current.cards.map(normalizeAssoTestnetCard) }, nowMs));
   } catch {
     throw new ReadError('invalid_data', 'Invalid airdrop catalog');
   }
