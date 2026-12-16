@@ -174,6 +174,7 @@ export const GAMBLING_DOMAINS: ReadonlySet<string> = new Set([
   'insightprediction.com',
   'truemarkets.org',
   'predictit.org',
+  'worm.wtf',
 ]);
 
 /**
@@ -270,6 +271,7 @@ export const GAMBLING_PROJECT_KEYS: ReadonlySet<string> = new Set([
   'polkamarkets',
   'truemarkets',
   'predictit',
+  'wormwtf',
 ]);
 
 const GAMBLING_CATEGORIES: ReadonlySet<string> = new Set([
@@ -362,7 +364,7 @@ const GAMBLING_NAME_WORD_RE =
 const GAMBLING_CAMEL_BET_RE = /^Bet[A-Z0-9]/;
 
 export const GAMBLING_TEXT_RE =
-  /\b(?:casino|casinos|gambl(?:e|er|ers|ing)|gamblefi|igaming|i-gaming|sportsbook|sportsbooks|bookmaker|bookmakers|bookie|bookies|wager|wagers|wagering|slot\s+machines?|(?:online|crypto|web3|casino)\s+slots?|slots\s+and\s+(?:roulette|blackjack|poker)|(?:casino|crypto|live|online|gambl\w*|deposit|bonus|prize)\s+(?:roulette|blackjack|baccarat|craps|keno|plinko)|crash\s+game|dice\s+game|(?:online|crypto|web3)\s+poker|texas\s+hold['\u2019]?em|live\s+dealers?|provably\s+fair|rakeback|(?:first\s+)?deposit\s+bonus|house\s+edge|jackpot|jackpots|sweepstakes?|parlay|parlays|parimutuel|punter|punters|betting|place\s+(?:a\s+)?bets?|(?:sports|crypto|on-?chain|event|binary)\s+bets?|bet[- ]to[- ]earn|bet\s+on\s+(?:sports|crypto|events|outcomes|matches|games|politics)|lottery|lotteries|lotto|powerball|prediction\s+markets?|predictions?\s+market|predict[- ]to[- ]earn|world\s+cup\s+predict(?:\s+arena)?|coinbase\s+predict|kairos\s+predictions|polymarket|kalshi|rollbit|duelbits|roobet|cloudbet|betfury|bitcasino|sportsbet|metawin|gamdom|rainbet|betmode|megadice|luckyblock|coinpoker|zkasino|azuro|predict\.fun|yeet\s+casino)\b/i;
+  /\b(?:casino|casinos|gambl(?:e|er|ers|ing)|gamblefi|igaming|i-gaming|sportsbook|sportsbooks|bookmaker|bookmakers|bookie|bookies|wager|wagers|wagering|slot\s+machines?|(?:online|crypto|web3|casino)\s+slots?|slots\s+and\s+(?:roulette|blackjack|poker)|(?:casino|crypto|live|online|gambl\w*|deposit|bonus|prize)\s+(?:roulette|blackjack|baccarat|craps|keno|plinko)|crash\s+game|dice\s+game|(?:online|crypto|web3)\s+poker|texas\s+hold['\u2019]?em|live\s+dealers?|provably\s+fair|rakeback|(?:first\s+)?deposit\s+bonus|house\s+edge|jackpot|jackpots|sweepstakes?|parlay|parlays|parimutuel|punter|punters|betting|place\s+(?:a\s+)?bets?|(?:sports|crypto|on-?chain|event|binary)\s+bets?|bet[- ]to[- ]earn|bet\s+on\s+(?:sports|crypto|events|outcomes|matches|games|politics)|lottery|lotteries|lotto|powerball|prediction\s+markets?|predictions?\s+market|predict[- ]to[- ]earn|world\s+cup\s+predict(?:\s+arena)?|coinbase\s+predict|kairos\s+predictions|polymarket|kalshi|rollbit|duelbits|roobet|cloudbet|betfury|bitcasino|sportsbet|metawin|gamdom|rainbet|betmode|megadice|luckyblock|coinpoker|zkasino|azuro|predict\.fun|worm\.wtf|yeet\s+casino)\b/i;
 
 // "No deposits. No wagering. Just rewards." \u2014 a negated gambling mention is an
 // explicit NOT-gambling statement. Strip those clauses before matching so pure

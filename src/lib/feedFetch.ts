@@ -1,3 +1,4 @@
+import { filterGamblingFeedItems } from '../../shared/gamblingFilter';
 import { withCuratedFeedItems } from '../../shared/officialTestnets';
 import type { FeedItem, FeedResponse } from '../../shared/types';
 import { getJson, type JsonFetchResult } from './api';
@@ -336,7 +337,7 @@ export function reconcileFeedUpdate(
     };
   }
 
-  const items = withCuratedFeedItems(res.items);
+  const items = withCuratedFeedItems(filterGamblingFeedItems(res.items));
   if (mode !== 'background') {
     return {
       items,

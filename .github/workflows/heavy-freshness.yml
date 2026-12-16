@@ -1,0 +1,41 @@
+name: Heavy Freshness Monitor
+
+# Warns when heavy-ingest snapshots exceed the 90-minute freshness budget.
+# The checker itself only reads the Worker /health payload; this workflow just
+# makes a stale result visible as a failed run.
+on:
+  schedule:
+    - cron: '5,35 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: heavy-freshness
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Check heavy snapshot freshness
+        env:
+          WORKER_URL: ${{ vars.WORKER_URL }}
+        run: |
+          if [ -z "${WORKER_URL:-}" ]; then
+            if [ "${{ github.event_name }}" = "schedule" ]; then
+              echo "::error::Scheduled heavy freshness check requires vars.WORKER_URL."
+              exit 1
+            fi
+            echo "::notice::WORKER_URL not configured; skipping probe for manual dispatch."
+            exit 0
+          fi
+          bun scripts/check-heavy-freshness.mts "${WORKER_URL%/}/health"

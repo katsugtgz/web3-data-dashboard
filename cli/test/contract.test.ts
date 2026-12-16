@@ -175,12 +175,24 @@ test('snapshot is labeled and stale, blocked live is not bypassed', async () => 
   expect(denied.result.status).toBe('blocked');
   expect(denied.exit).not.toBe(0);
 });
-test('regression: same gambling filter as UI, bad id never silently picks another drop', async () => {
+test('regression: same gambling filter and url-less card policy as UI, bad id never silently picks another drop', async () => {
   const read: Read = async (u) =>
-    page(u, make([card, { ...card, id: 'casino', n: 'Polymarket', url: 'https://polymarket.com/' }]));
+    page(
+      u,
+      make([
+        card,
+        { ...card, id: 'casino', n: 'Polymarket', url: 'https://polymarket.com/' },
+        { ...card, id: 'worm', n: 'Worm', url: 'https://worm.wtf/waitlist' },
+        { ...card, id: 'urlless', n: 'NoDestination', url: null, tasks: [] },
+      ]),
+    );
   const out = await run(['airdrops', 'list'], read, now);
-  expect(JSON.stringify(out.result.data)).not.toContain('Polymarket');
+  const serialized = JSON.stringify(out.result.data);
+  expect(serialized).not.toContain('Polymarket');
+  expect(serialized).not.toContain('worm.wtf');
+  expect(serialized).not.toContain('NoDestination');
   expect((await run(['airdrops', 'show', 'missing'], read, now)).result.status).toBe('not_found');
+  expect((await run(['airdrops', 'show', 'urlless'], read, now)).result.status).toBe('not_found');
 });
 test('invalid public feed is not silently replaced or mislabeled live', async () => {
   const malformed = [

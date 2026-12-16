@@ -89,6 +89,8 @@ describe('gambling / betting / casino hard filter', () => {
       'https://forecastprotocol.xyz/',
       'https://www.hit.one/',
       'https://www.tf.xyz/join',
+      'https://worm.wtf/waitlist',
+      'https://www.worm.wtf/',
       'https://cool.bet/airdrop',
       'https://moon.casino/bonus',
       'https://degen.poker/',
@@ -117,6 +119,7 @@ describe('gambling / betting / casino hard filter', () => {
       'https://play.immutable.com/',
       'https://alphabot.app/',
       'https://arbitrum.io/',
+      'https://wormhole.com/',
     ]) {
       expect(isGamblingDomain(good)).toBe(false);
     }
@@ -404,4 +407,31 @@ test('replaces a selected paid Jupiter task without rewriting a retained best ac
   expect(replacedPaid.best.c).toBe('Free');
   expect(replacedPaid.costNum).toBe(0);
   expect(replacedPaid.url).toBe(freePack.url);
+});
+
+test('blocks Worm prediction market waitlist (worm.wtf) without betting keywords while allowing Wormhole', () => {
+  const wormDrop = makeFeedItem({
+    id: '83b3cc44d162f343cfbb2ad82656326b278178dc',
+    project: 'Worm',
+    domain: 'worm.wtf',
+    taskTypes: ['social', 'waitlist'],
+    summary: 'New Waitlist: Worm · Submit email · Done',
+    links: [{ url: 'https://worm.wtf/waitlist', known: false }],
+  });
+  const wormholeDrop = makeFeedItem({
+    id: 'wormhole-1',
+    project: 'Wormhole',
+    domain: 'wormhole.com',
+    summary: 'Wormhole staking governance portal live.',
+    links: [{ url: 'https://wormhole.com/', known: true }],
+  });
+  expect(isGamblingTaskUrl('https://worm.wtf/waitlist')).toBe(true);
+  expect(isGamblingTaskUrl('https://x.com/wormwtf/status/123')).toBe(true);
+  expect(isGamblingTaskUrl('https://x.com/wormhole/status/123')).toBe(false);
+  expect(isGamblingFeedItem(wormDrop)).toBe(true);
+  expect(isGamblingFeedItem(wormholeDrop)).toBe(false);
+  expect(filterGamblingFeedItems([wormDrop, wormholeDrop]).map(i => i.id)).toEqual(['wormhole-1']);
+  expect(findGamblingFeedViolations({ items: [wormDrop] })).toHaveLength(1);
+  expect(isGamblingCard(makeCard({ n: 'Worm', url: 'https://worm.wtf/waitlist' }))).toBe(true);
+  expect(isGamblingCard(makeCard({ n: 'Wormhole', url: 'https://wormhole.com/' }))).toBe(false);
 });

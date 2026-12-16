@@ -883,6 +883,21 @@ describe('snapshot hardening (M-34)', () => {
             firstSeen: 100,
             lastSeen: 200,
           },
+          {
+            id: '83b3cc44d162f343cfbb2ad82656326b278178dc',
+            project: 'Worm',
+            domain: 'worm.wtf',
+            chains: [],
+            taskTypes: ['social', 'waitlist'],
+            summary: 'New Waitlist: Worm · Submit email · Done',
+            links: [{ url: 'https://worm.wtf/waitlist', known: false }],
+            sources: [],
+            sourceCount: 1,
+            score: 0.9148,
+            risk: { level: 'ok', reasons: [] },
+            firstSeen: 100,
+            lastSeen: 200,
+          },
         ],
       },
       1,
@@ -926,14 +941,35 @@ describe('snapshot hardening (M-34)', () => {
           url: 'https://app.galxe.com/quest/old/1',
           source: 'Galxe',
         },
+        {
+          r: 2,
+          id: 'asso7878:no-url',
+          n: 'NoUrlProto',
+          t: null,
+          g: 'S',
+          b: ['live'],
+          f: '—',
+          tk: '1/1',
+          h: 10,
+          u: 'today',
+          fit: ['zero'],
+          best: { n: 'Task', ty: 'testnet', c: 'Free', m: '—' },
+          taskTypes: ['testnet'],
+          tasks: [{ title: 'Task', type: 'testnet', status: 'OPEN', cost: 0, timeMinutes: null, url: null }],
+          sc: 90,
+          sub: [9, 9, null],
+          url: null,
+          source: 'ASSO7878',
+        },
       ],
       tge: [],
-      counts: { active: 1, preToken: 1 },
+      counts: { active: 2, preToken: 2 },
       fetchedAt: postSunsetMs,
     } as unknown as AirdropFeed;
 
     const finalized = finalizeSnapshotAirdrops(raw, [], postSunsetMs);
     expect(finalized.cards.some(c => c.id === 'galxe:retired-1')).toBe(false);
+    expect(finalized.cards.some(c => c.id === 'asso7878:no-url')).toBe(false);
     const giwa = finalized.cards.find(c => c.n === 'GIWA');
     expect(giwa?.source).toBe('GIWA Documentation');
     expect(giwa?.verifiedDomain).toBe(true);

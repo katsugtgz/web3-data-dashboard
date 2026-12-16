@@ -3,9 +3,9 @@ import type { Card, FeedItem } from '../types';
 // Minimal legacy rows. The weekly snapshot can rotate these projects out.
 export const canopy: Card & { id: string } = {
   r: 1, id: 'asso7878:canopy', n: 'Canopy', source: 'ASSO7878', t: null, g: 'B', b: ['zero'],
-  img: '', f: 'Unknown', tk: '1/1', h: 0, u: 'today', fit: [], sc: 52, sub: [9, 8, 4], url: null,
+  img: '', f: 'Unknown', tk: '1/1', h: 0, u: 'today', fit: [], sc: 52, sub: [9, 8, 4], url: 'https://canopy.example/',
   best: { n: 'Wallet setup', ty: 'mainnet', c: 'Free', m: 'Unknown' }, taskTypes: ['mainnet'],
-  tasks: [{ title: 'Wallet setup', type: 'mainnet', status: 'Testnet', cost: 0, timeMinutes: null, url: null }],
+  tasks: [{ title: 'Wallet setup', type: 'mainnet', status: 'Testnet', cost: 0, timeMinutes: null, url: 'https://canopy.example/setup' }],
 };
 
 export const beep: Card = {
