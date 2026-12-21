@@ -286,6 +286,8 @@ Play in @MyAgeApp : Games on the Home screen.`;
          VALUES
            ('c-gamble', 'Rollbit', 'rollbit.com', '[]', '["quest"]', 'Rollbit crypto casino wager airdrop', 'rule', 'ok', '[]', 95, 1, ?1, ?1, 1),
            ('83b3cc44d162f343cfbb2ad82656326b278178dc', 'Worm', 'worm.wtf', '[]', '["social","waitlist"]', 'New Waitlist: Worm · Submit email · Done', 'rule', 'ok', '[]', 91, 1, ?1, ?1, 1),
+           ('2ce90fe947dcb72c31e4c128ccac02abaffb37be', 'Tria', 'tria.so', '["Ethereum"]', '["social","waitlist"]', 'New Airdrops : Tria (Hyperliquid & Decibel Perps) Reward : $10K pool x 9 rounds + daily $50 Gacha draw · Open Explore, Tap Tria Grand Prix Banner', 'rule', 'ok', '[]', 88, 1, ?1, ?1, 1),
+           ('c-tria-waitlist', 'Tria', 'tria.so', '["Ethereum"]', '["waitlist"]', 'New Waitlist: Tria · Submit email for early access waitlist', 'rule', 'ok', '[]', 80, 1, ?1, ?1, 1),
            ('c-clean', 'NovaChain', 'novachain.xyz', '["Base"]', '["testnet"]', 'NovaChain testnet live', 'rule', 'ok', '[]', 85, 1, ?1, ?1, 1)`,
       )
       .bind(NOW)
@@ -296,18 +298,20 @@ Play in @MyAgeApp : Games on the Home screen.`;
          VALUES
            ('p1', 'telegram:ch1', 'c-gamble', 'https://t.me/ch1/1', ?1, 'Rollbit casino airdrop', '["https://rollbit.com/airdrop"]', ?1),
            ('p-worm', 'telegram:ch1', '83b3cc44d162f343cfbb2ad82656326b278178dc', 'https://t.me/ch1/3', ?1, 'New Waitlist: Worm · Submit email · Done', '["https://worm.wtf/waitlist"]', ?1),
+           ('p-tria-gp', 'telegram:ch1', '2ce90fe947dcb72c31e4c128ccac02abaffb37be', 'https://t.me/ch1/4', ?1, 'Tria Grand Prix daily $50 Gacha draw on Perps', '["https://join.tria.so/GRANDPRIX"]', ?1),
+           ('p-tria-wl', 'telegram:ch1', 'c-tria-waitlist', 'https://t.me/ch1/5', ?1, 'New Waitlist: Tria · Submit email for early access waitlist', '["https://tria.so/waitlist"]', ?1),
            ('p2', 'telegram:ch1', 'c-clean', 'https://t.me/ch1/2', ?1, 'NovaChain testnet', '["https://novachain.xyz/testnet"]', ?1)`,
       )
       .bind(NOW)
       .run();
 
     const feed = await queryFeed(db, new Set(['novachain.xyz']));
-    expect(feed.items.map(i => i.project)).toEqual(['NovaChain']);
+    expect(feed.items.map(i => i.id)).toEqual(['c-clean', 'c-tria-waitlist']);
 
     const feedRes = await worker.fetch(new Request('https://radar.test/feed.json'), { DB: db }, EXEC_CTX);
     expect(feedRes.status).toBe(200);
     const feedBody = (await feedRes.json()) as FeedResponse;
-    expect(feedBody.items.map(i => i.project)).toEqual(['NovaChain']);
+    expect(feedBody.items.map(i => i.id)).toEqual(['c-clean', 'c-tria-waitlist']);
   });
 
   test('check-no-gambling script passes on committed data/snapshot and flags dirty directories', async () => {
@@ -328,7 +332,8 @@ Play in @MyAgeApp : Games on the Home screen.`;
       const violations = await checkNoGamblingInDir(dir);
       expect(violations.length).toBeGreaterThan(0);
 
-      // Worm waitlist with no betting keywords in feed.json must also be caught.
+      // Worm waitlist and Tria Grand Prix paid Gacha draw in feed.json must be caught,
+      // while an ordinary Tria waitlist without a draw passes cleanly.
       await writeFile(
         join(dir, 'airdrops.json'),
         JSON.stringify({ cards: [makeCard({ n: 'CleanProto' })], tge: [], counts: { active: 1, preToken: 1 }, fetchedAt: NOW }),
@@ -353,10 +358,40 @@ Play in @MyAgeApp : Games on the Home screen.`;
               firstSeen: NOW,
               lastSeen: NOW,
             },
+            {
+              id: '2ce90fe947dcb72c31e4c128ccac02abaffb37be',
+              project: 'Tria',
+              domain: 'tria.so',
+              chains: ['Ethereum'],
+              taskTypes: ['social', 'waitlist'],
+              summary: 'New Airdrops : Tria (Hyperliquid & Decibel Perps) Reward : daily $50 Gacha draw · Tria Grand Prix',
+              links: [{ url: 'https://join.tria.so/GRANDPRIX', known: false }],
+              sources: [],
+              sourceCount: 1,
+              score: 0.19,
+              risk: { level: 'ok', reasons: [] },
+              firstSeen: NOW,
+              lastSeen: NOW,
+            },
+            {
+              id: 'tria-waitlist-clean',
+              project: 'Tria',
+              domain: 'tria.so',
+              chains: ['Ethereum'],
+              taskTypes: ['waitlist'],
+              summary: 'New Waitlist: Tria · Submit email to join early access waitlist',
+              links: [{ url: 'https://tria.so/waitlist', known: false }],
+              sources: [],
+              sourceCount: 1,
+              score: 0.5,
+              risk: { level: 'ok', reasons: [] },
+              firstSeen: NOW,
+              lastSeen: NOW,
+            },
           ],
         }),
       );
-      expect(await checkNoGamblingInDir(dir)).toHaveLength(1);
+      expect(await checkNoGamblingInDir(dir)).toHaveLength(2);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

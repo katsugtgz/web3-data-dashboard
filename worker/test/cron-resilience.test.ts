@@ -722,6 +722,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
           .all<{ key: string; last_run_at: number }>();
         expect(state1.results).toEqual([
           { key: 'decay', last_run_at: t0 },
+          { key: 'ethbeat_base', last_run_at: t0 },
           { key: 'prune', last_run_at: t0 },
         ]);
 
@@ -759,6 +760,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
           .all<{ key: string; last_run_at: number }>();
         expect(state2.results).toEqual([
           { key: 'decay', last_run_at: t0 },
+          { key: 'ethbeat_base', last_run_at: t0 },
           { key: 'prune', last_run_at: t0 },
         ]);
 
@@ -767,7 +769,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
         const active2 = await db.prepare(`SELECT score FROM clusters WHERE id = 'c:active'`).first<{ score: number }>();
         expect(active2?.score).toBe(999);
 
-        // Tick 3 at T0 + 60m (exact boundary): runs both prune and decay again.
+        // Tick 3 at T0 + 60m (exact boundary): runs both prune and decay again while ethbeat_base stays on its 24h gate.
         const t2 = t0 + 60 * 60_000;
         await worker.scheduled(
           { cron: '*/5 * * * *', scheduledTime: t2, noRetry() {} } as ScheduledController,
@@ -780,6 +782,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
           .all<{ key: string; last_run_at: number }>();
         expect(state3.results).toEqual([
           { key: 'decay', last_run_at: t2 },
+          { key: 'ethbeat_base', last_run_at: t0 },
           { key: 'prune', last_run_at: t2 },
         ]);
 
@@ -873,6 +876,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
       .all<{ key: string; last_run_at: number }>();
     expect(states.results).toEqual([
       { key: 'decay', last_run_at: t0 },
+      { key: 'ethbeat_base', last_run_at: t0 },
       { key: 'prune', last_run_at: t0 },
     ]);
   });
@@ -2287,7 +2291,7 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
       // 7. /feed.json canonicalizes query params deterministically and ignores unknown params
       await worker.fetch(new Request('https://radar.test/feed.json?sort=new&limit=20&utm=spam'), { DB: db }, ctx);
       await Promise.all(pendingWaits.splice(0));
-      expect(store.has('https://radar.test/feed.json?__radar_public=7&limit=20&sort=new')).toBe(true);
+      expect(store.has('https://radar.test/feed.json?__radar_public=8&limit=20&sort=new')).toBe(true);
 
       const beforeFeedHit = queries.length;
       const feedHit = await worker.fetch(
@@ -2302,11 +2306,11 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
       // Default params collapse to bare /feed.json; limit<=0 clamps to 1
       await worker.fetch(new Request('https://radar.test/feed.json?limit=100&sort=score&risk=include&since=0&x=y'), { DB: db }, ctx);
       await Promise.all(pendingWaits.splice(0));
-      expect(store.has('https://radar.test/feed.json?__radar_public=7')).toBe(true);
+      expect(store.has('https://radar.test/feed.json?__radar_public=8')).toBe(true);
 
       await worker.fetch(new Request('https://radar.test/feed.json?limit=0'), { DB: db }, ctx);
       await Promise.all(pendingWaits.splice(0));
-      expect(store.has('https://radar.test/feed.json?__radar_public=7&limit=1')).toBe(true);
+      expect(store.has('https://radar.test/feed.json?__radar_public=8&limit=1')).toBe(true);
     } finally {
       if (hadCaches) g.caches = prevCaches;
       else delete g.caches;

@@ -17,12 +17,12 @@ describe('cache-miss ETag stability across worker restarts', () => {
       expect(buildCacheKey(`https://radar.test${path}?cb=123&utm=abc`).url).toBe(`https://radar.test${path}?__radar_public=${revision}`);
     }
     expect(buildCacheKey('https://radar.test/feed.json?sort=score&risk=include&limit=100&since=0&cb=1').url).toBe(
-      'https://radar.test/feed.json?__radar_public=7',
+      'https://radar.test/feed.json?__radar_public=8',
     );
     expect(
       buildCacheKey('https://radar.test/feed.json?sort=new&since=500&risk=exclude&limit=25&cursor=new|1|2|x&foo=bar').url,
-    ).toBe('https://radar.test/feed.json?__radar_public=7&cursor=new%7C1%7C2%7Cx&limit=25&risk=exclude&since=500&sort=new');
-    expect(buildCacheKey('https://radar.test/feed.json?limit=-5').url).toBe('https://radar.test/feed.json?__radar_public=7&limit=1');
+    ).toBe('https://radar.test/feed.json?__radar_public=8&cursor=new%7C1%7C2%7Cx&limit=25&risk=exclude&since=500&sort=new');
+    expect(buildCacheKey('https://radar.test/feed.json?limit=-5').url).toBe('https://radar.test/feed.json?__radar_public=8&limit=1');
   });
 
   test('validateSources rejects unknown platforms', () => {

@@ -59,6 +59,14 @@ import {
   fetchTrendingSection,
   type MarketUrls,
 } from './sources/markets';
+import {
+  ETHBEAT_BASE_API_URL,
+  ETHBEAT_BASE_FALLBACK,
+  ETHBEAT_BASE_SNAPSHOT_KEY,
+  ETHBEAT_DAILY_REFRESH_MS,
+  type EthbeatProjectSnapshot,
+} from '../../shared/ethbeat';
+import { fetchEthbeatBase } from './sources/ethbeat';
 import { SEED_SOURCES, syncSources } from './sources/registry';
 import { pollTelegramBatch, pruneOldPosts } from './sources/telegram';
 import { pollXBatch } from './sources/x';
@@ -90,6 +98,7 @@ export interface Env {
   COINGECKO_MARKETS_URL?: string;
   DEX_BOOSTS_URL?: string;
   GITHUB_SEARCH_URL?: string;
+  ETHBEAT_BASE_URL?: string;
 }
 
 const CORS_HEADERS: Record<string, string> = {
@@ -732,6 +741,14 @@ export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
     await pruneOldPosts(env.DB, nowMs);
   });
   await runIfDue(env.DB, 'decay', SIXTY_MIN_MS, nowMs, () => decayClusterScores(env.DB, nowMs));
+  await runIfDue(env.DB, 'ethbeat_base', ETHBEAT_DAILY_REFRESH_MS, nowMs, async () => {
+    try {
+      const snapshot = await fetchEthbeatBase(env.ETHBEAT_BASE_URL || ETHBEAT_BASE_API_URL, nowMs);
+      await upsertSnapshot(env.DB, ETHBEAT_BASE_SNAPSHOT_KEY, snapshot, nowMs);
+    } catch (err) {
+      await markSnapshotError(env.DB, ETHBEAT_BASE_SNAPSHOT_KEY, err, nowMs);
+    }
+  });
 }
 
 export async function buildMarketsPayload(db: D1Database, nowMs: number): Promise<{ body: string; etag?: string } | null> {
@@ -803,8 +820,8 @@ export function buildCacheKey(requestUrl: string | URL): Request {
   const url = typeof requestUrl === 'string' ? new URL(requestUrl) : requestUrl;
   const base = `${url.origin}${url.pathname}`;
   // A new filter revision must not reuse edge bodies from before the policy.
-  const revision = url.pathname === '/airdrops.json' ? '8'
-    : url.pathname === '/feed.json' || url.pathname === '/markets.json' ? '7'
+  const revision = url.pathname === '/airdrops.json' || url.pathname === '/feed.json' ? '8'
+    : url.pathname === '/markets.json' ? '7'
     : '6';
   if (url.pathname !== '/feed.json') {
     return new Request(`${base}?__radar_public=${revision}`, { method: 'GET' });
@@ -991,6 +1008,25 @@ export default {
             .filter(s => s.fromSources.length >= 2);
           const body = JSON.stringify(list);
           return { body };
+        }),
+      );
+    }
+
+    if (url.pathname === '/meta/ethbeat-base.json') {
+      return stripBodyIfHead(
+        await handleCachedJson(request, ctx, 'public, max-age=3600, s-maxage=86400', async () => {
+          const row = await readSnapshot(env.DB, ETHBEAT_BASE_SNAPSHOT_KEY);
+          if (row?.body && row.body !== '{}') {
+            try {
+              const parsed = JSON.parse(row.body) as EthbeatProjectSnapshot;
+              if (parsed?.id && parsed?.stage && typeof parsed.isUnderReview === 'boolean') {
+                return { body: JSON.stringify(parsed) };
+              }
+            } catch {
+              // Fall back to reviewed static snapshot when stored row is malformed.
+            }
+          }
+          return { body: JSON.stringify(ETHBEAT_BASE_FALLBACK) };
         }),
       );
     }

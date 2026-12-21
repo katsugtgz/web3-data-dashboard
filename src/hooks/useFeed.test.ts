@@ -65,4 +65,59 @@ describe('useFeed first list', () => {
     expect(bg.items.map(it => it.id)).toEqual(['a', GIWA_FEED_ID]);
     expect(bg.pending).toEqual([]);
   });
+
+  test('drops Tria Grand Prix paid Gacha draw while keeping ordinary Tria waitlist in UI state', () => {
+    const triaGrandPrix: FeedItem = {
+      id: '2ce90fe947dcb72c31e4c128ccac02abaffb37be',
+      project: 'Tria',
+      domain: 'tria.so',
+      chains: ['Aptos', 'Ethereum', 'HyperEVM', 'Polygon'],
+      taskTypes: ['social', 'waitlist'],
+      summary:
+        'New Airdrops : Tria (Hyperliquid & Decibel Perps) Reward : $10K pool x 9 rounds + daily $50 Gacha draw · Open Explore, Tap Tria Grand Prix Banner',
+      links: [
+        { url: 'https://join.tria.so/CLAIM', known: false },
+        { url: 'https://join.tria.so/GRANDPRIX', known: false },
+      ],
+      sources: [{ platform: 'telegram', handle: 'airdropfind', postUrl: 'https://t.me/airdropfind/130748', postedAt: 1000 }],
+      sourceCount: 1,
+      score: 0.1881,
+      risk: { level: 'ok', reasons: [] },
+      cost: 'Free',
+      firstSeen: 1000,
+      lastSeen: 1000,
+    };
+    const triaWaitlist: FeedItem = {
+      id: 'tria-waitlist-clean',
+      project: 'Tria',
+      domain: 'tria.so',
+      chains: ['Ethereum'],
+      taskTypes: ['waitlist'],
+      summary: 'New Waitlist: Tria · Submit email to join early access waitlist.',
+      links: [{ url: 'https://tria.so/waitlist', known: false }],
+      sources: [{ platform: 'telegram', handle: 'airdropfind', postUrl: 'https://t.me/airdropfind/130749', postedAt: 1001 }],
+      sourceCount: 1,
+      score: 0.5,
+      risk: { level: 'ok', reasons: [] },
+      cost: 'Free',
+      firstSeen: 1001,
+      lastSeen: 1001,
+    };
+
+    expect(publicDropItems(filterGamblingFeedItems([triaGrandPrix, triaWaitlist])).map(it => it.id)).toEqual([
+      'tria-waitlist-clean',
+    ]);
+
+    const initial = reconcileFeedUpdate([], new Set(), { generatedAt: 1, items: [triaGrandPrix, triaWaitlist] }, 'initial');
+    expect(initial.items.map(it => it.id)).toEqual(['tria-waitlist-clean', GIWA_FEED_ID]);
+
+    const bg = reconcileFeedUpdate(
+      initial.items,
+      initial.knownIds,
+      { generatedAt: 2, items: [triaGrandPrix, triaWaitlist] },
+      'background',
+    );
+    expect(bg.items.map(it => it.id)).toEqual(['tria-waitlist-clean', GIWA_FEED_ID]);
+    expect(bg.pending).toEqual([]);
+  });
 });

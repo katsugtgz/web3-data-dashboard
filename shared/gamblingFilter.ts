@@ -377,6 +377,22 @@ function isMyAgeTimeTower(text: string): boolean {
   return /\btime\s+tower\b/i.test(text) && /\bmy\s+age\b|@(?:appmyage|myageapp)\b|\$AGE\b/i.test(text);
 }
 
+const RANDOM_DRAW_RE =
+  /\b(?:gacha(?:\s+(?:draws?|pulls?|spins?|packs?))?|lucky\s+draws?|prize\s+draws?|raffle(?:\s+draws?)?|random\s+(?:draws?|raffle|giveaway|lottery))\b/i;
+
+const PAID_DRAW_CONDITION_RE =
+  /\b(?:perps?|perpetuals?|trading\s+(?:volume|championship|competition|contest|fees?)|trade\s+volume|paid\s+(?:trading|volume|transactions?|entry|entries|gacha|draw|raffle|spin|tickets?|packs?)|deposit(?:s|ing)?\s+\$?\d|spend\s+\$?\d|\$\d[\d,]*(?:\.\d+)?[kmb]?\s+(?:daily\s+)?(?:trading\s+)?volume|buy\s+(?:tickets?|entries|packs?|spins?)|real\s+(?:usdc|usdt|money)|minimum\s+(?:trade|deposit|spend|volume))\b/i;
+
+const CASH_GACHA_DRAW_RE = /\$\d[\d,]*(?:\.\d+)?[kmb]?\s+gacha(?:\s+draws?)?\b/i;
+
+const TRIA_GRAND_PRIX_RE = /\btria\s+grand\s+prix\b/i;
+
+function isPaidRandomDrawText(text: string): boolean {
+  if (TRIA_GRAND_PRIX_RE.test(text)) return true;
+  if (CASH_GACHA_DRAW_RE.test(text)) return true;
+  return RANDOM_DRAW_RE.test(text) && PAID_DRAW_CONDITION_RE.test(text);
+}
+
 /**
  * Counts how many separate lines of a text match the gambling vocabulary.
  * Digest posts (16+ drops per message) need line-level attribution so a
@@ -500,6 +516,10 @@ export function isGamblingTaskUrl(rawUrl?: string | null): boolean {
   // Verified real-USDC, randomized Jupiter pack with a USDC buyback. Do not
   // treat all collectible packs (especially free and testnet packs) as bets.
   if (host === 'jup.ag' && /^\/gacha\/packs\/ejup_poke_25\/?$/i.test(pathname)) return true;
+  // Verified paid-volume ($10k/day trading) randomized Gacha championship.
+  // Keep ordinary Tria waitlist/app URLs allowed.
+  if (host === 'join.tria.so' && /^\/grandprix(?:\/|$)/i.test(pathname)) return true;
+  if (host === 'help.tria.so' && /tria-grand-prix/i.test(pathname)) return true;
   if (SOCIAL_OR_QUEST_HOSTS.has(host)) {
     const segments = pathname.split('/').filter(Boolean);
     const slug =
@@ -534,7 +554,12 @@ export function isGamblingText(text?: string | null): boolean {
   // A negated mention ("no wagering", "no deposits") states the opposite of a
   // gambling promo — strip those clauses before matching.
   const stripped = text.replace(GAMBLING_NEGATION_RE, ' ');
-  return GAMBLING_TEXT_RE.test(stripped) || GAMBLING_CJK_RE.test(stripped) || isMyAgeTimeTower(stripped);
+  return (
+    GAMBLING_TEXT_RE.test(stripped) ||
+    GAMBLING_CJK_RE.test(stripped) ||
+    isMyAgeTimeTower(stripped) ||
+    isPaidRandomDrawText(stripped)
+  );
 }
 
 export function isGamblingProjectName(name?: string | null): boolean {

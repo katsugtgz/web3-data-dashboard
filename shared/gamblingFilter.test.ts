@@ -435,3 +435,49 @@ test('blocks Worm prediction market waitlist (worm.wtf) without betting keywords
   expect(isGamblingCard(makeCard({ n: 'Worm', url: 'https://worm.wtf/waitlist' }))).toBe(true);
   expect(isGamblingCard(makeCard({ n: 'Wormhole', url: 'https://wormhole.com/' }))).toBe(false);
 });
+
+test('blocks Tria Grand Prix paid Gacha draw and paid-transaction random draws while allowing ordinary Tria waitlist', () => {
+  const triaGrandPrix = makeFeedItem({
+    id: '2ce90fe947dcb72c31e4c128ccac02abaffb37be',
+    project: 'Tria',
+    domain: 'tria.so',
+    taskTypes: ['social', 'waitlist'],
+    summary:
+      'New Airdrops : Tria (Hyperliquid & Decibel Perps) Reward : $10K pool x 9 rounds + daily $50 Gacha draw + Ferrari Paddock Club seats · Open Explore, Tap Tria Grand Prix Banner',
+    links: [
+      { url: 'https://join.tria.so/CLAIM', known: false },
+      { url: 'https://join.tria.so/GRANDPRIX', known: false },
+    ],
+    cost: 'Free',
+  });
+  const genericPaidDraw = makeFeedItem({
+    id: 'paid-draw-1',
+    project: 'AcmeDex',
+    domain: 'acmedex.xyz',
+    taskTypes: ['trade'],
+    summary: 'Complete $10,000 daily trading volume to unlock a lucky draw raffle ticket.',
+    links: [{ url: 'https://acmedex.xyz/campaign', known: false }],
+  });
+  const triaWaitlist = makeFeedItem({
+    id: 'tria-waitlist-1',
+    project: 'Tria',
+    domain: 'tria.so',
+    taskTypes: ['waitlist'],
+    summary: 'New Waitlist: Tria · Submit email to join early access waitlist.',
+    links: [{ url: 'https://tria.so/waitlist', known: false }],
+    cost: 'Free',
+  });
+
+  expect(isGamblingTaskUrl('https://join.tria.so/GRANDPRIX')).toBe(true);
+  expect(isGamblingTaskUrl('https://help.tria.so/en/articles/18488476-tria-grand-prix-trading-championship')).toBe(true);
+  expect(isGamblingTaskUrl('https://tria.so/waitlist')).toBe(false);
+  expect(isGamblingTaskUrl('https://app.tria.so/')).toBe(false);
+
+  expect(isGamblingFeedItem(triaGrandPrix)).toBe(true);
+  expect(isGamblingFeedItem(genericPaidDraw)).toBe(true);
+  expect(isGamblingFeedItem(triaWaitlist)).toBe(false);
+  expect(filterGamblingFeedItems([triaGrandPrix, genericPaidDraw, triaWaitlist]).map(i => i.id)).toEqual([
+    'tria-waitlist-1',
+  ]);
+  expect(findGamblingFeedViolations({ items: [triaGrandPrix, genericPaidDraw, triaWaitlist] })).toHaveLength(2);
+});

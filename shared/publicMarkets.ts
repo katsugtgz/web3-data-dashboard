@@ -9,7 +9,7 @@ export function isPublicMarketSectionId(id: string): id is Exclude<MarketSection
 }
 
 export function isPublicSnapshot(key: string): boolean {
-  if (key.includes(':chunk:')) return false;
+  if (key.includes(':chunk:') || key.startsWith('meta:')) return false;
   return !key.startsWith('markets:') || isPublicMarketSectionId(key.slice('markets:'.length));
 }
 
