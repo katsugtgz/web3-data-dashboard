@@ -1,67 +1,168 @@
-# Web3 Radar
+<p align="center">
+  <img src="public/icon.svg" width="76" height="76" alt="Web3 Radar icon" />
+</p>
 
-Realtime, keyless, 100% English Web3 airdrop aggregator and live market tracker running on **$0 infrastructure** (Cloudflare Workers free tier + D1 + Workers AI + GitHub Pages).
+<h1 align="center">Web3 Radar</h1>
 
-**Live site:** https://katsugtgz.github.io/web3-data-dashboard/
+<p align="center">
+  <strong>Real-time Web3 airdrop radar, personal tracker, and live market intel.</strong><br />
+  Free, keyless, 100% English, and open source — no sign-in or wallet connect required.
+</p>
 
-## Features
+<p align="center">
+  <a href="https://katsugtgz.github.io/web3-data-dashboard/"><strong>Launch Live App →</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#showcase">Feature Showcase</a>
+  &nbsp;·&nbsp;
+  <a href="#what-you-get">Highlights</a>
+  &nbsp;·&nbsp;
+  <a href="#agent-cli">Agent CLI</a>
+  &nbsp;·&nbsp;
+  <a href="#self-host">Self-Host</a>
+</p>
 
-- **Live Drops Feed (`#drops`)** — Scrapes expanded public Telegram channels (`t.me/s/<handle>` via `HTMLRewriter`, including companion drop/alpha channels such as `airdrops_io`, `binance_wallet_announcements`, `testnet_guide`, and `Alpha_Insiders`), structured RSS/Substack feeds (`AirdropTracker.io`, `Airdrops.io`, `AirdropAlert`, `The DeFi Investor`, `Threading on the Edge`; `Galxe` polling is disabled following Galxe Quest's Dec 2026 wind-down into Gravity L1), and expanded best-effort X handles (curated researchers, trackers, and ecosystem hubs including `ASSO7878`, `Airdropalertcom`, `AlphaInsiders`, `TheDeFinvestor`, `RootDataCrypto`, `DefiLlama`, `OlimpioCrypto`, `DefiIgnas`, `CryptoRank_io`, `base`, `megaeth`, `SuiNetwork`). Deduplicates across sources, flags lookalike/punycode/drainer risks, scores by trust + independent source count + recency, and optionally summarizes new/non-English clusters with Workers AI (`@cf/meta/llama-3.1-8b-instruct`).
-- **Curated Airdrop Radar (`#airdrops`)** — Multi-source, 100% English-normalized directory combining `surf.computer`, public Google Sheets (`ASSO7878` 2026 Airdrop Sheet and `arndxt` 2026 Sheet), `Pendle` V2 active Points markets, `Merkl` v4 live incentive opportunities, `AirdropAlert` calendar events (feeding the TGE rail), and `DefiLlama` tokenless protocols — with source attribution, multi-facet filters, watchlist, task checklists, and filterable TGE rail. A reviewed GIWA Sepolia Playground checklist is available in both live and static data.
-- **Copy Agent Brief (`Agent profile`)** — Per-card markdown prompt generator for Hermes, OpenClaw, Claude computer-use, and browser-use with a locally persisted environment profile (`radar.agentProfile.v1`), a universal 5-step Preflight included in every brief, `⛔ HUMAN-REQUIRED` checkpoints (CAPTCHA/Turnstile/wallet-sign/KYC/OAuth), unverified-link isolation, and preview/download support (blocked on RISK items).
-- **Meta (`#meta`)** — A static, read-only directory of AI-agent bounty boards and research watchlist entries. The same versioned directory is available at `/data/meta.json` relative to the site base URL; opportunity status and eligibility are not live-verified.
-- **Live Market Widgets** — Keyless tabs for Crypto Market (`CoinGecko` / `Binance Vision`), DeFi TVL (`DefiLlama`), Yields (`DefiLlama Yields`), Trending Tokens (`DexScreener`), and GitHub Radar (`GitHub Search`).
-- **Weekly Source Auto-Discovery** — Collects `forwarded_from` handles and `t.me/<handle>` links into `source_candidates` (`GET /sources/candidates.json`) and updates a weekly GitHub issue via `.github/workflows/discover-sources.yml` without auto-enabling untrusted channels.
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/hero-brand.png" />
+    <source type="image/webp" srcset="docs/readme/hero-brand.webp" />
+    <img src="docs/readme/hero-brand.gif" width="100%" alt="Web3 Radar across Desktop, Web Tablet, and Mobile in dark mode" />
+  </picture>
+</p>
 
-Reviewed first-party project marks, when available, are documented in [project mark provenance](docs/project-marks.md). Web3 Radar is an independent aggregator; project marks are identifiers, not endorsements.
+<p align="center">
+  <sub>Multi-device brand preview (Desktop · Web · Mobile) — <a href="docs/readme/brand-motion.mp4">Watch full 1080p MP4</a></sub>
+</p>
 
-## Architecture
+---
 
-- **Frontend (`src/`)**: Vite 8 + React 19 + TypeScript 7 deployed to GitHub Pages. Polls Worker edge-cached JSON endpoints (`/feed.json`, `/airdrops.json`, `/markets.json`, `/sources.json`) with `ETag` (`If-None-Match` → `304`), falling back to committed snapshots in `data/snapshot/` when `VITE_API_BASE` is unset or unreachable.
-- **Cloudflare Worker (`worker/`)**:
-  - `2-min cron` (`*/2 * * * *`): Polls rotating Telegram batches (`TG_BATCH_SIZE=8`), clusters, scores, records candidate channels, and keeps rule-based summaries by default (`AI_DAILY_MAX=0` in `worker/wrangler.toml`, disabling Workers AI post-ingest summaries after the #43/#44 pilot).
-  - `5-min cron` (`*/5 * * * *`): Polls curated `#airdrops` sources (`surf.computer`, `ASSO7878` & `arndxt` Google Sheets CSV, `Pendle` Points, `Merkl`, `AirdropAlert`) whenever the last successful, nonempty `airdrops` snapshot is at least 30 minutes old (fresh snapshots skip curated fetches on local triggers too), structured `#drops` RSS/Substack feeds (30-min cadence), market APIs (CoinGecko with CoinLore/OKX/CoinPaprika/Binance fallbacks on a 10-min TTL, DexScreener, GitHub), and best-effort X batches (`X_BATCH_SIZE=3`); seeds `known_domains` whenever `airdrops` or `markets:defi` updates, prunes >30d posts, and decays cluster scores.
-  - Endpoints: `GET /feed.json`, `GET /airdrops.json`, `GET /markets.json`, `GET /sources.json`, `GET /sources/candidates.json`, `GET /health`.
-  - Optional env var: `X_RSS_MIRROR_BASE` (unset by default) — points the X source fetcher at a self-hosted Nitter/RSSHub mirror. When unset, the fetcher rotates the public Nitter pool (`xitter.cf`, `nitter.cf`, `nitter.gq`, `teapawt.org`), then falls back to X syndication only if no mirror provided an eligible post. An item from the requested handle within 24 hours stops comparison; the 14-day ingestion window stays unchanged. After an older eligible result, further comparisons share a 3 s deadline. Distinct IDs are retained without splicing post content. Nitter RSS may contain direct URLs as well as `t.co` shortlinks, so up to 8 `t.co` links per poll are resolved to their real destination before the final drop parse; unresolved ones stay as shortlinks rather than being dropped. Set `X_RSS_MIRROR_BASE` to pin one host and skip the public pool.
-  - X-only network ceiling per run: 3 handles × (4 RSS requests including redirect hops + 1 non-following syndication request) + 8 shortlinks = 23. HTTP 401/403/429 pauses that timeline origin for the rest of the batch. This is not a quota guarantee for the whole cron or for D1. Poll success measures reachability of an eligible timeline, not new-post activity.
-- **Heavy Ingest (`scripts/ingest-heavy.mts`)**: GitHub Actions cron (`*/30 * * * *`, `.github/workflows/ingest-heavy.yml`) processes large DefiLlama payloads (~10 MB) and public Google Sheets (`ASSO7878` & `arndxt`) outside the Worker's 10 ms CPU free-tier budget and writes chunk-safe D1 snapshots per key (`markets:defi`, `markets:yields`, `airdrops:defillama`, `airdrops:asso7878`, and `airdrops:arndxt` — the Worker's 5-min cron reassembles chunked cached snapshots with live fallback and seeds `known_domains`; $0 keyless runtime requires no API keys). The Docker deployment (`server/scheduler.ts`) runs the same heavy ingest into its own local SQLite store every 30 minutes.
+### Status & Releases
 
-## Local Development
+<table width="100%">
+<tr>
+<td width="25%" valign="top">
+<strong>CI &amp; Quality</strong><br /><br />
+<a href="https://github.com/katsugtgz/web3-data-dashboard/actions/workflows/ci.yml"><img src="https://github.com/katsugtgz/web3-data-dashboard/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI" /></a><br />
+<a href="https://github.com/katsugtgz/web3-data-dashboard/actions/workflows/react-doctor.yml"><img src="https://github.com/katsugtgz/web3-data-dashboard/actions/workflows/react-doctor.yml/badge.svg?branch=master" alt="React Doctor" /></a><br />
+<a href="https://github.com/katsugtgz/web3-data-dashboard/actions/workflows/lighthouse.yml"><img src="https://github.com/katsugtgz/web3-data-dashboard/actions/workflows/lighthouse.yml/badge.svg?branch=master" alt="Lighthouse CI" /></a><br />
+<sub>Automated tests, audits &amp; safety gates</sub>
+</td>
+<td width="25%" valign="top">
+<strong>CLI Release</strong><br /><br />
+<a href="https://github.com/katsugtgz/web3-data-dashboard/releases"><img src="https://img.shields.io/github/v/tag/katsugtgz/web3-data-dashboard?filter=radar-cli-v*&amp;label=radar-cli&amp;style=flat-square&amp;color=0171E3&amp;labelColor=15171B" alt="Radar CLI Release" /></a><br />
+<a href="https://github.com/katsugtgz/web3-data-dashboard/actions/workflows/radar-cli.yml"><img src="https://github.com/katsugtgz/web3-data-dashboard/actions/workflows/radar-cli.yml/badge.svg" alt="Radar CLI Build" /></a><br />
+<sub>Standalone macOS &amp; Linux binaries · <a href="public/agent/cli.md">Guide</a></sub>
+</td>
+<td width="25%" valign="top">
+<strong>Live Deployment</strong><br /><br />
+<a href="https://github.com/katsugtgz/web3-data-dashboard/actions/workflows/pages.yml"><img src="https://github.com/katsugtgz/web3-data-dashboard/actions/workflows/pages.yml/badge.svg?branch=master" alt="Deploy to GitHub Pages" /></a><br />
+<a href="https://katsugtgz.github.io/web3-data-dashboard/"><img src="https://img.shields.io/badge/Web%20App-Live-34D399?style=flat-square&amp;labelColor=15171B" alt="Live Web App" /></a><br />
+<sub>Instant browser app · <a href="https://katsugtgz.github.io/web3-data-dashboard/">Open site →</a></sub>
+</td>
+<td width="25%" valign="top">
+<strong>Zero-Cost &amp; Local</strong><br /><br />
+<img src="https://img.shields.io/badge/Infra-%240%20Keyless-0171E3?style=flat-square&amp;labelColor=15171B" alt="$0 Keyless Infrastructure" /><br />
+<img src="https://img.shields.io/badge/Feed-100%25%20English-1A1C21?style=flat-square&amp;labelColor=15171B" alt="100% English Feed" /><br />
+<sub>No API keys · No wallet connect · Dark &amp; Light</sub>
+</td>
+</tr>
+</table>
+
+---
+
+<a id="showcase"></a>
+
+## Feature Showcase
+
+Every core workflow across four concise tours — live drops, curated airdrops, personal tracking, and real-time markets.
+
+<table width="100%">
+<tr>
+<td width="50%" valign="top">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/feature-1-drops.png" />
+  <img src="docs/readme/feature-1-drops.gif" width="480" alt="Live Drops feed with multi-source corroboration, Compact table view, and Agent Brief preview" />
+</picture><br />
+<strong>1. Live Drops &amp; Safety Signals</strong><br />
+Filter real-time drops by corroborated sources (<code>2+</code>), switch between Card and Compact table views, inspect risk flags, and preview or copy a structured <strong>Agent Brief</strong> in one click.
+</td>
+<td width="50%" valign="top">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/feature-2-airdrops.png" />
+  <img src="docs/readme/feature-2-airdrops.gif" width="480" alt="Curated Airdrop Radar with $0 Free filter, Upcoming TGE carousel, and task checklist drawer" />
+</picture><br />
+<strong>2. Curated Airdrops &amp; TGE Rail</strong><br />
+Browse ranked pre-token opportunities, narrow down <code>$0 Free</code> paths, scan the upcoming TGE countdown carousel, and check off interactive project tasks.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/feature-3-tracker.png" />
+  <img src="docs/readme/feature-3-tracker.gif" width="480" alt="Personal Tracker with expandable checklists and multi-format Export modal" />
+</picture><br />
+<strong>3. Personal Tracker &amp; Exports</strong><br />
+Track projects privately in your browser with statuses, priorities, wallet tags, and checklists — then export cleanly to <strong>Excel / Sheets</strong>, <strong>CSV</strong>, <strong>Notion</strong>, <strong>Obsidian</strong>, or a JSON backup.
+</td>
+<td width="50%" valign="top">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/feature-4-markets.png" />
+  <img src="docs/readme/feature-4-markets.gif" width="480" alt="Live Markets across Crypto, DeFi, Yields, Trending, GitHub, Meta directory, and Agent Profile" />
+</picture><br />
+<strong>4. Live Markets, Meta &amp; Agent Profile</strong><br />
+Sweep keyless <strong>Crypto</strong>, <strong>DeFi TVL</strong>, <strong>Yields</strong>, <strong>Trending</strong>, and <strong>GitHub Radar</strong> tables, browse the <strong>Meta</strong> AI-bounty directory, and configure local guardrails in <strong>Agent Profile</strong>.
+</td>
+</tr>
+</table>
+
+---
+
+<a id="what-you-get"></a>
+
+## What You Get
+
+- **Signal over noise** — Deduplicates public announcements across channels and feeds into scored, English-only cards with domain safety checks.
+- **One place to track** — Save any drop or curated project to a local-only **Tracker** with progress bars, wallet labels, custom tasks, and one-click exports.
+- **Built for humans & AI agents** — Generate safe Markdown **Agent Briefs** with explicit human-approval checkpoints for logins, CAPTCHAs, or wallet signing.
+- **Live keyless markets** — Track top coins, DeFi TVL, yields, trending tokens, and active Web3 repos without accounts or API keys.
+- **Responsive everywhere** — Adapts cleanly from desktop sidebar to tablet and mobile views, with instant Dark & Light themes.
+
+---
+
+<a id="agent-cli"></a>
+
+## Read-Only Agent CLI
+
+Query the live public catalog or inspect source evidence from the terminal without signing in or connecting a wallet.
 
 ```bash
-bun install
-
-# Terminal 1: run Worker locally with D1 & scheduled cron testing
-cd worker
-npx wrangler d1 migrations apply DB --local
-npx wrangler dev --test-scheduled --port 8787
-# Trigger crons manually:
-curl -s "http://localhost:8787/__scheduled?cron=*/2+*+*+*+*"
-curl -s "http://localhost:8787/__scheduled?cron=*/5+*+*+*+*"
-
-# Terminal 2: run Vite frontend against local Worker
-VITE_API_BASE=http://localhost:8787 bun dev
+radar context --json
+radar airdrops list --limit 10 --offset 0 --json
+radar airdrops show '<id>' --json
+radar browse '<source_url>' --json
 ```
 
-## Checks & Gates
+Start at the [agent discovery index](https://katsugtgz.github.io/web3-data-dashboard/llms.txt), read the [CLI guide](public/agent/cli.md), or download standalone binaries (`radar-darwin-arm64`, `radar-linux-x64`) from [GitHub Releases](https://github.com/katsugtgz/web3-data-dashboard/releases). From a local checkout, run `bun cli/radar.ts context --json`.
+
+---
+
+<a id="self-host"></a>
+
+## Self-Host & Contributing
+
+<details>
+<summary><strong>Quick local setup</strong> (click to expand)</summary>
 
 ```bash
-bun run typecheck       # tsc across root + worker + server
-bun test                # unit tests (normalizers, parser, safety, clustering, brief, registry, server, X, AI, discovery)
-bun run check:tasks     # validates data/tasks/manifest.json, SHA-256 refs, golden report, and skill preflight
-bun run test:py         # runs skills/web3-radar-task Python unittest suite (requires Python 3.9+)
-bash scripts/check-no-cjk.sh
-bun run build:pages     # builds dist/, validates snapshots & task refs, copies data/snapshot/*.json and data/tasks/*.json
-bun run doctor          # React Doctor (100/100 target)
+bun install --frozen-lockfile
+bun dev
 ```
 
-## Deploy (Cloudflare + GitHub Pages)
+This starts the app against the committed public snapshots — no API keys required.
 
-1. Create a Cloudflare D1 database named `web3-radar` and update `database_id` in `worker/wrangler.toml`.
-2. Add GitHub repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-3. Set GitHub repository variable `VITE_API_BASE` to your deployed Worker URL.
-4. Free-tier notes: 100k Worker req/day, 10 ms CPU/invocation, 5M D1 reads + 100k D1 writes/day, ~10k Workers AI neurons/day.
+</details>
 
-### Read-only agent CLI
+For Worker API setup, ingestion schedules, verification commands, and Cloudflare + GitHub Pages deployment, see **[docs/architecture.md](docs/architecture.md)**.
 
-Start at the [one-URL agent index](https://katsugtgz.github.io/web3-data-dashboard/llms.txt) or [read the CLI guide in this checkout](public/agent/cli.md). Try `bun cli/radar.ts context --json`. The CLI lists public opportunities by stable ID and reads source evidence without signing in or using a wallet. Installed binary releases do not require npm or Bun. Without the CLI, use the [filtered Drops dashboard](https://katsugtgz.github.io/web3-data-dashboard/#drops).
+---
+
+<sub>Reviewed first-party project marks, when available, are documented in <a href="docs/project-marks.md">project mark provenance</a>. Web3 Radar is an independent aggregator; project marks are identifiers, not endorsements.</sub>
