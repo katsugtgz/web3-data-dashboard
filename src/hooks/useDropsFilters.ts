@@ -1,3 +1,4 @@
+import { isEndedDrop } from '../../shared/deadline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FeedItem, FeedSourceRef, TaskType } from '../../shared/types';
 import { TASK_TYPES } from '../../shared/constants';
@@ -55,6 +56,8 @@ export interface ParsedHashParams {
   taskType: 'All' | TaskType;
   chain: string;
   hideRisk: boolean;
+  /** Drops whose deadline passed are left out unless this is on. */
+  showEnded: boolean;
   minSources: number;
   sort: DropsSort;
   sourcePlatform: DropsSourcePlatform;
@@ -62,8 +65,16 @@ export interface ParsedHashParams {
 }
 
 const DEFAULT_FILTERS: ParsedHashParams = {
-  taskType: 'All', chain: 'All', hideRisk: true, minSources: 1, sort: 'score', sourcePlatform: 'all', query: '',
+  taskType: 'All', chain: 'All', hideRisk: true, showEnded: false, minSources: 1, sort: 'score', sourcePlatform: 'all', query: '',
 };
+
+/** Filters other than sort look for specific drops, so they need the whole feed and not just its first page. */
+export function searchesWholeFeed(f: ParsedHashParams): boolean {
+  return (
+    f.taskType !== 'All' || f.chain !== 'All' || !f.hideRisk || f.showEnded || f.minSources > 1 ||
+    f.sourcePlatform !== 'all' || f.query.trim() !== ''
+  );
+}
 
 const VALID_TASK_TYPES = new Set<string>(TASK_TYPES);
 
@@ -77,12 +88,13 @@ export function readDropsHashParams(): ParsedHashParams {
   const taskType = VALID_TASK_TYPES.has(rawType) ? (rawType as TaskType) : 'All';
   const chain = params.get('chain') || 'All';
   const hideRisk = params.get('risk') !== 'show';
+  const showEnded = params.get('ended') === 'show';
   const minSources = Math.min(3, Math.max(1, Number.parseInt(params.get('min') ?? '1', 10) || 1));
   const sort: DropsSort = params.get('sort') === 'new' ? 'new' : 'score';
   const rawPlatform = params.get('platform');
   const sourcePlatform = DROPS_SOURCE_OPTIONS.find(([value]) => value === rawPlatform)?.[0] ?? 'all';
   const query = params.get('q') ?? '';
-  return { taskType, chain, hideRisk, minSources, sort, sourcePlatform, query };
+  return { taskType, chain, hideRisk, showEnded, minSources, sort, sourcePlatform, query };
 }
 
 export function writeDropsHashParams(state: ParsedHashParams): boolean {
@@ -92,6 +104,7 @@ export function writeDropsHashParams(state: ParsedHashParams): boolean {
   if (state.taskType !== 'All') params.set('type', state.taskType);
   if (state.chain !== 'All') params.set('chain', state.chain);
   if (!state.hideRisk) params.set('risk', 'show');
+  if (state.showEnded) params.set('ended', 'show');
   if (state.minSources > 1) params.set('min', String(state.minSources));
   if (state.sort !== 'score') params.set('sort', state.sort);
   if (state.sourcePlatform !== 'all') params.set('platform', state.sourcePlatform);
@@ -118,6 +131,7 @@ export function tryCommitPendingDropsHash(
 export function useDropsFilterControls(isActive: boolean) {
   const [filters, setFilters] = useState(readDropsHashParams);
   const [limit, setLimit] = useState(DROPS_PAGE_STEP);
+  const [allRequested, setAllRequested] = useState(false);
   const syncPendingRef = useRef(false);
   const filtersRef = useRef(filters);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -148,6 +162,11 @@ export function useDropsFilterControls(isActive: boolean) {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [cancelPendingTimer]);
+
+  // Once the whole feed was needed it stays loaded, so clearing a search does not shrink the list.
+  const needsWholeFeed = searchesWholeFeed(filters);
+  if (needsWholeFeed && !allRequested) setAllRequested(true);
+  const requestAll = useCallback(() => setAllRequested(true), []);
 
   useEffect(() => {
     filtersRef.current = filters;
@@ -186,6 +205,10 @@ export function useDropsFilterControls(isActive: boolean) {
     () => updateFilters(prev => ({ ...prev, hideRisk: !prev.hideRisk })),
     [updateFilters],
   );
+  const toggleShowEnded = useCallback(
+    () => updateFilters(prev => ({ ...prev, showEnded: !prev.showEnded })),
+    [updateFilters],
+  );
   const setMinSources = useCallback(
     (nextMinSources: number) => updateFilters(prev => ({ ...prev, minSources: nextMinSources })),
     [updateFilters],
@@ -204,15 +227,16 @@ export function useDropsFilterControls(isActive: boolean) {
   );
   const resetFilters = useCallback(() => updateFilters(() => DEFAULT_FILTERS), [updateFilters]);
 
-  return { ...filters, limit, setLimit, setTaskType, setChain, toggleHideRisk, setMinSources, setSort, setSourcePlatform, setQuery, resetFilters, flushHashSync };
+  return { ...filters, limit, setLimit, allRequested, requestAll, setTaskType, setChain, toggleHideRisk, toggleShowEnded, setMinSources, setSort, setSourcePlatform, setQuery, resetFilters, flushHashSync };
 }
 
 export function useDropsFilters(items: FeedItem[], controls: ReturnType<typeof useDropsFilterControls>) {
-  const { taskType, chain, hideRisk, minSources, sort, sourcePlatform, query, limit, setLimit } = controls;
+  const { taskType, chain, hideRisk, showEnded, minSources, sort, sourcePlatform, query, limit, setLimit } = controls;
   const chainOptions = useMemo(() => buildChainOptions(items, chain), [items, chain]);
   const curatedChains = useMemo(() => new Set(items.flatMap(it => (it.curated ? it.chains : []))), [items]);
 
-  const visible = useMemo(() => {
+  const { visible, endedCount } = useMemo(() => {
+    const now = Date.now();
     const q = query.trim().toLowerCase();
     const filtered = items.filter(it => {
       if (hideRisk && it.risk.level === 'risk') return false;
@@ -229,17 +253,19 @@ export function useDropsFilters(items: FeedItem[], controls: ReturnType<typeof u
         it.chains.some(c => c.toLowerCase().includes(q))
       );
     });
-    return filtered.slice().sort((a, b) => {
+    const open = filtered.filter(it => !isEndedDrop(it, now));
+    const shown = (showEnded ? filtered : open).slice().sort((a, b) => {
       if (sort === 'new') return b.lastSeen - a.lastSeen || b.score - a.score;
       return b.score - a.score || b.lastSeen - a.lastSeen;
     });
-  }, [items, hideRisk, minSources, taskType, chain, sourcePlatform, query, sort]);
+    return { visible: shown, endedCount: filtered.length - open.length };
+  }, [items, hideRisk, showEnded, minSources, taskType, chain, sourcePlatform, query, sort]);
 
   const rendered = useMemo(() => visible.slice(0, limit), [visible, limit]);
   const remaining = Math.max(0, visible.length - rendered.length);
   const hasAnyFilter =
-    taskType !== 'All' || chain !== 'All' || !hideRisk || minSources > 1 || sort !== 'score' ||
-    sourcePlatform !== 'all' || query.trim() !== '';
+    sort !== 'score' ||
+    searchesWholeFeed({ taskType, chain, hideRisk, showEnded, minSources, sort, sourcePlatform, query });
 
   return {
     chainOptions,
@@ -247,10 +273,12 @@ export function useDropsFilters(items: FeedItem[], controls: ReturnType<typeof u
     visible,
     rendered,
     remaining,
+    /** Drops matching the other filters whose deadline has passed. */
+    endedCount,
     hasAnyFilter,
     ...controls,
     showMore: () => setLimit(l => l + DROPS_PAGE_STEP),
-    showAll: () => setLimit(visible.length),
+    showAll: () => setLimit(Number.MAX_SAFE_INTEGER),
   };
 }
 

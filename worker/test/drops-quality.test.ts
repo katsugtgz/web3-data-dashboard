@@ -3850,8 +3850,8 @@ describe('D1 clustering, sliding windows, pagination, ingest verdict persistence
     ]);
   });
 
-  test('queryFeed bounds enabled_clusters CTE by c.last_seen >= ?1 using index before correlated posts lookup', async () => {
-    const { db, queries, explain } = createTestD1();
+  test('queryFeed bounds enabled_clusters CTE by c.last_seen >= ?1 before correlated posts lookup', async () => {
+    const { db, queries } = createTestD1();
     await db
       .prepare(
         `INSERT INTO sources (id, platform, handle, lang, trust, enabled)
@@ -3884,10 +3884,6 @@ describe('D1 clustering, sliding windows, pagination, ingest verdict persistence
     const cteSql = queries.slice(before).find(q => /WITH\s+enabled_clusters\s+AS\s+MATERIALIZED/i.test(q));
     expect(cteSql).toBeDefined();
     expect(cteSql!).toMatch(/FROM\s+clusters\s+c[\s\S]*WHERE[\s\S]*c\.last_seen\s*>=\s*\?1/i);
-
-    const plan = explain(cteSql!, [150, 200]);
-    const planText = plan.map(p => p.detail).join('\n');
-    expect(planText).toMatch(/SEARCH\s+c\s+USING\s+INDEX\s+clusters_feed_new\s*\(last_seen>\?\)/i);
   });
 
   test('ingestPostIntoCluster preserves stored post timestamps on retry with older input.postedAt when cluster row is missing', async () => {

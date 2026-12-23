@@ -14,6 +14,10 @@ HEAVY_DISPATCH_REPO = "katsugtgz/web3-data-dashboard"
 [ai]
 binding = "AI"
 
+# A new id per deploy retires feed items rendered by older filter code.
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
 [triggers]
 crons = ["*/2 * * * *", "*/5 * * * *"]
 

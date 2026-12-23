@@ -8,7 +8,7 @@ import {
   type DropsSourcePlatform,
 } from '../hooks/useDropsFilters';
 import { ChainBadge } from './EntityVisual';
-import { SearchIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from './Icons';
+import { ClockIcon, SearchIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from './Icons';
 
 const MIN_SOURCE_OPTIONS = [1, 2, 3] as const;
 const MAX_VISIBLE_CHAINS = 8;
@@ -90,13 +90,13 @@ export function DropsFilterDock({ filters, searchRef, loading = false }: Props) 
         <div className="search-box search-wide">
           <SearchIcon size={15} className="search-icon" />
           <label htmlFor="drops-q" className="sr">
-            Search loaded drops
+            Search all drops
           </label>
           <input
             ref={searchRef}
             id="drops-q"
             type="search"
-            placeholder="Search loaded drops…"
+            placeholder="Search all drops…"
             aria-describedby="drops-search-scope"
             value={filters.query}
             onChange={e => filters.setQuery(e.target.value)}
@@ -159,6 +159,24 @@ export function DropsFilterDock({ filters, searchRef, loading = false }: Props) 
             <span>{showingRisk ? 'Risk: Shown' : 'Risk: Hidden'}</span>
           </button>
 
+          <button
+            type="button"
+            className="dock-toggle-btn ended-toggle-btn"
+            aria-pressed={filters.showEnded}
+            title={
+              filters.showEnded
+                ? 'Drops past their deadline are currently shown. Click to hide them.'
+                : 'Drops past their deadline are hidden. Click to show them.'
+            }
+            onClick={filters.toggleShowEnded}
+          >
+            <ClockIcon size={14} />
+            <span>
+              {filters.showEnded ? 'Ended: Shown' : 'Ended: Hidden'}
+              {filters.endedCount > 0 && ` (${filters.endedCount})`}
+            </span>
+          </button>
+
           <div className="dock-sources-wrap">
             <span className="seg-prefix" aria-hidden="true">
               Sources
@@ -180,7 +198,7 @@ export function DropsFilterDock({ filters, searchRef, loading = false }: Props) 
             </div>
           </div>
           <label className="sort-wrap drops-platform-wrap" htmlFor="drops-platform">
-            <span className="sr">Filter loaded drops by source platform</span>
+            <span className="sr">Filter drops by source platform</span>
             <select
               id="drops-platform"
               className="select"

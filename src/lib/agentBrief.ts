@@ -271,8 +271,9 @@ function buildOfferLines(item: FeedItem): string[] {
   for (const pill of buildFeedMeta(item)) {
     const value = sanitizeBriefText(pill.value);
     if (!value) continue;
-    const countdown = pill.id === 'deadline' ? describeDeadline(item.deadline).countdown : null;
-    lines.push(`- ${pill.label}: ${value}${countdown ? ` (${countdown})` : ''}`);
+    const deadline = pill.id === 'deadline' ? describeDeadline(item.deadline, Date.now(), item.deadlineAt) : null;
+    const note = deadline?.countdown ? ` (${deadline.state === 'past' ? 'ended ' : ''}${deadline.countdown})` : '';
+    lines.push(`- ${pill.label}: ${value}${note}`);
   }
   if (item.domain?.trim() && typeof item.verifiedDomain === 'boolean') {
     lines.push(`- Domain trust: ${item.verifiedDomain ? 'verified' : 'not verified'}`);

@@ -1384,11 +1384,19 @@ export interface DeadlineInfo {
 
 /**
  * Describes a deadline string. ISO dates get a countdown (a date-only value
- * means the end of that day); any other text is shown as written and never parsed.
+ * means the end of that day). Other text is shown as written; it gets a
+ * countdown only when the feed resolved it to a moment (`endsAt`).
  */
-export function describeDeadline(raw: string | null | undefined, now = Date.now()): DeadlineInfo {
+export function describeDeadline(
+  raw: string | null | undefined,
+  now = Date.now(),
+  endsAt?: number | null,
+): DeadlineInfo {
   const text = cleanMetaText(raw, 40);
   if (!text) return { text: '', state: 'unknown', countdown: null };
+  if (typeof endsAt === 'number' && Number.isFinite(endsAt) && !ISO_DEADLINE_RE.test(text)) {
+    return { text, ...countdownTo(endsAt, now) };
+  }
 
   const match = text.match(ISO_DEADLINE_RE);
   if (!match) return { text, state: 'unknown', countdown: null };
@@ -1434,17 +1442,21 @@ export function describeDeadline(raw: string | null | undefined, now = Date.now(
     return { text: label, state: 'upcoming', countdown: `in ~${Math.round(days / 30)} mo` };
   }
 
-  const hours = (deadlineMs - now) / HOUR_MS;
+  return { text: label, ...countdownTo(deadlineMs, now) };
+}
+
+function countdownTo(endsAt: number, now: number): Pick<DeadlineInfo, 'state' | 'countdown'> {
+  const hours = (endsAt - now) / HOUR_MS;
   if (hours < 0) {
     const late = Math.ceil(-hours);
-    return { text: label, state: 'past', countdown: late < 24 ? `${late}h ago` : `${Math.ceil(late / 24)}d ago` };
+    return { state: 'past', countdown: late < 24 ? `${late}h ago` : `${Math.ceil(late / 24)}d ago` };
   }
-  if (hours < 1) return { text: label, state: 'soon', countdown: 'in <1h' };
-  if (hours < 24) return { text: label, state: 'soon', countdown: `in ${Math.ceil(hours)}h` };
+  if (hours < 1) return { state: 'soon', countdown: 'in <1h' };
+  if (hours < 24) return { state: 'soon', countdown: `in ${Math.ceil(hours)}h` };
   const days = hours / 24;
-  if (days < 2) return { text: label, state: 'soon', countdown: 'tomorrow' };
-  if (days < 60) return { text: label, state: 'upcoming', countdown: `in ${Math.ceil(days)}d` };
-  return { text: label, state: 'upcoming', countdown: `in ~${Math.round(days / 30)} mo` };
+  if (days < 2) return { state: 'soon', countdown: 'tomorrow' };
+  if (days < 60) return { state: 'upcoming', countdown: `in ${Math.ceil(days)}d` };
+  return { state: 'upcoming', countdown: `in ~${Math.round(days / 30)} mo` };
 }
 
 /** Cleaned, de-duplicated task steps in source order. Enumerators and control characters are removed. */

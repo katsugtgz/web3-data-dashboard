@@ -60,7 +60,7 @@ export default function App() {
 
   const controls = useDropsFilterControls(tab === 'drops');
   const { drops, airdrops, market, sourceHealth, activeLoading, refresh } = useActiveDashboardFeeds({
-    tab, sort: controls.sort, onItemsChange: handleFeedItemsChange, onCardsChange: handleAirdropCardsChange,
+    tab, sort: controls.sort, allDrops: controls.allRequested, onItemsChange: handleFeedItemsChange, onCardsChange: handleAirdropCardsChange,
   });
   const cards = airdrops.feed?.cards ?? EMPTY_CARDS;
   const radarIndex = useMemo(() => indexRadarCards(cards), [cards]);

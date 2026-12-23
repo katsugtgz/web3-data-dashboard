@@ -72,7 +72,7 @@ describe('Jupiter brand name', () => {
   });
 
   test('the migration renames only the mislabelled jup.ag rows', () => {
-    const { sqlite } = createTestD1(MIGRATION_FILES.slice(0, -1));
+    const { sqlite } = createTestD1(MIGRATION_FILES.slice(0, 12));
     const add = (id: string, project: string, domain: string) =>
       sqlite.query(
         `INSERT INTO clusters (id, project, domain, chains, task_types, summary, summary_source, risk_level, risk_reasons, score, source_count, first_seen, last_seen)

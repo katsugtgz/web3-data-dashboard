@@ -138,7 +138,8 @@
 }
 
 /* Risk Filter Toggle: neutral when hidden, warm amber tonal when inspecting RISK */
-.dock-toggle-btn.risk-toggle-btn {
+.dock-toggle-btn.risk-toggle-btn,
+.dock-toggle-btn.ended-toggle-btn {
   background: var(--color-background-card);
   color: var(--color-text-primary);
   border-color: var(--color-border-emphasized);
@@ -667,8 +668,13 @@
     grid-column: 1 / -1;
   }
 
-  .drops-dock-right .risk-toggle-btn {
+  .drops-dock-right .risk-toggle-btn,
+  .drops-dock-right .ended-toggle-btn {
     justify-content: center;
+  }
+
+  .drops-dock-right .ended-toggle-btn {
+    grid-column: 1 / -1;
   }
 
   .drops-dock-right .dock-sources-wrap {
@@ -937,7 +943,6 @@
 
 .feed-meta-pill.is-past .feed-meta-val {
   color: var(--color-text-supporting);
-  text-decoration: line-through;
 }
 
 /* Radar cross-link: the one pill that acts like a button */

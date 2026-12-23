@@ -712,6 +712,15 @@ export async function loadKnownDomains(db: D1Database, nowMs = Date.now()): Prom
   }
 
   const gen = knownDomainsGen.get(db) ?? 0;
+  const value = await readKnownDomains(db);
+  if ((knownDomainsGen.get(db) ?? 0) === gen) {
+    knownDomainsCache.set(db, { value, expiresAt: nowMs + KNOWN_DOMAINS_TTL_MS });
+  }
+  return value;
+}
+
+/** Uncached registry read, for callers that need the state as of now. */
+export async function readKnownDomains(db: D1Database): Promise<KnownDomainsLoaded> {
   const res = await db.prepare('SELECT domain, project, origin FROM known_domains').all<{
     domain: string;
     project: string;
@@ -729,9 +738,5 @@ export async function loadKnownDomains(db: D1Database, nowMs = Date.now()): Prom
       projectDomains.set(dom, row.project);
     }
   }
-  const value: KnownDomainsLoaded = { projectDomains, allKnownDomains, platformDomains };
-  if ((knownDomainsGen.get(db) ?? 0) === gen) {
-    knownDomainsCache.set(db, { value, expiresAt: nowMs + KNOWN_DOMAINS_TTL_MS });
-  }
-  return value;
+  return { projectDomains, allKnownDomains, platformDomains };
 }

@@ -6,6 +6,7 @@ import type { DropsFiltersState } from '../hooks/useDropsFilters';
 import { RADAR_TAB_IDS } from '../hooks/useDashboardTabs';
 import type { ProjectLogoIndex } from '../lib/visualAssets';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
+import type { FullFeedStatus } from '../hooks/useFullFeed';
 import { DropsPanel } from './DropsPanel';
 import {
   BotIcon,
@@ -188,6 +189,9 @@ interface MainContentProps {
   dropsProps: {
     filters: DropsFiltersState;
     totalCount: number;
+    hasMore?: boolean;
+    rest?: FullFeedStatus;
+    onRetryRest?: () => void;
     pendingCount: number;
     generatedAt: number | null;
     snapshot?: boolean;

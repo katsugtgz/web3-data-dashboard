@@ -9,6 +9,7 @@ import { dropUrlLessCards } from '../../shared/publicAirdrops';
 import { filterPublicMarkets, isPublicSnapshot } from '../../shared/publicMarkets';
 import type {
   AirdropFeed,
+  FeedResponse,
   HealthResponse,
   MarketSection,
   MarketSector,
@@ -36,6 +37,7 @@ import {
   type FeedLogoIndex,
   type IngestPostResult,
 } from './normalize/cluster';
+import { queryFeedItems, syncFeedContext, type FeedContext } from './normalize/feedItems';
 import { decayClusterScores } from './normalize/score';
 import {
   AI_MAX_ATTEMPTS,
@@ -44,7 +46,7 @@ import {
   summarizeClusterWithAi,
   type AiBindingLike,
 } from './normalize/summarize';
-import { loadKnownDomains, seedKnownDomains } from './safety';
+import { loadKnownDomains, readKnownDomains, seedKnownDomains } from './safety';
 import {
   backfillLegacyAirdropSources,
   buildCuratedAirdropFeed,
@@ -75,6 +77,8 @@ import { pollXBatch } from './sources/x';
 
 export interface Env extends HeavyDispatchEnv {
   DB: D1Database;
+  /** Identifies the deployed version; stored feed items from any other version are re-rendered. */
+  CF_VERSION_METADATA?: { id: string };
   /** Native Workers AI binding. When absent, the LLM_* / CF_* vars below supply an equivalent binding. */
   AI?: AiBindingLike;
   /** Base URL of an OpenAI-compatible `/chat/completions` endpoint (trailing slash tolerated). */
@@ -227,8 +231,7 @@ async function loadCachedAirdrops(
   } catch (err) {
     console.error('cron-error:loadCachedAirdrops', err);
   }
-  const parsed = parseSnapshotJson<AirdropFeed>(row);
-  const feed = parsed ? filterGamblingAirdropFeed(backfillLegacyAirdropSources(parsed)) : null;
+  const feed = toPublicAirdrops(parseSnapshotJson<AirdropFeed>(row));
   return {
     feed,
     fetchedAt: feed && row ? row.fetched_at : 0,
@@ -247,6 +250,51 @@ async function loadFeedLogoIndex(db: D1Database, nowMs = Date.now()): Promise<Fe
   const value = buildFeedLogoIndex(airdropsLoaded.feed, defiLoaded.defi);
   feedLogoIndexCache.set(db, { value, expiresAt: nowMs + FEED_LOGO_INDEX_TTL_MS });
   return value;
+}
+
+const toPublicAirdrops = (feed: AirdropFeed | null): AirdropFeed | null =>
+  feed && filterGamblingAirdropFeed(backfillLegacyAirdropSources(feed));
+
+/**
+ * Render inputs exactly as stored now. Unlike the best-effort loaders, a failed
+ * read throws: an item rendered without its logos must not be stored as if it
+ * had none.
+ */
+async function loadFreshFeedContext(db: D1Database): Promise<FeedContext> {
+  const [known, airdrops, defi] = await Promise.all([
+    readKnownDomains(db),
+    readSnapshot(db, 'airdrops'),
+    readSnapshot(db, 'markets:defi'),
+  ]);
+  return {
+    allKnownDomains: known.allKnownDomains,
+    logoIndex: buildFeedLogoIndex(
+      toPublicAirdrops(parseSnapshotJson<AirdropFeed>(airdrops)),
+      parseSnapshotJson<MarketSection>(defi),
+    ),
+  };
+}
+
+const feedContextCache = new WeakMap<D1Database, { version: number | null; value: FeedContext }>();
+
+/**
+ * Render inputs for one published version, kept until `syncFeedContext`
+ * publishes the next. Caches the value, never the pending promise: Workers
+ * forbids one request from awaiting another request's I/O.
+ */
+async function loadFeedContext(db: D1Database, version: number | null): Promise<FeedContext> {
+  const cached = feedContextCache.get(db);
+  if (cached?.version === version) return cached.value;
+  const value = await loadFreshFeedContext(db);
+  feedContextCache.set(db, { version, value });
+  return value;
+}
+
+let processRevision: string | undefined;
+
+/** Without version metadata (self-hosted server), stored items last for one process lifetime. */
+function feedRevision(env: Env): string {
+  return env.CF_VERSION_METADATA?.id || (processRevision ??= crypto.randomUUID());
 }
 
 async function loadCachedDefi(db: D1Database): Promise<{ defi: MarketSection | null; fetchedAt: number }> {
@@ -708,7 +756,19 @@ export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
     surf = loadedSurf.feed;
     airdropsLoaded = true;
     await seedKnownDomains(env.DB, surf, loadedDefi.defi);
-    if (latestDomainSourceTs > lastSeededAt) {
+    // Until this succeeds the seed markers stay put, so the next tick retries both.
+    let feedSynced = false;
+    try {
+      // The loaders swallow read errors; a missing body must not pass for an empty one.
+      if ((airdropsHasBody && !surf) || (defiValidTs > 0 && !loadedDefi.defi)) throw new Error('Snapshot body unavailable');
+      const { allKnownDomains } = await readKnownDomains(env.DB);
+      const logoIndex = buildFeedLogoIndex(toPublicAirdrops(surf), loadedDefi.defi);
+      await syncFeedContext(env.DB, { allKnownDomains, logoIndex }, nowMs);
+      feedSynced = true;
+    } catch (err) {
+      console.error('cron-error:feed-context', err);
+    }
+    if (feedSynced && latestDomainSourceTs > lastSeededAt) {
       await env.DB.prepare(
         `INSERT INTO cron_state (key, last_run_at) VALUES ('known_domains_seed', ?1)
          ON CONFLICT(key) DO UPDATE SET last_run_at = excluded.last_run_at
@@ -717,7 +777,7 @@ export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
         .bind(latestDomainSourceTs)
         .run();
     }
-    if (clearPendingUpTo > 0) {
+    if (feedSynced && clearPendingUpTo > 0) {
       await env.DB.prepare(
         `DELETE FROM cron_state WHERE key = 'known_domains_seed_pending' AND last_run_at <= ?1`,
       )
@@ -832,6 +892,22 @@ function parseFeedParams(url: URL): CanonicalFeedParams {
   const cursor = url.searchParams.get('cursor') || undefined;
 
   return { since, limit, risk, sort, cursor };
+}
+
+/** Serves the stored feed; if it is unavailable (e.g. before migration 0014), renders live instead of failing. */
+async function loadFeed(env: Env, ctx: ExecutionContext, params: CanonicalFeedParams): Promise<FeedResponse> {
+  try {
+    return await queryFeedItems(env.DB, {
+      ...params,
+      revision: feedRevision(env),
+      loadContext: version => loadFeedContext(env.DB, version),
+      defer: work => ctx.waitUntil(work),
+    });
+  } catch (err) {
+    console.error('feed-items:fallback', err);
+    const [{ allKnownDomains }, logoIndex] = await Promise.all([loadKnownDomains(env.DB), loadFeedLogoIndex(env.DB)]);
+    return queryFeed(env.DB, allKnownDomains, { ...params, logoIndex });
+  }
 }
 
 export function buildCacheKey(requestUrl: string | URL): Request {
@@ -996,13 +1072,7 @@ export default {
       return stripBodyIfHead(
         await handleCachedJson(request, ctx, 'public, max-age=30, s-maxage=60', async () => {
           const feedParams = parseFeedParams(url);
-          const [{ allKnownDomains }, logoIndex] = await Promise.all([
-            loadKnownDomains(env.DB),
-            loadFeedLogoIndex(env.DB),
-          ]);
-          const feed = await queryFeed(env.DB, allKnownDomains, { ...feedParams, logoIndex });
-          const body = JSON.stringify(feed);
-          return { body };
+          return { body: JSON.stringify(await loadFeed(env, ctx, feedParams)) };
         }),
       );
     }

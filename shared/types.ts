@@ -187,6 +187,8 @@ export interface FeedItem {
   verifiedDomain?: boolean;
   rewardPool?: string;
   deadline?: string;
+  /** Epoch ms when `deadline` passes, resolved from the post time. Absent when the text is too vague to date. */
+  deadlineAt?: number;
   cost?: string;
   steps?: string[];
   ogImage?: string | null;

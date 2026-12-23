@@ -2,8 +2,9 @@ import { useId, useMemo, type RefObject } from 'react';
 import type { Card, FeedItem } from '../../shared/types';
 import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import { trackerKeyForDrop } from '../lib/trackerStorage';
+import type { FullFeedStatus } from '../hooks/useFullFeed';
 import { DROPS_PAGE_STEP, type DropsFiltersState } from '../hooks/useDropsFilters';
-import { summarizeDrops, type DropsSummary } from '../lib/dropsSummary';
+import { describeCoverage, summarizeDrops, type DropsSummary } from '../lib/dropsSummary';
 import { matchRadarCard } from '../lib/feedDisplay';
 import { formatRelativeTime } from '../lib/format';
 import type { ProjectLogoIndex } from '../lib/visualAssets';
@@ -21,6 +22,11 @@ const DROPS_VIEW_KEY = 'radar.drops.view';
 interface Props {
   filters: DropsFiltersState;
   totalCount: number;
+  /** The server has more drops than the first page. */
+  hasMore?: boolean;
+  /** Loading state of the drops beyond the first page. */
+  rest?: FullFeedStatus;
+  onRetryRest?: () => void;
   pendingCount: number;
   generatedAt: number | null;
   snapshot?: boolean;
@@ -167,8 +173,59 @@ function DropsSkeleton() {
   );
 }
 
+function NoDrops({
+  filters,
+  isEmptyFeed,
+  searching,
+}: {
+  filters: DropsFiltersState;
+  isEmptyFeed: boolean;
+  searching: boolean;
+}) {
+  const emptyText = isEmptyFeed ? 'No drops yet. Check back soon.' : 'No drops match your current filters.';
+  return (
+    <div className="empty" role="status">
+      <p>{searching ? 'Searching the rest of the feed…' : emptyText}</p>
+      {filters.hasAnyFilter && (
+        <button type="button" className="btn empty-action" onClick={filters.resetFilters}>
+          Reset filters
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** `canLoadRest`: the rest of the feed is fetched on demand, so until then its size is unknown. */
+function LoadMoreBar({ filters, canLoadRest }: { filters: DropsFiltersState; canLoadRest: boolean }) {
+  const { remaining } = filters;
+  if (remaining === 0 && !canLoadRest) return null;
+
+  const showMore = () => {
+    filters.showMore();
+    // Fetch the rest just before the loaded drops run out.
+    if (canLoadRest && remaining <= DROPS_PAGE_STEP) filters.requestAll();
+  };
+  const showAll = () => {
+    filters.showAll();
+    if (canLoadRest) filters.requestAll();
+  };
+
+  return (
+    <div className="loadmore-bar">
+      <button type="button" className="btn btn-subtle" onClick={showMore}>
+        {canLoadRest ? 'Show more' : `Show ${Math.min(DROPS_PAGE_STEP, remaining)} more (${remaining} left)`}
+      </button>
+      <button type="button" className="chip" onClick={showAll}>
+        {canLoadRest ? 'Show all' : `Show all ${filters.visible.length}`}
+      </button>
+    </div>
+  );
+}
+
 interface BodyProps {
   filters: DropsFiltersState;
+  hasMore: boolean;
+  rest: FullFeedStatus;
   view: 'card' | 'compact';
   totalCount: number;
   loading: boolean;
@@ -188,6 +245,8 @@ const EMPTY_INDEX: ReadonlyMap<string, Card> = new Map();
 
 function DropsBody({
   filters,
+  hasMore,
+  rest,
   view,
   totalCount,
   loading,
@@ -213,16 +272,7 @@ function DropsBody({
     );
   }
   if (filters.visible.length === 0) {
-    return (
-      <div className="empty" role="status">
-        <p>{totalCount === 0 ? 'No drops yet. Check back soon.' : 'No drops match your current filters.'}</p>
-        {filters.hasAnyFilter && (
-          <button type="button" className="btn empty-action" onClick={filters.resetFilters}>
-            Reset filters
-          </button>
-        )}
-      </div>
-    );
+    return <NoDrops filters={filters} isEmptyFeed={totalCount === 0} searching={hasMore && rest === 'loading'} />;
   }
 
   return (
@@ -268,16 +318,7 @@ function DropsBody({
           ))}
         </div>
       )}
-      {filters.remaining > 0 && (
-        <div className="loadmore-bar">
-          <button type="button" className="btn btn-subtle" onClick={filters.showMore}>
-            Show {Math.min(DROPS_PAGE_STEP, filters.remaining)} more ({filters.remaining} left)
-          </button>
-          <button type="button" className="chip" onClick={filters.showAll}>
-            Show all {filters.visible.length}
-          </button>
-        </div>
-      )}
+      <LoadMoreBar filters={filters} canLoadRest={hasMore && rest === 'idle'} />
     </>
   );
 }
@@ -285,6 +326,9 @@ function DropsBody({
 export function DropsPanel({
   filters,
   totalCount,
+  hasMore = false,
+  rest = 'idle',
+  onRetryRest,
   pendingCount,
   generatedAt,
   snapshot,
@@ -337,9 +381,14 @@ export function DropsPanel({
         <p className="note" role="status" id="drops-search-scope">
           Showing <strong className="mono">{filters.rendered.length}</strong>
           {filters.rendered.length < filters.visible.length ? ` of ${filters.visible.length} matching` : ''} (
-          {totalCount} loaded {snapshot ? 'in this snapshot; not the full live feed' : 'in this feed batch'})
+          {describeCoverage(totalCount, { snapshot, hasMore, rest })})
         </p>
         <div className="results-bar-actions">
+          {hasMore && rest === 'failed' && onRetryRest && (
+            <button type="button" className="link-btn" onClick={onRetryRest}>
+              Retry loading
+            </button>
+          )}
           {filters.hasAnyFilter && (
             <button type="button" className="link-btn" onClick={filters.resetFilters}>
               Reset filters
@@ -357,6 +406,8 @@ export function DropsPanel({
 
       <DropsBody
         filters={filters}
+        hasMore={hasMore}
+        rest={rest}
         view={view}
         totalCount={totalCount}
         loading={loading}
