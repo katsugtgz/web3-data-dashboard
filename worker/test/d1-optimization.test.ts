@@ -408,11 +408,9 @@ describe('migration 0005 query plans', () => {
       [/clusters_ai_backlog/, /posts_cluster/],
     );
 
-    // Dropping any one of those predicates leaves the partial index unusable and
-    // falls back to a full scan of clusters_feed_score: the guard below is what
-    // keeps the production query in sync with the index.
-    assertIndexedNoTempBTree(
-      explain(
+    // Dropping any one of those predicates leaves the partial index unusable: the
+    // guard below is what keeps the production query in sync with the index.
+    const unguardedPlan = explain(
         `SELECT c.id, c.project, c.risk_level
          FROM clusters c
          WHERE c.summary_source = 'rule'
@@ -423,65 +421,10 @@ describe('migration 0005 query plans', () => {
          ORDER BY c.score DESC, c.last_seen DESC
          LIMIT ?2`,
         [1000, 10],
-      ),
-      [/clusters_feed_score/, /posts_cluster/],
     );
+    expect(unguardedPlan.map(p => p.detail).join('\n')).not.toContain('clusters_ai_backlog');
 
-    // 2. queryFeed score sort (risk included)
-    assertIndexedNoTempBTree(
-      explain(
-        `SELECT id, project, ticker, domain, chains, task_types, summary, summary_source,
-                risk_level, risk_reasons, score, source_count, surf_tier, surf_rank, first_seen, last_seen
-         FROM clusters
-         WHERE last_seen >= ?1
-         ORDER BY score DESC, last_seen DESC, id ASC
-         LIMIT ?2`,
-        [0, 100],
-      ),
-      [/clusters_feed_score/],
-    );
-
-    // 3. queryFeed score sort (risk excluded)
-    assertIndexedNoTempBTree(
-      explain(
-        `SELECT id, project, ticker, domain, chains, task_types, summary, summary_source,
-                risk_level, risk_reasons, score, source_count, surf_tier, surf_rank, first_seen, last_seen
-         FROM clusters
-         WHERE last_seen >= ?1 AND risk_level != 'risk'
-         ORDER BY score DESC, last_seen DESC, id ASC
-         LIMIT ?2`,
-        [0, 100],
-      ),
-      [/clusters_feed_score/],
-    );
-
-    // 4. queryFeed new sort (risk included)
-    assertIndexedNoTempBTree(
-      explain(
-        `SELECT id, project, ticker, domain, chains, task_types, summary, summary_source,
-                risk_level, risk_reasons, score, source_count, surf_tier, surf_rank, first_seen, last_seen
-         FROM clusters
-         WHERE last_seen >= ?1
-         ORDER BY last_seen DESC, score DESC, id ASC
-         LIMIT ?2`,
-        [0, 100],
-      ),
-      [/clusters_feed_new/],
-    );
-
-    // 5. queryFeed new sort (risk excluded)
-    assertIndexedNoTempBTree(
-      explain(
-        `SELECT id, project, ticker, domain, chains, task_types, summary, summary_source,
-                risk_level, risk_reasons, score, source_count, surf_tier, surf_rank, first_seen, last_seen
-         FROM clusters
-         WHERE last_seen >= ?1 AND risk_level != 'risk'
-         ORDER BY last_seen DESC, score DESC, id ASC
-         LIMIT ?2`,
-        [0, 100],
-      ),
-      [/clusters_feed_new/],
-    );
+    // 2-5. Feed page plans are asserted on the production SQL in feed-items.test.ts.
 
     // 6. pollTelegramBatch source polling query
     assertIndexedNoTempBTree(
