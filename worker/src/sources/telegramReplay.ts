@@ -1,6 +1,6 @@
 import type { ParseContext } from '../normalize/parse';
 import { parseDropPost } from '../normalize/parse';
-import { buildSurfIndex, ingestPostIntoCluster, type IngestPostResult } from '../normalize/cluster';
+import { buildSurfIndex, ingestPostIntoCluster, type IngestPostInput, type IngestPostResult } from '../normalize/cluster';
 import { loadKnownDomains } from '../safety';
 import { fetchTelegramChannelHtml, parseTelegramHtml, type SurfFeedInput } from './telegram';
 
@@ -41,15 +41,18 @@ export async function replayTelegramPosts(
 
   const [{ projectDomains, platformDomains }, surf] = await Promise.all([loadKnownDomains(db, nowMs), loadSurf()]);
   const surfIndex = buildSurfIndex(surf);
-  const results: IngestPostResult[] = [];
+  const sources = await Promise.all(
+    pages.map(({ entry }) =>
+      db
+        .prepare('SELECT lang, trust FROM sources WHERE id = ?1 AND enabled = 1')
+        .bind(`telegram:${entry.handle}`)
+        .first<{ lang: string | null; trust: number }>(),
+    ),
+  );
 
-  for (const { entry, posts } of pages) {
-    const sourceId = `telegram:${entry.handle}`;
-    const src = await db
-      .prepare('SELECT lang, trust FROM sources WHERE id = ?1 AND enabled = 1')
-      .bind(sourceId)
-      .first<{ lang: string | null; trust: number }>();
-    if (!src) continue;
+  const jobs = pages.flatMap(({ entry, posts }, i) => {
+    const src = sources[i];
+    if (!src) return [];
     const parseCtx: ParseContext = {
       knownDomains: projectDomains,
       surfByDomain: surfIndex.byDomain,
@@ -58,59 +61,66 @@ export async function replayTelegramPosts(
     };
     const regroup = new Set(entry.regroup);
     const wanted = new Set([...(entry.ingest ?? []), ...regroup]);
-
-    for (const post of posts) {
-      if (!wanted.has(post.msgNum) || post.postedAt < nowMs - REPLAY_MAX_AGE_MS) continue;
+    return posts.flatMap(post => {
+      if (!wanted.has(post.msgNum) || post.postedAt < nowMs - REPLAY_MAX_AGE_MS) return [];
       const parsed = parseDropPost(post.text, post.urls, { ...parseCtx, postUrl: post.postUrl, postedAt: post.postedAt });
-      if (!parsed.isRelevantDrop) continue;
+      if (!parsed.isRelevantDrop) return [];
+      const input: IngestPostInput = {
+        postId: `telegram:${entry.handle}:${post.msgId}`,
+        sourceId: `telegram:${entry.handle}`,
+        sourceTrust: src.trust,
+        postUrl: post.postUrl,
+        postedAt: post.postedAt,
+        text: post.text,
+        htmlUrls: post.urls,
+        forwardedFrom: post.forwardedFrom,
+        sourceLang: src.lang ?? undefined,
+      };
+      const ingest = () =>
+        ingestPostIntoCluster(db, input, parseCtx, surfIndex, projectDomains, platformDomains, nowMs, parsed);
+      return [{ postId: input.postId, regroup: regroup.has(post.msgNum), ingest }];
+    });
+  });
 
-      const postId = `telegram:${entry.handle}:${post.msgId}`;
-      const previous = regroup.has(post.msgNum)
-        ? await db.prepare('SELECT cluster_id FROM posts WHERE id = ?1').bind(postId).first<{ cluster_id: string | null }>()
-        : null;
-      if (previous?.cluster_id) {
-        await db.prepare('UPDATE posts SET cluster_id = NULL WHERE id = ?1').bind(postId).run();
-      }
-      try {
-        results.push(
-          await ingestPostIntoCluster(
-            db,
-            {
-              postId,
-              sourceId,
-              sourceTrust: src.trust,
-              postUrl: post.postUrl,
-              postedAt: post.postedAt,
-              text: post.text,
-              htmlUrls: post.urls,
-              forwardedFrom: post.forwardedFrom,
-              sourceLang: src.lang ?? undefined,
-            },
-            parseCtx,
-            surfIndex,
-            projectDomains,
-            platformDomains,
-            nowMs,
-            parsed,
-          ),
-        );
-      } catch (err) {
-        if (previous?.cluster_id) {
-          await db
-            .prepare('UPDATE posts SET cluster_id = ?2 WHERE id = ?1 AND cluster_id IS NULL')
-            .bind(postId, previous.cluster_id)
-            .run();
-        }
-        throw err;
-      }
-      if (previous?.cluster_id) {
-        // A card emptied by the move has no evidence left; one with other posts stays.
-        await db
-          .prepare('DELETE FROM clusters WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM posts WHERE cluster_id = ?1)')
-          .bind(previous.cluster_id)
-          .run();
-      }
-    }
-  }
+  // One at a time, in order: posts can share a card, and each write reads the last one's result.
+  const results: IngestPostResult[] = [];
+  const runFrom = async (idx: number): Promise<void> => {
+    if (idx >= jobs.length) return;
+    const { postId, regroup, ingest } = jobs[idx];
+    results.push(await (regroup ? moveToOwnCard(db, postId, ingest) : ingest()));
+    return runFrom(idx + 1);
+  };
+  await runFrom(0);
   return results;
+}
+
+/** Detaches a post from its card, re-ingests it, and restores the old link if that fails. */
+async function moveToOwnCard(
+  db: D1Database,
+  postId: string,
+  ingest: () => Promise<IngestPostResult>,
+): Promise<IngestPostResult> {
+  const previous = await db
+    .prepare('SELECT cluster_id FROM posts WHERE id = ?1')
+    .bind(postId)
+    .first<{ cluster_id: string | null }>();
+  if (!previous?.cluster_id) return ingest();
+
+  await db.prepare('UPDATE posts SET cluster_id = NULL WHERE id = ?1').bind(postId).run();
+  let result: IngestPostResult;
+  try {
+    result = await ingest();
+  } catch (err) {
+    await db
+      .prepare('UPDATE posts SET cluster_id = ?2 WHERE id = ?1 AND cluster_id IS NULL')
+      .bind(postId, previous.cluster_id)
+      .run();
+    throw err;
+  }
+  // A card emptied by the move has no evidence left; one with other posts stays.
+  await db
+    .prepare('DELETE FROM clusters WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM posts WHERE cluster_id = ?1)')
+    .bind(previous.cluster_id)
+    .run();
+  return result;
 }
