@@ -25,6 +25,7 @@ export const MIGRATION_FILES = [
   '../migrations/0010_campaign_observations.sql',
   '../migrations/0011_snapshot_attempt.sql',
   '../migrations/0012_post_is_roundup.sql',
+  '../migrations/0013_jupiter_brand_name.sql',
 ] as const;
 
 export function applyMigrations(sqlite: Database, files: readonly string[] = MIGRATION_FILES): void {

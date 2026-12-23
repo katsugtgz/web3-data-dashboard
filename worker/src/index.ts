@@ -14,6 +14,7 @@ import type {
   MarketSector,
 } from '../../shared/types';
 import { runIfDue } from './lib/cronGate';
+import { dispatchHeavyIngestIfDue, type HeavyDispatchEnv } from './lib/heavyDispatch';
 import { readChunkedAirdropFeed } from './lib/snapshotChunks';
 import {
   listSnapshotMeta,
@@ -72,7 +73,7 @@ import { pollTelegramBatch, pruneOldPosts } from './sources/telegram';
 import { replayTelegramPosts, TELEGRAM_REPLAY_INTERVAL_MS, TELEGRAM_REPLAY_KEY } from './sources/telegramReplay';
 import { pollXBatch } from './sources/x';
 
-export interface Env {
+export interface Env extends HeavyDispatchEnv {
   DB: D1Database;
   /** Native Workers AI binding. When absent, the LLM_* / CF_* vars below supply an equivalent binding. */
   AI?: AiBindingLike;
@@ -474,6 +475,11 @@ async function recordCuratedSourceOutcomes(
 }
 
 export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
+  try {
+    await dispatchHeavyIngestIfDue(env, nowMs);
+  } catch (err) {
+    console.error('cron-error:heavy-dispatch', err);
+  }
   await ensureSourcesSynced(env.DB);
   const urls: MarketUrls = {
     coingeckoMarkets: env.COINGECKO_MARKETS_URL,

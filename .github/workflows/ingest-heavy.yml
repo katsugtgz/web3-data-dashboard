@@ -3,6 +3,8 @@ name: Heavy Market Ingest (DefiLlama)
 # Runs every 30 minutes inside the 90-minute DeFi/Yields freshness window and on
 # manual dispatch to populate Cloudflare D1 (Docker `server/scheduler.ts` keeps
 # its own local SQLite store on the same 30-minute cadence).
+# GitHub often delays this schedule by hours, so the Worker cron also dispatches
+# it when data turns 30 minutes old (worker/src/lib/heavyDispatch.ts).
 on:
   schedule:
     - cron: '11,41 * * * *'
