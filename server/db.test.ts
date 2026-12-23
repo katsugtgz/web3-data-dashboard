@@ -18,6 +18,7 @@ const MIGRATION_NAMES = [
   '0010_campaign_observations.sql',
   '0011_snapshot_attempt.sql',
   '0012_post_is_roundup.sql',
+  '0013_jupiter_brand_name.sql',
 ];
 
 function readMigration(name: string): string {

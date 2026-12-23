@@ -470,6 +470,9 @@ export function getTrustedSurfCardDomain(
   return cardDom;
 }
 
+// Brands whose DefiLlama entry is one product listed at the brand's root domain.
+const DEFI_BRAND_NAMES = new Map([['jup.ag', 'Jupiter']]);
+
 export function collectKnownDomainEntries(
   surfFeed?: AirdropFeed | null,
   defiSection?: MarketSection | null,
@@ -497,7 +500,7 @@ export function collectKnownDomainEntries(
       if (!dom || isPlatformDomain(dom) || URL_SHORTENERS[dom]) continue;
       if (isCuratedAggregatorDomain(dom, { n: row.cells[0] ?? '' })) continue;
       if (hasPunycodeOrMixedHost(row.href, dom)) continue;
-      if (!map.has(dom)) map.set(dom, { domain: dom, project: row.cells[0] ?? dom, origin: 'defi' });
+      if (!map.has(dom)) map.set(dom, { domain: dom, project: DEFI_BRAND_NAMES.get(dom) ?? row.cells[0] ?? dom, origin: 'defi' });
     }
   }
 

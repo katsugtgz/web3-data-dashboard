@@ -9,6 +9,8 @@ X_BATCH_SIZE = "3"
 AI_DAILY_MAX = "0"
 AI_SUMMARY_CHUNK = "6"
 
+HEAVY_DISPATCH_REPO = "katsugtgz/web3-data-dashboard"
+
 [ai]
 binding = "AI"
 
