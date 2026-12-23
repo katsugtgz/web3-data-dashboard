@@ -52,7 +52,7 @@ export function MetaPills({ pills, deadline, children }: Props) {
             title={`${pill.label}: ${pill.value}`}
           >
             <Icon size={12} className="feed-meta-icon" />
-            <span className="feed-meta-label">{pill.label}</span>
+            <span className="feed-meta-label">{countdown && deadline?.state === 'past' ? 'Ended' : pill.label}</span>
             <b className="mono feed-meta-val">{countdown ?? pill.value}</b>
           </span>
         );

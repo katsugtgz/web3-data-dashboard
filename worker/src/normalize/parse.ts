@@ -21,6 +21,7 @@ import {
   splitRoundupSections,
 } from './linkAttribution';
 import { FORBIDDEN_CJK_RE, HAN_RE, stripOrTranslateCjk } from './i18n';
+import { isWeakProjectName, projectNameFromProse, ROUNDUP_PROJECT, UNNAMED_PROJECT } from './projectName';
 import { reviewedLaunchpool } from './reviewedLaunchpools';
 import {
   classifyDropRelevance,
@@ -449,14 +450,14 @@ function matchDomainNameInText(domainOrLabel: string, text: string): string | un
 function sanitizeCandidateName(raw: string): string | undefined {
   const stripped = stripOrTranslateCjk(raw)
     .replace(/^[\s*#@:|\-\u2013\u2014]+/, '')
-    .replace(/[\s*#@:|\-\u2013\u2014(]+$/, '')
+    .replace(/[\s*#@:|.\-\u2013\u2014(]+$/, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (stripped.length < 2 || stripped.length > 32) return undefined;
   if (isStopName(stripped)) return undefined;
   // Reject names made entirely of stopwords.
   const words = stripped.split(/\s+/);
-  if (words.every(w => isStopName(w))) return undefined;
+  if (words.every(w => isStopName(w)) || isWeakProjectName(stripped)) return undefined;
   if (CHAIN_PATTERNS.some(([name]) => name.toUpperCase() === stripped.toUpperCase())) return undefined;
   return stripped;
 }
@@ -497,15 +498,9 @@ function extractStructuredProjectName(text: string): string | undefined {
   return undefined;
 }
 
-function guessCapitalizedToken(text: string): string | undefined {
-  const stripped = text.replace(/https?:\/\/\S+/g, ' ');
-  const matches = stripped.match(/\b[A-Z][A-Za-z0-9]{2,20}\b/g) ?? [];
-  for (const tok of matches) {
-    if (isStopName(tok)) continue;
-    if (CHAIN_PATTERNS.some(([name]) => name.toUpperCase() === tok.toUpperCase())) continue;
-    return tok;
-  }
-  return undefined;
+/** The blockchain a single word names, if any. */
+export function chainNamed(word: string): string | undefined {
+  return CHAIN_PATTERNS.find(([name]) => name.toUpperCase() === word.toUpperCase())?.[0];
 }
 
 export function buildRuleSummary(
@@ -604,8 +599,8 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     wrapperTextMatch ||
     (wrapperHint && titleFromDomain(wrapperHint)) ||
     structuredName ||
-    guessCapitalizedToken(metadataText) ||
-    (ticker ? `$${ticker}` : 'Web3 Project');
+    projectNameFromProse(metadataText, { ticker, urls, chainOf: chainNamed }) ||
+    (isRoundup && !metadataText ? ROUNDUP_PROJECT : UNNAMED_PROJECT);
 
   const project = stripOrTranslateCjk(rawProject) || 'Web3 Project';
 

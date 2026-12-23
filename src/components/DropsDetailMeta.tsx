@@ -25,7 +25,7 @@ const META_LABEL = { reward: 'Reward', tvl: 'TVL', funding: 'Funding', cost: 'Co
 /** The seven offer facts in a fixed order; a missing fact shows an em dash so the grid never jumps. */
 function buildMetaCells(item: FeedItem, chains: readonly string[], taskTypes: readonly string[]): MetaCell[] {
   const byId = new Map(buildFeedMeta(item).map(pill => [pill.id, pill.value]));
-  const deadline = describeDeadline(item.deadline);
+  const deadline = describeDeadline(item.deadline, Date.now(), item.deadlineAt);
   const text = (id: keyof typeof META_LABEL): string => byId.get(id) ?? '—';
 
   return [
@@ -33,7 +33,7 @@ function buildMetaCells(item: FeedItem, chains: readonly string[], taskTypes: re
     {
       id: 'deadline',
       label: META_LABEL.deadline,
-      value: deadline.countdown ? `${text('deadline')} · ${deadline.countdown}` : text('deadline'),
+      value: deadline.countdown ? `${text('deadline')} · ${deadline.state === 'past' ? 'ended ' : ''}${deadline.countdown}` : text('deadline'),
       state: deadline.countdown ? deadline.state : undefined,
     },
     { id: 'cost', label: META_LABEL.cost, value: text('cost') },

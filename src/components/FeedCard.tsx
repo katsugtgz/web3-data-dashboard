@@ -358,7 +358,7 @@ export function FeedCard({
         onStatusChange={onStatusChange}
       />
 
-      <MetaPills pills={buildFeedMeta(item)} deadline={describeDeadline(item.deadline)}>
+      <MetaPills pills={buildFeedMeta(item)} deadline={describeDeadline(item.deadline, Date.now(), item.deadlineAt)}>
         {radarCard && <RadarPill card={radarCard} onOpen={onOpenRadar} />}
       </MetaPills>
 

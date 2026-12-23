@@ -173,9 +173,9 @@ describe('stored feed equals the live renderer', () => {
         addPost,
         editCluster: () => {
           const [column, value] = pick<[string, string | number | null]>([
-            ['project', `Renamed ${int(9)}`], ['summary', `Season ${int(9)} airdrop claim is open`], ['risk_level', pick(['ok', 'warn', 'risk'])],
+            ['project', pick([`Renamed ${int(9)}`, 'Please', 'Web3 Project'])], ['summary', `Season ${int(9)} airdrop claim is open`], ['risk_level', pick(['ok', 'warn', 'risk'])],
             ['ticker', pick([null, 'NEW'])], ['domain', pick([null, 'partner.io', 'other.xyz'])], ['chains', '["Solana"]'],
-            ['task_types', '["claim"]'], ['is_drop', pick([0, 1, null])], ['deadline', 'Jan 5'], ['reward_pool', '$1M'],
+            ['task_types', '["claim"]'], ['is_drop', pick([0, 1, null])], ['deadline', pick(['Jan 5', '24 hours'])], ['deadline_updated_at', NOW - int(90) * HOUR], ['reward_pool', '$1M'],
             ['cost', 'Free'], ['steps', '["Bridge","Swap"]'], ['surf_tier', pick([null, 'S'])], ['surf_rank', int(9)],
             ['risk_reasons', '["Lookalike domain"]'], ['summary_source', pick(['rule', 'ai'])],
           ]);
@@ -309,6 +309,31 @@ describe('stored feed never keeps an outdated drop', () => {
     }
   });
 
+  test('a stored drop carries the end date of the post that set its deadline', async () => {
+    const h = basic();
+    h.run("UPDATE clusters SET deadline = '24 hours', deadline_updated_at = ?1 WHERE id = 'alpha'", NOW - 48 * HOUR);
+    const at = async (label: string) => (await h.expectSame({}, label)).items.find(it => it.id === 'alpha')?.deadlineAt;
+    expect(await at('first post')).toBe(NOW - 24 * HOUR);
+    // A repost with the same words moves only the post time.
+    h.run("UPDATE clusters SET deadline_updated_at = ?1 WHERE id = 'alpha'", NOW);
+    expect(await at('repost')).toBe(NOW + 24 * HOUR);
+    h.run("UPDATE clusters SET deadline = 'few days' WHERE id = 'alpha'");
+    expect(await at('vague')).toBeUndefined();
+  });
+
+  test('a drop stored under an ordinary word is named from its text, or after its source', async () => {
+    const h = basic();
+    h.run("UPDATE clusters SET project = 'Please', domain = NULL, summary = 'Please claim the Binance Alpha airdrop today' WHERE id = 'alpha'");
+    h.run("UPDATE clusters SET project = 'Web3 Project', domain = NULL, summary = 'Web3 Project: quest' WHERE id = 'bravo'");
+    // The domain backs this name, however ordinary the word is.
+    h.run("UPDATE clusters SET project = 'Please' WHERE id = 'charlie'");
+    const items = new Map((await h.expectSame({}, 'names')).items.map(it => [it.id, it]));
+    expect(items.get('alpha')?.project).toBe('Binance Alpha');
+    expect(items.get('bravo')?.project).toBe('Post from @a');
+    expect(items.get('bravo')?.summary).toBe('Post from @a: quest');
+    expect(items.get('charlie')?.project).toBe('Please');
+  });
+
   test('deleting a cluster deletes its stored drop', async () => {
     const h = basic();
     await h.stored();
@@ -399,7 +424,7 @@ describe('stored feed never keeps an outdated drop', () => {
         key !== 'prepare'
           ? Reflect.get(target, key)
           : (sql: string) => {
-              if (sql.includes('reward_pool, deadline, cost, steps')) throw new Error('D1 is down');
+              if (sql.includes('reward_pool, deadline, deadline_updated_at, cost, steps')) throw new Error('D1 is down');
               return target.prepare(sql);
             },
     });

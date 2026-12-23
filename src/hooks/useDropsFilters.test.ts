@@ -3,6 +3,7 @@ import type { FeedItem } from '../../shared/types';
 import {
   buildChainOptions,
   readDropsHashParams,
+  searchesWholeFeed,
   tryCommitPendingDropsHash,
   visibleChainOptions,
   writeDropsHashParams,
@@ -56,6 +57,7 @@ function withMockBrowserHash(initialHash: string, fn: (getHash: () => string, se
 }
 
 const FILTERED: ParsedHashParams = {
+  showEnded: false,
   taskType: 'testnet',
   chain: 'Base',
   hideRisk: true,
@@ -140,5 +142,18 @@ describe('Drops source platform', () => {
     withMockBrowserHash('#drops?platform=reddit', () => {
       expect(readDropsHashParams().sourcePlatform).toBe('all');
     });
+  });
+});
+
+test('the ended filter survives in the URL, and any narrowing filter needs the whole feed', () => {
+  withMockBrowserHash('#drops', getHash => {
+    const defaults = readDropsHashParams();
+    expect(defaults.showEnded).toBe(false);
+    expect(searchesWholeFeed(defaults)).toBe(false);
+    expect(searchesWholeFeed({ ...defaults, sort: 'new' })).toBe(false);
+    expect(searchesWholeFeed({ ...defaults, query: 'grass' })).toBe(true);
+    writeDropsHashParams({ ...defaults, showEnded: true });
+    expect(getHash()).toBe('#drops?ended=show');
+    expect(readDropsHashParams().showEnded).toBe(true);
   });
 });

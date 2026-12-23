@@ -10,6 +10,8 @@ import { useSourcesHealth } from './useSourcesHealth';
 interface Input {
   tab: string;
   sort: FeedSort;
+  /** Load every drop, not only the first page. */
+  allDrops?: boolean;
   onItemsChange: (items: readonly FeedItem[]) => void;
   onCardsChange: (cards: readonly Card[]) => void;
   /** Feed hooks; tests inject their own so module mocks never leak across test files. */
@@ -25,11 +27,11 @@ export interface FeedHooks {
 
 const REAL_HOOKS: FeedHooks = { useFeed, useAirdropFeed, useMarkets, useSourcesHealth };
 
-export function useActiveDashboardFeeds({ tab, sort, onItemsChange, onCardsChange, hooks = REAL_HOOKS }: Input) {
+export function useActiveDashboardFeeds({ tab, sort, allDrops = false, onItemsChange, onCardsChange, hooks = REAL_HOOKS }: Input) {
   const { useFeed: useFeedHook, useAirdropFeed: useAirdropFeedHook, useMarkets: useMarketsHook, useSourcesHealth: useSourcesHealthHook } = hooks;
   const marketActive = getTabGroupMeta(tab).group === 'MARKETS';
   // The Tracker merges both radar feeds, so each feed runs on its own tab and on Tracker.
-  const drops = useFeedHook(sort, tab === 'drops' || tab === 'tracker', onItemsChange);
+  const drops = useFeedHook(sort, tab === 'drops' || tab === 'tracker', onItemsChange, allDrops);
   // Only enrich Drops with curated cross-links when its own visible data needs them.
   // The Tracker merges both feeds, so it needs radar cards for its cross-links.
   const crossLinksNeeded = tab === 'drops' && drops.items.some(item => Boolean(item.radarId));

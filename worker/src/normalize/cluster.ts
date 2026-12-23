@@ -1,5 +1,6 @@
 import { xStatusId } from '../../../shared/publicDrops';
 import { isPublicDropNoise } from '../../../shared/dropNoise';
+import { resolveDeadline } from '../../../shared/deadline';
 import type {
   AirdropFeed,
   FeedItem,
@@ -43,12 +44,21 @@ import {
 import { stripOrTranslateCjk } from './i18n';
 import {
   buildRuleSummary,
+  chainNamed,
   parseDropPost,
   type ParseContext,
   type ParsedDrop,
   type RichDropMeta,
   type SurfMatch,
 } from './parse';
+import {
+  isRoundupPost,
+  isSharedLabel,
+  isWeakProjectName,
+  projectNameFromProse,
+  ROUNDUP_PROJECT,
+  sourceLabel,
+} from './projectName';
 import { computeScore } from './score';
 import {
   classifyDropRelevance,
@@ -356,7 +366,7 @@ function isValidProjectClusterKey(project: string): boolean {
   const normProj = normalizeProjectKey(project);
   return (
     normProj.length >= 4 &&
-    normProj !== 'web3project' &&
+    !isSharedLabel(project) &&
     !isStopName(project) &&
     !isStopName(normProj)
   );
@@ -1445,6 +1455,7 @@ interface ClusterRichMetaRow {
   id: string;
   reward_pool: string | null;
   deadline: string | null;
+  deadline_updated_at: number | null;
   cost: string | null;
   steps: string | null;
 }
@@ -1571,7 +1582,7 @@ async function loadClusterRichMeta(
   if (clusterIds.length === 0) return map;
   try {
     const res = await db
-      .prepare(`SELECT id, reward_pool, deadline, cost, steps FROM clusters WHERE id IN (${bindList(clusterIds)})`)
+      .prepare(`SELECT id, reward_pool, deadline, deadline_updated_at, cost, steps FROM clusters WHERE id IN (${bindList(clusterIds)})`)
       .bind(...clusterIds)
       .all<ClusterRichMetaRow>();
     for (const row of res.results ?? []) map.set(row.id, row);
@@ -1628,6 +1639,35 @@ export interface RenderedFeedItem {
   candidate: FeedItem | null;
   /** When the cached domain enrichment behind the item expires, if any was used. */
   staleAt: number | null;
+}
+
+/**
+ * The name shown for a drop. Rows stored before the naming rules, or from posts
+ * that name no project, hold words such as "Please" or "Recap". Those are named
+ * again from the stored evidence; a name backed by a domain is always kept.
+ */
+function displayName(
+  c: ClusterFeedRow,
+  project: string,
+  cleanDomain: string | undefined,
+  postData: ClusterPostAgg | undefined,
+  urls: readonly string[],
+): string {
+  if (cleanDomain) return project;
+  const summary = stripOrTranslateCjk(c.summary);
+  if (isRoundupPost(summary)) return ROUNDUP_PROJECT;
+  if (!isWeakProjectName(project, c.ticker)) return project;
+  // "Please: quest" repeats the bad name instead of quoting the post.
+  const text = summary.startsWith(`${project}: `) ? '' : summary;
+  const sources = postData?.sources ?? [];
+  const named = projectNameFromProse(text, {
+    ticker: c.ticker && !MAJOR_TICKERS.has(c.ticker.toUpperCase()) ? c.ticker : undefined,
+    urls,
+    linkedHandles: postData?.cleanXHandles,
+    sourceHandles: new Set(sources.map(source => source.ref.handle.toLowerCase())),
+    chainOf: chainNamed,
+  });
+  return named ?? sourceLabel(sources[0]?.ref.handle);
 }
 
 /**
@@ -1961,12 +2001,14 @@ export async function prepareFeedRender(
         ? polishLegacyRuleSummary(c.summary, project, taskTypes, chains)
         : stripOrTranslateCjk(c.summary) || polishLegacyRuleSummary(c.summary, project, taskTypes, chains);
 
+    const label = displayName(c, project, cleanDomain, postData, selectedUrls);
     const item: FeedItem = {
       id: c.id,
-      project,
+      project: label,
       chains,
       taskTypes,
-      summary,
+      // Rule summaries without usable text read "Name: task types", so they carry the name too.
+      summary: label !== project && summary.startsWith(`${project}: `) ? label + summary.slice(project.length) : summary,
       summarySource: c.summary_source,
       links,
       linkAttribution: 'project',
@@ -1982,7 +2024,7 @@ export async function prepareFeedRender(
 
     if (cleanDomain) item.verifiedDomain = ctx.allKnownDomains.has(cleanDomain);
 
-    const radar = resolveRadarCard({ project, domain: cleanDomain, ticker: item.ticker }, ctx.logoIndex);
+    const radar = resolveRadarCard({ project: label, domain: cleanDomain, ticker: item.ticker }, ctx.logoIndex);
     const domainMeta = cleanDomain ? domainMetaByDomain.get(cleanDomain) : undefined;
     const tvlUsd = radar?.tvlUsd ?? domainMeta?.tvl_usd;
     if (radar?.id) item.radarId = radar.id;
@@ -1995,7 +2037,12 @@ export async function prepareFeedRender(
       const deadline = cleanMetaText(rich.deadline, 40);
       const cost = cleanMetaText(rich.cost, 40);
       if (rewardPool) item.rewardPool = rewardPool;
-      if (deadline) item.deadline = deadline;
+      if (deadline) {
+        item.deadline = deadline;
+        // The stored time is when the post with this deadline went up; "24 hours" counts from there.
+        const deadlineAt = resolveDeadline(deadline, rich.deadline_updated_at);
+        if (deadlineAt !== null) item.deadlineAt = deadlineAt;
+      }
       if (cost) item.cost = cost;
       const steps = (rich.steps ? parseJsonArray<string>(rich.steps) : [])
         .map(step => cleanMetaText(step, 100))
@@ -2014,7 +2061,7 @@ export async function prepareFeedRender(
 
     const logo =
       resolveFeedItemLogo(
-        { project, domain: cleanDomain, ticker: item.ticker, riskLevel: reconciledRisk.level },
+        { project: label, domain: cleanDomain, ticker: item.ticker, riskLevel: reconciledRisk.level },
         ctx.logoIndex,
       ) ??
       // A cached third-party logo is borrowed only by clusters that are not flagged risky.

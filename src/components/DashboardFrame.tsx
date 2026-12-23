@@ -6,6 +6,7 @@ import { MainPanels, AppSidebarNav } from './DashboardPanels';
 import { DashboardFooter } from './DashboardFooter';
 import { DashboardHeader } from './DashboardHeader';
 import type { AirdropFiltersState } from '../hooks/useAirdropFilters';
+import type { FullFeedStatus } from '../hooks/useFullFeed';
 import type { DropsFiltersState } from '../hooks/useDropsFilters';
 import type { NavGroup } from '../hooks/useDashboardTabs';
 import type { ProjectLogoIndex } from '../lib/visualAssets';
@@ -39,6 +40,9 @@ interface SidebarProps {
 }
 
 interface DropsFeed {
+  hasMore?: boolean;
+  rest?: FullFeedStatus;
+  retryRest?: () => void;
   items: readonly FeedItem[];
   pendingCount: number;
   generatedAt: number | null;
@@ -160,6 +164,9 @@ export function DashboardFrame({ header, sidebar, panels, footer, children }: Pr
             dropsProps={{
               filters: dropsFilters,
               totalCount: drops.items.length,
+              hasMore: drops.hasMore,
+              rest: drops.rest,
+              onRetryRest: drops.retryRest,
               pendingCount: drops.pendingCount,
               generatedAt: drops.generatedAt,
               snapshot: !drops.isLiveApi && drops.generatedAt !== null,

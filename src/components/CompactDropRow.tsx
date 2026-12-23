@@ -5,6 +5,7 @@ import {
   dedupeFeedSources,
   hasFeedSourcePlatform,
   dedupeStrings,
+  describeDeadline,
   formatProjectTitle,
   formatRiskReasons,
   matchRadarCard,
@@ -60,6 +61,7 @@ function CompactDropRow({
   const links = prepareFeedLinks(item, { max: 3 });
   const meta = new Map(buildFeedMeta(item).map(pill => [pill.id, pill.value]));
   const deadlinePill = meta.get('deadline');
+  const deadline = describeDeadline(item.deadline, Date.now(), item.deadlineAt);
   const stepCount = cleanFeedSteps(item.steps).length;
   const isRisk = item.risk.level === 'risk';
   const briefLabel = describeBrief(item).label;
@@ -106,7 +108,7 @@ function CompactDropRow({
       <td className="compact-deadline">
         {deadlinePill ? (
           <span className="typetip compact-chip" title={`Deadline: ${deadlinePill}`}>
-            {deadlinePill}
+            {deadline.state === 'past' ? `Ended ${deadline.countdown}` : (deadline.countdown ?? deadlinePill)}
           </span>
         ) : (
           <span className="compact-empty">—</span>

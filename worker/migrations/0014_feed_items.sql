@@ -56,13 +56,14 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS feed_items_cluster_update
 AFTER UPDATE OF project, ticker, domain, chains, task_types, summary, summary_source, risk_level, risk_reasons,
-  surf_tier, surf_rank, is_drop, reward_pool, deadline, cost, steps ON clusters
+  surf_tier, surf_rank, is_drop, reward_pool, deadline, deadline_updated_at, cost, steps ON clusters
 WHEN OLD.project IS NOT NEW.project OR OLD.ticker IS NOT NEW.ticker OR OLD.domain IS NOT NEW.domain
   OR OLD.chains IS NOT NEW.chains OR OLD.task_types IS NOT NEW.task_types
   OR OLD.summary IS NOT NEW.summary OR OLD.summary_source IS NOT NEW.summary_source
   OR OLD.risk_level IS NOT NEW.risk_level OR OLD.risk_reasons IS NOT NEW.risk_reasons
   OR OLD.surf_tier IS NOT NEW.surf_tier OR OLD.surf_rank IS NOT NEW.surf_rank OR OLD.is_drop IS NOT NEW.is_drop
   OR OLD.reward_pool IS NOT NEW.reward_pool OR OLD.deadline IS NOT NEW.deadline
+  OR OLD.deadline_updated_at IS NOT NEW.deadline_updated_at
   OR OLD.cost IS NOT NEW.cost OR OLD.steps IS NOT NEW.steps
 BEGIN
   UPDATE feed_items SET domain = lower(trim(NEW.domain)), gen = gen + 1, rev = NULL, item = NULL

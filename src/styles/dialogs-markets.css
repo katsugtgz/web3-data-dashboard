@@ -1531,7 +1531,6 @@ dialog#agent-profile-dialog .dlg-actions-bar {
 
 .drop-meta-cell.is-past dd {
   color: var(--color-text-supporting);
-  text-decoration: line-through;
 }
 
 .drop-step-list,

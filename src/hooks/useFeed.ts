@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { publicDropItems } from '../../shared/publicDrops';
 import { filterGamblingFeedItems } from '../../shared/gamblingFilter';
 import type { FeedItem } from '../../shared/types';
 import { createFeedSession, reconcileFeedUpdate, type FeedSort } from '../lib/feedFetch';
 import { createPollLifecycle, type PollMode } from '../lib/polling';
+import { mergeFullFeed, useFullFeed, type FullFeedStatus } from './useFullFeed';
 
 const FEED_POLL_MS = 60_000;
 
@@ -18,7 +19,14 @@ export interface FeedState {
   refresh: () => void;
   /** Live lookup of the currently visible feed state, for freshness-sensitive consumers. */
   getVisibleItems: () => FeedItem[];
+  /** The server has drops beyond the first page. */
+  hasMore: boolean;
+  /** Loading state of the drops beyond the first page. */
+  rest: FullFeedStatus;
+  retryRest: () => void;
 }
+
+type SortedFeedState = Omit<FeedState, 'rest' | 'retryRest'> & { pendingItems: FeedItem[] };
 
 function countUnseenPending(items: FeedItem[], pendingItems: FeedItem[]): number {
   if (pendingItems.length === 0) return 0;
@@ -26,22 +34,19 @@ function countUnseenPending(items: FeedItem[], pendingItems: FeedItem[]): number
   return pendingItems.reduce((acc, it) => (visibleIds.has(it.id) ? acc : acc + 1), 0);
 }
 
-function useSortedFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (nextItems: readonly FeedItem[]) => void): FeedState {
+function useSortedFeed(sort: FeedSort, enabled: boolean): SortedFeedState {
   const [items, setItems] = useState<FeedItem[]>([]);
   const [pendingItems, setPendingItems] = useState<FeedItem[]>([]);
   const [generatedAt, setGeneratedAt] = useState<number | null>(null);
   const [isLiveApi, setIsLiveApi] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
 
   const [poll] = useState(createPollLifecycle);
   const [session] = useState(() => createFeedSession(undefined, { sort }));
   const knownIdsRef = useRef(new Set<string>());
   const hasLiveRef = useRef(false);
-  const onItemsChangeRef = useRef(onItemsChange);
-  useEffect(() => {
-    onItemsChangeRef.current = onItemsChange;
-  }, [onItemsChange]);
 
   // Mirrors of state for stable callbacks (no re-creation per render).
   const pendingItemsRef = useRef<FeedItem[]>([]);
@@ -85,6 +90,7 @@ function useSortedFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (nextIt
           }
           hasLiveRef.current = isLiveResult;
           setIsLiveApi(isLiveResult);
+          setHasMore(isLiveResult && res.body.hasMore === true);
           if (update.generatedAt !== null) {
             setGeneratedAt(update.generatedAt);
           }
@@ -93,7 +99,6 @@ function useSortedFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (nextIt
           pendingItemsRef.current = update.pending ?? [];
           setItems(update.items);
           setPendingItems(update.pending ?? []);
-          onItemsChangeRef.current?.(update.items);
         }
         // An available fallback is usable, but its failed live refresh is not a success.
         const liveFailed = res.status === 200 && res.source === 'snapshot' && res.liveFailed === true;
@@ -124,7 +129,6 @@ function useSortedFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (nextIt
     knownIdsRef.current = new Set(pending.map(it => it.id));
     setItems(pending);
     setPendingItems([]);
-    onItemsChangeRef.current?.(pending);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -137,7 +141,9 @@ function useSortedFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (nextIt
 
   return {
     items,
+    pendingItems,
     pendingCount: newCount,
+    hasMore,
     generatedAt,
     isLiveApi,
     loading,
@@ -150,8 +156,42 @@ function useSortedFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (nextIt
 
 // Exactly two bounded datasets. A sort never borrows the other's displayed items,
 // pending results, cursor or validators; only the selected session can poll.
-export function useFeed(sort: FeedSort, enabled: boolean, onItemsChange?: (items: readonly FeedItem[]) => void): FeedState {
-  const score = useSortedFeed('score', enabled && sort === 'score', onItemsChange);
-  const newest = useSortedFeed('new', enabled && sort === 'new', onItemsChange);
-  return sort === 'new' ? newest : score;
+// `wantsAll` adds the drops beyond the first page, shared by both sorts.
+export function useFeed(
+  sort: FeedSort,
+  enabled: boolean,
+  onItemsChange?: (items: readonly FeedItem[]) => void,
+  wantsAll = false,
+): FeedState {
+  const score = useSortedFeed('score', enabled && sort === 'score');
+  const newest = useSortedFeed('new', enabled && sort === 'new');
+  const { pendingItems, items: head, hasMore, getVisibleItems: getHead, ...active } = sort === 'new' ? newest : score;
+
+  const full = useFullFeed(enabled && wantsAll && hasMore);
+  const rest = hasMore ? full.items : NO_ITEMS;
+  const items = useMemo(() => mergeFullFeed(head, rest, pendingItems), [head, rest, pendingItems]);
+
+  const restRef = useRef(rest);
+  const pendingRef = useRef(pendingItems);
+  const onItemsChangeRef = useRef(onItemsChange);
+  useEffect(() => {
+    restRef.current = rest;
+    pendingRef.current = pendingItems;
+    onItemsChangeRef.current = onItemsChange;
+  }, [rest, pendingItems, onItemsChange]);
+
+  // An open drawer closes when its drop leaves the list. An empty list before the first load is not a removal.
+  const hasLoaded = items.length > 0;
+  useEffect(() => {
+    if (hasLoaded) onItemsChangeRef.current?.(items);
+  }, [items, hasLoaded]);
+
+  const getVisibleItems = useCallback(
+    () => mergeFullFeed(getHead(), restRef.current, pendingRef.current),
+    [getHead],
+  );
+
+  return { ...active, items, hasMore, rest: full.status, retryRest: full.retry, getVisibleItems };
 }
+
+const NO_ITEMS: readonly FeedItem[] = [];

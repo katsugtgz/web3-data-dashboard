@@ -5,6 +5,8 @@ import { getJson, type JsonFetchResult } from './api';
 import { mergeVisibleUpdates, selectPending } from './feedMerge';
 
 const MAX_CONTINUATION_PAGES = 10;
+/** The Worker serves at most this many drops per request. */
+const MAX_PAGE_SIZE = 100;
 const DEFAULT_MAX_CHUNKS_PER_POLL = 10;
 
 export type FeedFetcher = (
@@ -37,8 +39,11 @@ export interface FeedSessionConfig {
   maxChunksPerPoll?: number;
 }
 
+/** `hasMore` marks a list that stopped at its limit while the server still had drops. */
+export type FeedSessionBody = FeedResponse & { hasMore?: true };
+
 export interface FeedSession {
-  fetch: (signal?: AbortSignal, opts?: { resetResume?: boolean }) => Promise<JsonFetchResult<FeedResponse>>;
+  fetch: (signal?: AbortSignal, opts?: { resetResume?: boolean }) => Promise<JsonFetchResult<FeedSessionBody>>;
 }
 
 function appendUniqueItems(target: FeedItem[], seenIds: Set<string>, items: readonly FeedItem[], limit: number): void {
@@ -51,7 +56,7 @@ function appendUniqueItems(target: FeedItem[], seenIds: Set<string>, items: read
 }
 
 function feedPath(sort: FeedSort, limit: number, cursor?: string): string {
-  return `/feed.json?sort=${sort}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+  return `/feed.json?sort=${sort}&limit=${Math.min(MAX_PAGE_SIZE, limit)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
 }
 
 /**
@@ -207,6 +212,7 @@ export function createFeedSession(
       let usedContinuation = active?.usedContinuation ?? false;
       let firstEtag = active?.firstEtag ?? null;
       let nextCursor: string | undefined = active?.cursor;
+      let hasMore = false;
 
       if (!active) {
         const root = await fetchPageWithCache(feedPath(config.sort ?? 'score', limit), signal, nextPages);
@@ -224,6 +230,7 @@ export function createFeedSession(
           nextCursor = root.body.cursor;
           usedContinuation = true;
         }
+        hasMore = Boolean(root.body.cursor);
       }
 
       const pageBudget = maxContinuationPages * maxChunksPerPoll;
@@ -257,6 +264,7 @@ export function createFeedSession(
         }
         appendUniqueItems(merged, seenIds, page.body.items, limit);
         nextCursor = page.body.cursor;
+        hasMore = Boolean(nextCursor);
       }
 
       signal?.throwIfAborted();
@@ -298,6 +306,7 @@ export function createFeedSession(
         body: {
           generatedAt,
           items: merged,
+          ...(hasMore ? { hasMore: true as const } : {}),
         },
         etag: !usedContinuation ? firstEtag : null,
         source: 'api',
