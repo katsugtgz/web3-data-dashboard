@@ -1,0 +1,39 @@
+worker/src/index.ts
+  s_fa95a8f729ca8c::t_25e0f8a63c8852 72,358-368
+worker/src/normalize/domains.ts
+  s_fa95a8f729ca8c::t_ba9201747f1e05 91
+worker/src/normalize/dropIdentity.ts
+  s_fa95a8f729ca8c::t_f422517e9050cd 4-7,13-18
+worker/src/normalize/text.ts
+  s_fa95a8f729ca8c::t_68c23a4e86aaf0 430-448,629-631
+worker/src/safety/index.ts
+  s_fa95a8f729ca8c::t_e3c6bf31ef05a8 46
+worker/src/sources/telegram.ts
+  s_fa95a8f729ca8c::t_8d52264a61068f 395-397
+worker/src/sources/telegramReplay.ts
+  s_fa95a8f729ca8c::t_83d54f19bea9c4 1-116
+worker/test/fixtures/telegram-replay/airdropfind-130867.html
+  s_fa95a8f729ca8c::t_5af4f9b4d5aba3 1-78
+worker/test/fixtures/telegram-replay/infomindao-42447.html
+  s_fa95a8f729ca8c::t_c13c35f1bbb76f 1-34
+worker/test/fixtures/telegram-replay/infomindao-42485.html
+  s_fa95a8f729ca8c::t_adfe4c050c6357 1-204
+worker/test/telegram-replay.test.ts
+  s_fa95a8f729ca8c::t_d4094ce5e83c53 1-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "30c8e96774b4bf78fd2c7518813639c19d33c6d8",
+  "prompts": {},
+  "sessions": {
+    "s_fa95a8f729ca8c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c607de5-4d15-4271-a514-0fa4fcfb0556",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
