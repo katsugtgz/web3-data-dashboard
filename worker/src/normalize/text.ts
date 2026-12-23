@@ -427,6 +427,25 @@ const DROP_URL_PATH_RE =
 const MEDIUM_DROP_SIGNAL_RE =
   /\bgiving\s+away\b|\bgiveaways?\b|\bfreebies?\b|\bfree\s*(?:pack|packs|credits?|trial|offer|gifts?)\b|\bclaim\s+(?:this|your)\s+(?:reward|prize|allocation|credits?|freebies?)\b|\bclaims?\s+(?:are\s+)?now\s+open\b|\bclaim\s+via\s+(?:the\s+)?bot\b|\bbount(?:y|ies)\s+(?:program|pool|campaign|rewards?|worth)\b|\bbeta\s+(?:program|signups?|testers?)\b|\bearly\s+(?:signups?|supporters?)\b|\bnode\s+(?:registration|sales?|presale)\b|\b(?:network|mining)\s+registration\b|\bhadiah(?:nya)?\b|\bgratis\b|\bbagi[-\s]?bagi\b|\bklik\s+klaim\b/i;
 
+// Participation calls that name no airdrop vocabulary. Each family needs its own
+// entry cue plus a destination, so results, news and banter stay out.
+const CONTEST_RE = /\b(?:competitions?|tournaments?|contests?|hackathons?)\b/i;
+const CONTEST_ENTRY_RE = /\b(?:join|enter|submit|register|sign\s+up|participate|compete)\b/i;
+const AMBASSADOR_RE = /\bambassadors?\s+(?:program(?:me)?|applications?|recruitment)\b/i;
+const AMBASSADOR_ENTRY_RE = /\b(?:apply|applications?|register|sign\s+up|join)\b/i;
+const NEW_MISSION_RE = /\bnew\s+missions?\s+(?:(?:is|are)\s+)?(?:now\s+)?live\b/i;
+const STAKER_VOTE_RE = /\bvot(?:e|es|ing)\b[^\n]{0,60}\bstakers?\b|\bstakers?\b[^\n]{0,60}\bvot(?:e|es|ing)\b/i;
+const FORM_URL_RE = /^https?:\/\/docs\.google\.com\/forms\//i;
+const PROPOSAL_URL_RE = /^https?:\/\/vote\.[^/]+\/|\/proposals?\/[^/?#]+/i;
+
+function isParticipationCall(text: string, urls: string[], hasProjectDomain: boolean): boolean {
+  const hasEntryUrl = hasProjectDomain || urls.some(u => FORM_URL_RE.test(u));
+  if (hasEntryUrl && CONTEST_RE.test(text) && CONTEST_ENTRY_RE.test(text)) return true;
+  if (hasEntryUrl && AMBASSADOR_RE.test(text) && AMBASSADOR_ENTRY_RE.test(text)) return true;
+  if (urls.length > 0 && NEW_MISSION_RE.test(text)) return true;
+  return STAKER_VOTE_RE.test(text) && urls.some(u => PROPOSAL_URL_RE.test(u));
+}
+
 // Bare status update (`Update Buzzchain.`) or label-only post (`Voice: social`).
 const STUB_STATUS_RE = /^(?:update|updated|ping|bump|status|info|news)\s*[:–—-]?\s*[@#$]?\w{1,24}[.!]?$/i;
 const STUB_LABEL_RE =
@@ -606,6 +625,9 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
   }
   if (hasActionableUrlPath || hasQuestUrl) {
     return { isDrop: true, reason: 'actionable-drop-url' };
+  }
+  if (isParticipationCall(text, urls, hasProjectDomain)) {
+    return { isDrop: true, reason: 'participation-call' };
   }
   if (input.hasSurfMatch && hasProjectDomain) {
     return { isDrop: true, reason: 'verified-surf-project' };

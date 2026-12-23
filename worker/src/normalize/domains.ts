@@ -88,6 +88,7 @@ export const QUEST_AGGREGATOR_DOMAINS = new Set<string>([
   'tideprotocol.xyz',
   'debank.com',
   'superboard.xyz',
+  'arkada.gg',
   'alphabot.app',
   'premint.xyz',
   'heymint.xyz',
