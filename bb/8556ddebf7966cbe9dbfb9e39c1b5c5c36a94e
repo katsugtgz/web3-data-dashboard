@@ -1,0 +1,37 @@
+worker/src/index.ts
+  s_fa95a8f729ca8c::t_c97d093dc0dece 17,76,478-482
+worker/src/safety/index.ts
+  s_fa95a8f729ca8c::t_c97d093dc0dece 473-475,503
+worker/wrangler.toml
+  s_fa95a8f729ca8c::t_c97d093dc0dece 12-13
+.github/workflows/ingest-heavy.yml
+  s_fa95a8f729ca8c::t_c97d093dc0dece 6-7
+worker/migrations/0013_jupiter_brand_name.sql
+  s_fa95a8f729ca8c::t_c97d093dc0dece 1-4
+worker/test/helpers.ts
+  s_fa95a8f729ca8c::t_c97d093dc0dece 28
+.github/workflows/worker-deploy.yml
+  s_fa95a8f729ca8c::t_c97d093dc0dece 54,63-68
+server/db.test.ts
+  s_fa95a8f729ca8c::t_c97d093dc0dece 21
+worker/src/lib/heavyDispatch.ts
+  s_fa95a8f729ca8c::t_c97d093dc0dece 1-48
+worker/test/heavy-dispatch.test.ts
+  s_fa95a8f729ca8c::t_c97d093dc0dece 1-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bb8556ddebf7966cbe9dbfb9e39c1b5c5c36a94e",
+  "prompts": {},
+  "sessions": {
+    "s_fa95a8f729ca8c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c607de5-4d15-4271-a514-0fa4fcfb0556",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
