@@ -69,6 +69,7 @@ import {
 import { fetchEthbeatBase } from './sources/ethbeat';
 import { SEED_SOURCES, syncSources } from './sources/registry';
 import { pollTelegramBatch, pruneOldPosts } from './sources/telegram';
+import { replayTelegramPosts, TELEGRAM_REPLAY_INTERVAL_MS, TELEGRAM_REPLAY_KEY } from './sources/telegramReplay';
 import { pollXBatch } from './sources/x';
 
 export interface Env {
@@ -354,6 +355,17 @@ export async function postProcessIngest(env: Env, ingested: IngestPostResult[], 
 export async function runOneMinCron(env: Env, nowMs: number): Promise<void> {
   await ensureSourcesSynced(env.DB);
   const batchSize = parseNonNegativeInt(env.TG_BATCH_SIZE, 4);
+  if (batchSize > 0) {
+    try {
+      // One-shot: the interval outlives the 14-day replay window, so it never repeats.
+      await runIfDue(env.DB, TELEGRAM_REPLAY_KEY, TELEGRAM_REPLAY_INTERVAL_MS, nowMs, async () => {
+        const replayed = await replayTelegramPosts(env.DB, nowMs, () => loadCachedSurf(env.DB));
+        await postProcessIngest(env, replayed, nowMs);
+      });
+    } catch (err) {
+      console.error('cron-error:telegram-replay', err);
+    }
+  }
   const summary =
     batchSize > 0
       ? await pollTelegramBatch(env.DB, batchSize, nowMs, () => loadCachedSurf(env.DB))

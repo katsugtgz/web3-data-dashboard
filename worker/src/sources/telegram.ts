@@ -392,8 +392,9 @@ export interface TelegramPollSummary {
 
 export type SurfFeedInput = AirdropFeed | null | (() => Promise<AirdropFeed | null>);
 
-export async function fetchTelegramChannelHtml(handle: string): Promise<string> {
-  const res = await fetch(`https://t.me/s/${encodeURIComponent(handle)}`, {
+export async function fetchTelegramChannelHtml(handle: string, aroundMsg?: number): Promise<string> {
+  const suffix = aroundMsg === undefined ? '' : `/${aroundMsg}`;
+  const res = await fetch(`https://t.me/s/${encodeURIComponent(handle)}${suffix}`, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });

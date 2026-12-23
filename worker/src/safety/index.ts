@@ -43,6 +43,7 @@ export const KNOWN_QUEST_PLATFORMS: [string, string][] = [
   ['alphabot.app', 'Alphabot'],
   ['premint.xyz', 'Premint'],
   ['tokenops.xyz', 'TokenOps'],
+  ['arkada.gg', 'Arkada'],
   ['github.com', 'GitHub'],
 ];
 
