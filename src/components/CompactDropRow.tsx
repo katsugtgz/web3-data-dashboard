@@ -30,6 +30,16 @@ import { TrackerStatusControl } from './TrackerStatusControl';
 
 const META_COLUMN: readonly FeedMetaId[] = ['reward', 'cost'];
 
+function DeadlineChip({ item, value }: { item: FeedItem; value: string | undefined }) {
+  if (!value) return <span className="compact-empty">—</span>;
+  const { state, countdown } = describeDeadline(item.deadline, Date.now(), item.deadlineAt);
+  return (
+    <span className="typetip compact-chip" title={`Deadline: ${value}`}>
+      {state === 'past' ? `Ended ${countdown}` : (countdown ?? value)}
+    </span>
+  );
+}
+
 interface RowProps {
   item: FeedItem;
   logoIndex?: ProjectLogoIndex;
@@ -60,8 +70,6 @@ function CompactDropRow({
   const sources = dedupeFeedSources(item.sources);
   const links = prepareFeedLinks(item, { max: 3 });
   const meta = new Map(buildFeedMeta(item).map(pill => [pill.id, pill.value]));
-  const deadlinePill = meta.get('deadline');
-  const deadline = describeDeadline(item.deadline, Date.now(), item.deadlineAt);
   const stepCount = cleanFeedSteps(item.steps).length;
   const isRisk = item.risk.level === 'risk';
   const briefLabel = describeBrief(item).label;
@@ -106,13 +114,7 @@ function CompactDropRow({
       ))}
 
       <td className="compact-deadline">
-        {deadlinePill ? (
-          <span className="typetip compact-chip" title={`Deadline: ${deadlinePill}`}>
-            {deadline.state === 'past' ? `Ended ${deadline.countdown}` : (deadline.countdown ?? deadlinePill)}
-          </span>
-        ) : (
-          <span className="compact-empty">—</span>
-        )}
+        <DeadlineChip item={item} value={meta.get('deadline')} />
       </td>
 
       <td className="td-chain">
