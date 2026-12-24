@@ -729,7 +729,13 @@ const DEADLINE_KEYWORD_CANON: Record<string, string> = {
   before: 'Before', within: 'Within', through: 'Through', hurry: 'Hurry', due: 'Due', only: 'Only', by: 'By',
 };
 
-function extractDeadline(text: string): string | undefined {
+/** `Jan.17.2027` and `Dec.31`, as campaign bots write them. */
+const DOTTED_DATE_RE = new RegExp(`\\b(${MONTH_SRC})\\.\\s?(\\d{1,2})(?:\\.\\s?(20\\d{2}))?(?!\\d)`, 'gi');
+
+function extractDeadline(raw: string): string | undefined {
+  const text = raw.replace(DOTTED_DATE_RE, (_m, month: string, day: string, year?: string) =>
+    year ? `${month} ${day}, ${year}` : `${month} ${day}`,
+  );
   let chosen: RegExpMatchArray | null = null;
   for (const match of text.matchAll(DEADLINE_RE)) {
     if (!chosen) chosen = match;

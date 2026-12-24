@@ -14,7 +14,7 @@ describe('worker/sources.json registry', () => {
     const enabledFeed = validated.filter(s => s.platform === 'feed' && s.enabled);
 
     expect(enabledTg.length).toBe(37);
-    expect(enabledX.length).toBe(30);
+    expect(enabledX.length).toBe(28);
     expect(enabledSheet.length).toBe(2);
     expect(enabledFeed.length).toBe(7);
 

@@ -2077,7 +2077,7 @@ describe('parser, clustering, safety, and scoring pipeline', () => {
       ...db,
       prepare(sql: string) {
         const stmt = db.prepare(sql);
-        if (/SET\s+source_count\s*=\s*\(SELECT\s+COUNT\(DISTINCT\s+source_id\)/i.test(sql)) {
+        if (/SET\s+source_count\s*=\s*\(SELECT\s+COUNT\(DISTINCT\s/i.test(sql)) {
           return {
             bind(...args: unknown[]) {
               return {

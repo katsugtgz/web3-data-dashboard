@@ -21,6 +21,11 @@ describe('resolveDeadline', () => {
     expect(iso('End of month')).toBe('2026-12-31T23:59');
   });
 
+  test('does not trust a year that ended long before the post', () => {
+    expect(iso('Jan 23, 2025')).toBeNull();
+    expect(iso('Dec 10, 2026')).toBe('2026-12-10T23:59');
+  });
+
   test('ends a date with its day and finds the year from the post', () => {
     expect(iso('December 24th')).toBe('2026-12-24T23:59');
     expect(iso('31 December 2026')).toBe('2026-12-31T23:59');

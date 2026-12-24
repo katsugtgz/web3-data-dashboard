@@ -296,7 +296,7 @@ function FeedCardHead({
             Reviewed
           </span>
         ) : (
-          <span className="feed-score-pill mono" title={`Signal confidence score ${item.score.toFixed(2)}`}>
+          <span className="feed-score-pill mono" title="Score from 0 to 1: source trust, independent sources and freshness">
             <span className="feed-score-lbl">Score</span>
             <span className="feed-score-val">{item.score.toFixed(2)}</span>
           </span>

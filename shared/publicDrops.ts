@@ -1,6 +1,7 @@
 import { filterLegacyProjectLinks } from '../worker/src/normalize/linkAttribution';
 import { isPublicDropNoise } from './dropNoise';
 import { isGamblingFeedItem } from './gamblingFilter';
+import { countPublishers } from './publishers';
 import type { FeedItem, FeedSourceRef } from './types';
 
 const X_STATUS_RE = /^https?:\/\/(?:(?:www|mobile)\.)?(?:x\.com|twitter\.com)\/(?:[a-z0-9_]+|i\/web)\/status(?:es)?\/(\d{5,})(?=[/?#]|$)/i;
@@ -34,7 +35,7 @@ export function publicDropSources(sources: FeedSourceRef[]): FeedSourceRef[] {
 }
 
 function distinctSourceCount(sources: FeedSourceRef[]): number {
-  return new Set(sources.map(ref => `${ref.platform}:${ref.handle.toLowerCase()}`)).size;
+  return countPublishers(sources.map(ref => `${ref.platform}:${ref.handle}`));
 }
 
 export function publicDropItems(items: FeedItem[]): FeedItem[] {

@@ -1,6 +1,7 @@
 import { xStatusId } from '../../../shared/publicDrops';
 import { isPublicDropNoise } from '../../../shared/dropNoise';
 import { resolveDeadline } from '../../../shared/deadline';
+import { publisherOf, publisherSql } from '../../../shared/publishers';
 import type {
   AirdropFeed,
   FeedItem,
@@ -771,17 +772,13 @@ export async function ingestPostIntoCluster(
           .all<{ source_id: string; trust: number; min_posted_at: number; max_posted_at: number }>(),
       ]);
 
-      const distinctSources = new Map<string, number>();
-      for (const r of prevAgg.results ?? []) {
-        distinctSources.set(r.source_id, r.trust);
-      }
-      distinctSources.set(input.sourceId, Math.max(distinctSources.get(input.sourceId) ?? 0, input.sourceTrust));
-
-      const sourceCount = Math.max(1, distinctSources.size);
+      const publishers = new Set([publisherOf(input.sourceId)]);
       let trustMax = input.sourceTrust;
-      for (const t of distinctSources.values()) {
-        if (t > trustMax) trustMax = t;
+      for (const r of prevAgg.results ?? []) {
+        publishers.add(publisherOf(r.source_id));
+        trustMax = Math.max(trustMax, r.trust);
       }
+      const sourceCount = publishers.size;
 
       const surfMatch =
         (parsed.projectDomain && surfIndex.byDomain.get(parsed.projectDomain)) ||
@@ -1199,9 +1196,9 @@ export async function ingestPostIntoCluster(
         const syncRes = await db
           .prepare(
             `UPDATE clusters
-             SET source_count = (SELECT COUNT(DISTINCT source_id) FROM posts WHERE cluster_id = ?1),
+             SET source_count = (SELECT COUNT(DISTINCT ${publisherSql('source_id')}) FROM posts WHERE cluster_id = ?1),
                  risk_reasons = CASE
-                   WHEN (SELECT COUNT(DISTINCT source_id) FROM posts WHERE cluster_id = ?1) > 1
+                   WHEN (SELECT COUNT(DISTINCT ${publisherSql('source_id')}) FROM posts WHERE cluster_id = ?1) > 1
                    THEN COALESCE(
                      (SELECT json_group_array(value) FROM json_each(clusters.risk_reasons) WHERE value != 'Single low-trust source'),
                      '[]'
@@ -1214,13 +1211,13 @@ export async function ingestPostIntoCluster(
                         AND EXISTS (
                           SELECT 1 FROM json_each(clusters.risk_reasons)
                           WHERE value != 'Single low-trust source'
-                             OR (SELECT COUNT(DISTINCT source_id) FROM posts WHERE cluster_id = ?1) <= 1
+                             OR (SELECT COUNT(DISTINCT ${publisherSql('source_id')}) FROM posts WHERE cluster_id = ?1) <= 1
                         )
                      THEN 'warn'
                    ELSE 'ok'
                  END
              WHERE id = ?1
-               AND source_count < (SELECT COUNT(DISTINCT source_id) FROM posts WHERE cluster_id = ?1)`,
+               AND source_count < (SELECT COUNT(DISTINCT ${publisherSql('source_id')}) FROM posts WHERE cluster_id = ?1)`,
           )
           .bind(clusterId)
           .run();
@@ -1395,7 +1392,8 @@ interface ClusterPostAgg {
   /** Emitted postUrls per platform:handle — one newest + one previous, so
    * provenance survives when one handle posts repeatedly into one cluster. */
   sourceUrlCounts: Map<string, number>;
-  distinctSourceIds: Set<string>;
+  /** Who reported the drop. One publisher's X and Telegram accounts count once. */
+  publishers: Set<string>;
   xStatusSources: Map<string, string>;
   minPostedAt: number;
   maxPostedAt: number;
@@ -1724,7 +1722,7 @@ export async function prepareFeedRender(
         sources: [],
         sourcePlatformRefs: new Map(),
         sourceUrlCounts: new Map(),
-        distinctSourceIds: new Set(),
+        publishers: new Set(),
         xStatusSources: new Map(),
         minPostedAt: row.posted_at,
         maxPostedAt: row.posted_at,
@@ -1752,7 +1750,7 @@ export async function prepareFeedRender(
     const firstStatusSource = statusId ? entry.xStatusSources.get(statusId) : undefined;
     const evidenceSourceId = firstStatusSource ?? row.source_id;
     if (statusId && !firstStatusSource) entry.xStatusSources.set(statusId, row.source_id);
-    entry.distinctSourceIds.add(evidenceSourceId);
+    entry.publishers.add(publisherOf(evidenceSourceId));
     // Keep the newest two usable posts per handle, with one representative
     // for each enabled platform. Both are bounded in memory and taken from
     // the same query; no extra D1 reads or higher reference cap are needed.
@@ -1835,7 +1833,7 @@ export async function prepareFeedRender(
                 srcs = new Set<string>();
                 entry.cleanDomainSources.set(dom, srcs);
               }
-              srcs.add(evidenceSourceId);
+              srcs.add(publisherOf(evidenceSourceId));
             }
             const xHandle = extractXHandle(u);
             if (xHandle && entry.cleanXHandles.size < 4) {
@@ -2013,7 +2011,7 @@ export async function prepareFeedRender(
       links,
       linkAttribution: 'project',
       sources: publicSourceRefs(postData),
-      sourceCount: postData ? postData.distinctSourceIds.size : c.source_count,
+      sourceCount: postData ? postData.publishers.size : c.source_count,
       score: c.score,
       risk: reconciledRisk,
       firstSeen: postData ? postData.minPostedAt : c.first_seen,

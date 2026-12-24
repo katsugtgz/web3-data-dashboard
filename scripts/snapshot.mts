@@ -49,6 +49,7 @@ import {
 } from '../worker/src/normalize/linkAttribution';
 import { getRegistrableDomain, parseDropPost } from '../worker/src/normalize/parse';
 import { computeScore } from '../worker/src/normalize/score';
+import { countPublishers, publisherOf } from '../shared/publishers';
 import { collectKnownDomainEntries, evaluateSafety, reconcileSafetyReasons } from '../worker/src/safety';
 import { URL_SHORTENERS } from '../worker/src/safety/shorteners';
 import {
@@ -723,7 +724,7 @@ export function finalizeSnapshotCluster(
     knownProjectDomains: ctx.projectDomains,
     platformDomains: ctx.platformDomains,
     trustMax: acc.trustMax,
-    sourceCount: acc.sourceIds.size,
+    sourceCount: countPublishers(acc.sourceIds),
   });
   const safety = reconcileSafetyReasons({
     level: rawSafety.level,
@@ -735,7 +736,7 @@ export function finalizeSnapshotCluster(
     : [...acc.taskTypes].sort((a, b) => a.localeCompare(b));
   const score = computeScore({
     trustMax: acc.trustMax,
-    sourceCount: acc.sourceIds.size,
+    sourceCount: countPublishers(acc.sourceIds),
     lastSeen: acc.lastSeen,
     nowMs: ctx.nowMs,
     surfTier: acc.surf?.tier,
@@ -760,7 +761,7 @@ export function finalizeSnapshotCluster(
     sources: [...acc.sources]
       .sort((a, b) => b.postedAt - a.postedAt || a.postUrl.localeCompare(b.postUrl))
       .slice(0, 10),
-    sourceCount: acc.sourceIds.size,
+    sourceCount: countPublishers(acc.sourceIds),
     score,
     risk: safety as { level: RiskLevel; reasons: string[] },
     ...(cleanDomain ? { verifiedDomain: ctx.allKnownDomains.has(cleanDomain) } : {}),
@@ -976,7 +977,7 @@ async function buildDropsAndSources(
       acc.lastSeen = Math.max(acc.lastSeen, post.postedAt);
       acc.texts.push(post.text);
     }
-    recordSnapshotClusterUrls(acc, parsed.urls, srcId, parsed.isRoundup);
+    recordSnapshotClusterUrls(acc, parsed.urls, publisherOf(srcId), parsed.isRoundup);
     acc.sourceIds.add(srcId);
     acc.sourceHandles.add(post.handle);
     if (acc.sources.length < 10) {

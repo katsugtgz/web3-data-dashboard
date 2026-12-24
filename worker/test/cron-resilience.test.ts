@@ -723,6 +723,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
         expect(state1.results).toEqual([
           { key: 'decay', last_run_at: t0 },
           { key: 'ethbeat_base', last_run_at: t0 },
+          { key: 'evidence', last_run_at: t0 },
           { key: 'prune', last_run_at: t0 },
         ]);
 
@@ -761,6 +762,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
         expect(state2.results).toEqual([
           { key: 'decay', last_run_at: t0 },
           { key: 'ethbeat_base', last_run_at: t0 },
+          { key: 'evidence', last_run_at: t0 },
           { key: 'prune', last_run_at: t0 },
         ]);
 
@@ -783,6 +785,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
         expect(state3.results).toEqual([
           { key: 'decay', last_run_at: t2 },
           { key: 'ethbeat_base', last_run_at: t0 },
+          { key: 'evidence', last_run_at: t0 },
           { key: 'prune', last_run_at: t2 },
         ]);
 
@@ -877,6 +880,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
     expect(states.results).toEqual([
       { key: 'decay', last_run_at: t0 },
       { key: 'ethbeat_base', last_run_at: t0 },
+      { key: 'evidence', last_run_at: t0 },
       { key: 'prune', last_run_at: t0 },
     ]);
   });
