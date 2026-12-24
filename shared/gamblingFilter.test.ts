@@ -176,6 +176,7 @@ describe('gambling / betting / casino hard filter', () => {
     expect(isGamblingText('Wheel of Doge daily testnet quest')).toBe(false);
 
     expect(isGamblingProjectName('Polymarket')).toBe(true);
+    expect(isGamblingProjectName('OnRake')).toBe(true);
     expect(isGamblingProjectName('Kalshi')).toBe(true);
     expect(isGamblingProjectName('Yeet')).toBe(true);
     expect(isGamblingProjectName('Rollbit')).toBe(true);

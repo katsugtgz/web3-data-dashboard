@@ -1,5 +1,7 @@
+import { publisherSql } from '../../../shared/publishers';
 import type { Grade, RiskLevel } from '../../../shared/types';
 
+/** Share of the remaining doubt that a Radar tier removes. */
 export const TIER_BONUS: Record<Grade, number> = {
   S: 0.5,
   A: 0.3,
@@ -7,8 +9,14 @@ export const TIER_BONUS: Record<Grade, number> = {
   C: 0,
 };
 
+const MIN_TRUST = 0.1;
+/** Hours for an unrefreshed drop to fall to 1/e of its score. */
+const FRESHNESS_HOURS = 48;
+
 export interface ScoreInput {
+  /** Trust of the best source, 0 to 1. */
   trustMax: number;
+  /** Independent publishers, not channels. See `shared/publishers.ts`. */
   sourceCount: number;
   lastSeen: number;
   nowMs?: number;
@@ -16,17 +24,43 @@ export interface ScoreInput {
   riskLevel: RiskLevel;
 }
 
+/**
+ * Ranks a drop from 0 to 1: how believable it is, times how fresh it is.
+ *
+ * Belief starts at the best source's trust. Other publishers and a Radar tier
+ * can only close the gap that is left to 1, so belief never passes 1 and a few
+ * weak reposters do not outrank a strong first-hand source.
+ */
 export function computeScore(input: ScoreInput): number {
   const nowMs = input.nowMs ?? Date.now();
   const ageHours = Math.max(0, (nowMs - input.lastSeen) / 3_600_000);
   const tierBonus = input.surfTier ? (TIER_BONUS[input.surfTier] ?? 0) : 0;
-  const raw =
-    Math.max(0.1, input.trustMax) *
-    Math.log(1 + Math.max(1, input.sourceCount)) *
-    Math.exp(-ageHours / 48) *
-    (1 + tierBonus);
+  const trust = Math.min(1, Math.max(MIN_TRUST, input.trustMax));
+  const doubt = ((1 - trust) / Math.max(1, input.sourceCount)) * (1 - tierBonus);
+  const raw = (1 - doubt) * Math.exp(-ageHours / FRESHNESS_HOURS);
   const adjusted = input.riskLevel === 'risk' ? raw * 0.2 : raw;
   return Number(adjusted.toFixed(4));
+}
+
+/**
+ * Recounts each drop's publishers and best trust from the posts it still has.
+ * Ingest only raises both, so without this a drop keeps credit for posts that
+ * expired or moved to another card, and a lowered source trust never arrives.
+ * It reads every post, so it runs apart from the hourly decay.
+ */
+export async function refreshClusterEvidence(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE clusters SET source_count = e.publishers, trust_max = e.trust
+       FROM (
+         SELECT p.cluster_id, COUNT(DISTINCT ${publisherSql('p.source_id')}) AS publishers, MAX(s.trust) AS trust
+         FROM posts p JOIN sources s ON s.id = p.source_id
+         WHERE p.cluster_id IS NOT NULL AND s.enabled = 1
+         GROUP BY p.cluster_id
+       ) AS e
+       WHERE clusters.id = e.cluster_id AND (clusters.source_count IS NOT e.publishers OR clusters.trust_max IS NOT e.trust)`,
+    )
+    .run();
 }
 
 export async function decayClusterScores(db: D1Database, nowMs = Date.now()): Promise<void> {

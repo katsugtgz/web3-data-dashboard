@@ -38,7 +38,7 @@ import {
   type IngestPostResult,
 } from './normalize/cluster';
 import { queryFeedItems, syncFeedContext, type FeedContext } from './normalize/feedItems';
-import { decayClusterScores } from './normalize/score';
+import { decayClusterScores, refreshClusterEvidence } from './normalize/score';
 import {
   AI_MAX_ATTEMPTS,
   createOpenAiCompatBinding,
@@ -818,6 +818,7 @@ export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
   await runIfDue(env.DB, 'prune', SIXTY_MIN_MS, nowMs, async () => {
     await pruneOldPosts(env.DB, nowMs);
   });
+  await runIfDue(env.DB, 'evidence', 6 * SIXTY_MIN_MS, nowMs, () => refreshClusterEvidence(env.DB));
   await runIfDue(env.DB, 'decay', SIXTY_MIN_MS, nowMs, () => decayClusterScores(env.DB, nowMs));
   await runIfDue(env.DB, 'ethbeat_base', ETHBEAT_DAILY_REFRESH_MS, nowMs, async () => {
     try {

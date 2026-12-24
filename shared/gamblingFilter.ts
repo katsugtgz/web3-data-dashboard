@@ -194,6 +194,7 @@ export const GAMBLING_PROJECT_KEYS: ReadonlySet<string> = new Set([
   'mbitcasino',
   '7bitcasino',
   'metawin',
+  'onrake',
   'gamdom',
   'csgoempire',
   'rainbet',

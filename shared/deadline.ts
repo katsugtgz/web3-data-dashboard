@@ -107,9 +107,12 @@ export function resolveDeadline(raw: string | null | undefined, postedAt?: numbe
     const month = MONTHS.indexOf((monthDay ? monthDay[1] : dayMonth![2])!);
     const day = Number(monthDay ? monthDay[2] : dayMonth![1]);
     const year = monthDay ? monthDay[3] : dayMonth![3];
-    return year
-      ? endOfDay(Number(year), month, day)
-      : nearestYear(candidate => endOfDay(candidate, month, day), posted);
+    if (year) {
+      const at = endOfDay(Number(year), month, day);
+      // "Live until Jan 23, 2025" in a 2026 post is a mistyped year, so the real end is unknown.
+      return at !== null && posted !== null && at < posted - YEAR_GUESS_PAST_MS ? null : at;
+    }
+    return nearestYear(candidate => endOfDay(candidate, month, day), posted);
   }
 
   const monthYear = text.match(MONTH_YEAR_RE);

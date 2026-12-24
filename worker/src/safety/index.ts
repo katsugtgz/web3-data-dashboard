@@ -204,6 +204,9 @@ export function findLookalikeDomain(hostOrDomain: string, knownDomains: Map<stri
   return null;
 }
 
+/** Reviewed sources start at 0.5. Newly discovered channels are proposed at 0.4 and stay under this line. */
+const LOW_TRUST = 0.5;
+
 export interface SafetyInput {
   domain?: string;
   urls: string[];
@@ -341,7 +344,7 @@ export function evaluateSafety(input: SafetyInput): SafetyResult {
     }
   }
 
-  if (input.trustMax < 0.4 && input.sourceCount <= 1) {
+  if (input.trustMax < LOW_TRUST && input.sourceCount <= 1) {
     bump('warn', 'Single low-trust source');
   }
 
