@@ -3,7 +3,6 @@ import {
   BENIGN_DNS_IPS,
   canonicalLinkKey,
   cleanUrl,
-  CURATED_AGGREGATOR_DOMAINS,
   extractSuspiciousRawIpUrls,
   getRegistrableDomain,
   isAlwaysHttpsDomain,
@@ -530,6 +529,14 @@ export function collectKnownDomainEntries(
   return [...map.values()];
 }
 
+const BLOCKED_HOSTS = new Set([...PLATFORM_DOMAINS, ...Object.keys(URL_SHORTENERS)]);
+
+/** True for a platform or shortener host and any subdomain of one. */
+export function isBlockedHost(domain: string): boolean {
+  const labels = domain.toLowerCase().split('.');
+  return labels.some((_, i) => BLOCKED_HOSTS.has(labels.slice(i).join('.')));
+}
+
 const knownDomainSeedQueues = new WeakMap<D1Database, Promise<void>>();
 
 async function withKnownDomainSeedLock<T>(db: D1Database, fn: () => Promise<T>): Promise<T> {
@@ -565,23 +572,9 @@ export async function seedKnownDomains(
   // D1's 100-param statement cap.
   const UPSERT_ROWS_PER_STMT = 30;
   return withKnownDomainSeedLock(db, async () => {
-    const blockedHostsJson = JSON.stringify([...PLATFORM_DOMAINS, ...Object.keys(URL_SHORTENERS)]);
     const platformDomainsJson = JSON.stringify(KNOWN_QUEST_PLATFORMS.map(([domain]) => domain));
 
     const pruneStmts: D1PreparedStatement[] = [
-      db
-        .prepare(
-          `DELETE FROM known_domains
-           WHERE origin != 'platform'
-             AND (
-               lower(domain) IN (SELECT value FROM json_each(?1))
-               OR EXISTS (
-                 SELECT 1 FROM json_each(?1) AS b
-                 WHERE substr(lower(known_domains.domain), -length(b.value) - 1) = '.' || b.value
-               )
-             )`,
-        )
-        .bind(blockedHostsJson),
       db
         .prepare(
           `DELETE FROM known_domains
@@ -591,27 +584,18 @@ export async function seedKnownDomains(
         .bind(platformDomainsJson),
     ];
 
-    const curatedAggregatorsJson = JSON.stringify([...CURATED_AGGREGATOR_DOMAINS]);
-    const legacyCandidates = await db
-      .prepare(
-        `SELECT domain, project, origin
-         FROM known_domains
-         WHERE origin != 'platform'
-           AND (
-             rtrim(lower(domain), '.') IN (SELECT value FROM json_each(?1))
-             OR EXISTS (
-               SELECT 1 FROM json_each(?1) AS a
-               WHERE substr(rtrim(lower(known_domains.domain), '.'), -length(a.value) - 1) = '.' || a.value
-             )
-             OR lower(domain) LIKE '%xn--%'
-             OR domain GLOB '*[^ -~]*'
-           )`,
-      )
-      .bind(curatedAggregatorsJson)
+    // Matched here, not in SQL: comparing each row with each blocked host there
+    // reads rows x hosts (~58k per run), most of D1's free 5M daily rows.
+    const storedDomains = await db
+      .prepare(`SELECT domain, project, origin FROM known_domains WHERE origin != 'platform'`)
       .all<{ domain: string; project: string; origin: string }>();
 
-    for (const row of legacyCandidates.results ?? []) {
-      if (isCuratedAggregatorDomain(row.domain, { n: row.project }) || isPunycodeOrMixedScript(row.domain)) {
+    for (const row of storedDomains.results ?? []) {
+      if (
+        isBlockedHost(row.domain) ||
+        isCuratedAggregatorDomain(row.domain, { n: row.project }) ||
+        isPunycodeOrMixedScript(row.domain)
+      ) {
         pruneStmts.push(
           db
             .prepare(`DELETE FROM known_domains WHERE domain = ?1 AND origin = ?2 AND project = ?3`)

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { AirdropFeed, Grade, MarketSection, RiskLevel } from '../../shared/types';
 import { createTestD1 } from './helpers';
 import { buildSurfIndex, computeClusterId, ingestPostIntoCluster, queryFeed } from '../src/normalize/cluster';
-import { extractWrapperSubdomainHint, isCuratedAggregatorDomain } from '../src/normalize/domains';
+import { extractWrapperSubdomainHint, isCuratedAggregatorDomain, PLATFORM_DOMAINS } from '../src/normalize/domains';
 import { HAN_RE, stripOrTranslateCjk } from '../src/normalize/i18n';
 import { cleanUrl, extractUrls, getRegistrableDomain, parseDropPost } from '../src/normalize/parse';
 import { computeScore, decayClusterScores } from '../src/normalize/score';
@@ -10,11 +10,13 @@ import {
   collectKnownDomainEntries,
   evaluateSafety,
   findLookalikeDomain,
+  isBlockedHost,
   isPunycodeOrMixedScript,
   isUntrustedSheetSource,
   levenshtein,
   loadKnownDomains,
   seedKnownDomains,
+  URL_SHORTENERS,
   type SafetyInput,
 } from '../src/safety';
 import { pollTelegramBatch, pruneOldPosts } from '../src/sources/telegram';
@@ -2027,6 +2029,37 @@ describe('parser, clustering, safety, and scoring pipeline', () => {
         .first<{ domain: string; project: string; origin: string }>();
       expect(row).toEqual({ domain: 'pendle.finance', project: 'Pendle', origin });
     }
+  });
+
+  test('seedKnownDomains prunes the same blocked hosts as the former SQL match', async () => {
+    const { db } = createTestD1();
+    const blocked = [...PLATFORM_DOMAINS, ...Object.keys(URL_SHORTENERS)];
+    const domains = [
+      ...new Set(blocked.flatMap(h => [h, `sub.${h}`, `Deep.Sub.${h}`, `x${h}`, `${h}.example`])),
+      'arbitrum.io', 'app.arbitrum.io', 'localhost',
+    ];
+    for (const domain of domains) {
+      await db.prepare(`INSERT INTO known_domains (domain, project, origin) VALUES (?1, 'P', 'surf')`).bind(domain).run();
+    }
+    const former = await db
+      .prepare(
+        `SELECT domain FROM known_domains
+         WHERE lower(domain) IN (SELECT value FROM json_each(?1))
+            OR EXISTS (SELECT 1 FROM json_each(?1) AS b
+                       WHERE substr(lower(known_domains.domain), -length(b.value) - 1) = '.' || b.value)`,
+      )
+      .bind(JSON.stringify(blocked))
+      .all<{ domain: string }>();
+    const formerSet = new Set((former.results ?? []).map(r => r.domain));
+    expect(formerSet.size).toBeGreaterThan(blocked.length);
+    expect(domains.filter(isBlockedHost).sort()).toEqual([...formerSet].sort());
+
+    await seedKnownDomains(db, null, null);
+    const left = await db.prepare(`SELECT domain FROM known_domains WHERE origin = 'surf'`).all<{ domain: string }>();
+    const leftSet = new Set((left.results ?? []).map(r => r.domain));
+    expect([...formerSet].filter(d => leftSet.has(d))).toEqual([]);
+    expect(leftSet.has('arbitrum.io')).toBe(true);
+    expect(leftSet.has('app.arbitrum.io')).toBe(true);
   });
 
   test('reconciliation score write does not overwrite a concurrent writer risk-escalated score', async () => {
