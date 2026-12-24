@@ -1,0 +1,65 @@
+worker/src/normalize/parse.ts
+  s_41a72f5cce7e76::t_040e99c54b15a7 732-738
+worker/test/pipeline.test.ts
+  s_41a72f5cce7e76::t_a50a43ad421c98 2080
+worker/src/safety/index.ts
+  s_41a72f5cce7e76::t_040e99c54b15a7 207-209,347
+worker/test/cron-resilience.test.ts
+  s_41a72f5cce7e76::t_7939f94f193391 726,765,788,883
+shared/publishers.ts
+  s_41a72f5cce7e76::t_040e99c54b15a7 1-36
+shared/gamblingFilter.test.ts
+  s_41a72f5cce7e76::t_b7b0e549cb60c5 179
+src/components/DropsDetailHeader.tsx
+  s_41a72f5cce7e76::t_040e99c54b15a7 72
+shared/deadline.test.ts
+  s_41a72f5cce7e76::t_acbe3b28857f34 24-28
+worker/src/normalize/cluster.ts
+  s_41a72f5cce7e76::t_040e99c54b15a7 4,775,777-779,781,1199,1201,1214,1220,1395-1396,1725,1753,2014
+  s_41a72f5cce7e76::t_3c5bbd9b86b2ad 1836
+worker/test/trust-score.test.ts
+  s_41a72f5cce7e76::t_8b3645439ee7ac 5,75,93,100-103,107,114
+  s_41a72f5cce7e76::t_acbe3b28857f34 1-4,6,8-33,35-44,46-52,54-74,77-92,94-99,106,111,116-123
+  s_41a72f5cce7e76::t_a50a43ad421c98 7,34,45,53,76,104-105,108-110,112-113,115
+worker/src/index.ts
+  s_41a72f5cce7e76::t_8b3645439ee7ac 41,821
+shared/deadline.ts
+  s_41a72f5cce7e76::t_040e99c54b15a7 110-115
+scripts/snapshot.mts
+  s_41a72f5cce7e76::t_acbe3b28857f34 52,980
+  s_41a72f5cce7e76::t_040e99c54b15a7 727,739,764
+shared/publicDrops.ts
+  s_41a72f5cce7e76::t_040e99c54b15a7 4,38
+shared/gamblingFilter.ts
+  s_41a72f5cce7e76::t_bf5dac2780f5c5 197
+src/components/FeedCard.tsx
+  s_41a72f5cce7e76::t_040e99c54b15a7 299
+docs/architecture.md
+  s_41a72f5cce7e76::t_d2637ef1408274 18
+  s_41a72f5cce7e76::t_8b3645439ee7ac 19
+worker/test/sources.test.ts
+  s_41a72f5cce7e76::t_bf5dac2780f5c5 17
+worker/src/normalize/score.ts
+  s_41a72f5cce7e76::t_040e99c54b15a7 4,12-15,17,19,27-33,38,40
+  s_41a72f5cce7e76::t_8b3645439ee7ac 49,51
+  s_41a72f5cce7e76::t_a50a43ad421c98 1,45-48,50,52-65
+  s_41a72f5cce7e76::t_d2637ef1408274 39
+worker/sources.json
+  s_41a72f5cce7e76::t_3c5bbd9b86b2ad 6,56,63,68,75,90,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "752d87795817c794dfee8af2d63d8fcd020cda84",
+  "prompts": {},
+  "sessions": {
+    "s_41a72f5cce7e76": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "20d495fd-20ea-4151-afb1-b7b826fb34bb",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": null
+    }
+  }
+}
