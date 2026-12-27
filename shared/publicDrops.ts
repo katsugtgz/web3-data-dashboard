@@ -1,3 +1,5 @@
+import { repairLegacyRewardPool } from './rewardPool';
+import { applyReviewedClaimStatus } from './reviewedClaimStatus';
 import { filterLegacyProjectLinks } from '../worker/src/normalize/linkAttribution';
 import { isPublicDropNoise } from './dropNoise';
 import { isGamblingFeedItem } from './gamblingFilter';
@@ -38,14 +40,22 @@ function distinctSourceCount(sources: FeedSourceRef[]): number {
   return countPublishers(sources.map(ref => `${ref.platform}:${ref.handle}`));
 }
 
+/** Last-mile policy shared by live renders, cached rows and snapshot fallback.
+ * Reapply safely without mutating the upstream evidence or stored cluster. */
+export function applyDropEvidence(item: FeedItem): FeedItem {
+  return applyReviewedClaimStatus(repairLegacyRewardPool(item));
+}
+
 export function publicDropItems(items: FeedItem[]): FeedItem[] {
   const result: FeedItem[] = [];
   let changed = false;
-  for (const item of items) {
-    if (isGamblingFeedItem(item) || isPublicDropNoise(item)) {
+  for (const original of items) {
+    if (isGamblingFeedItem(original) || isPublicDropNoise(original)) {
       changed = true;
       continue;
     }
+    const item = applyDropEvidence(original);
+    if (item !== original) changed = true;
     const links = publicDropLinks(item);
     const sources = publicDropSources(item.sources);
     const hasInvalidVerification = item.verifiedDomain != null && !item.domain?.trim();

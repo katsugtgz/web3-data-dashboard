@@ -1,4 +1,4 @@
-import { xStatusId } from '../../../shared/publicDrops';
+import { applyDropEvidence, xStatusId } from '../../../shared/publicDrops';
 import { isPublicDropNoise } from '../../../shared/dropNoise';
 import { resolveDeadline } from '../../../shared/deadline';
 import { publisherOf, publisherSql } from '../../../shared/publishers';
@@ -2074,7 +2074,8 @@ export async function prepareFeedRender(
 
     if (isGamblingFeedItem(item) || isPublicDropNoise(item)) return { item: null, candidate: item, staleAt };
 
-    return { item, candidate: item, staleAt };
+    const publicItem = applyDropEvidence(item);
+    return { item: publicItem, candidate: publicItem, staleAt };
   };
 }
 

@@ -1,3 +1,4 @@
+import { extractRewardPool } from '../shared/rewardPool';
 import { withOpportunities, discoverObservations, type Observation } from '../shared/opportunities';
 import { applyGalxeSunsetToAirdropFeed } from '../shared/galxeSunset';
 import { withOfficialTestnets } from '../shared/officialTestnets';
@@ -672,6 +673,7 @@ export function finalizeSnapshotCluster(
   const rawIpUrlsList = [...acc.rawIpUrls].sort((a, b) => a.localeCompare(b));
   const chainsList = [...acc.chains].sort((a, b) => a.localeCompare(b));
   const texts = [...acc.texts].sort((a, b) => a.localeCompare(b));
+  const rewardPool = extractRewardPool(acc.summary);
   const domLower = acc.domain?.trim().toLowerCase();
   const cleanDomain = domLower && !isPlatformDomain(domLower) ? domLower : undefined;
 
@@ -756,6 +758,7 @@ export function finalizeSnapshotCluster(
     taskTypes,
     summary: acc.summary,
     summarySource: 'rule',
+    ...(rewardPool ? { rewardPool } : {}),
     links,
     linkAttribution: 'project',
     sources: [...acc.sources]

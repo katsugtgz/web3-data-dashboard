@@ -1,3 +1,4 @@
+import { extractRewardPool } from '../../../shared/rewardPool';
 import type { TaskType } from '../../../shared/types';
 import { TASK_TYPES } from '../../../shared/constants';
 import { mergeClusterRichMeta } from './cluster';
@@ -430,6 +431,14 @@ export async function summarizeClusterWithAi(
   if (!validated) {
     await recordAiAttemptFailure(db, opts.clusterId, nowMs, leaseUntil);
     return null;
+  }
+
+  // A model can translate prose but cannot promote a per-user estimate or invent
+  // a collective amount. Ground the field in the same excerpt it saw.
+  if (validated.rewardPool) {
+    const sourced = extractRewardPool(excerpt);
+    if (sourced) validated.rewardPool = sourced;
+    else delete validated.rewardPool;
   }
 
   // Rich fields merge under the same row lease, before the summary write clears it.

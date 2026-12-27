@@ -1,3 +1,4 @@
+import { extractRewardPool } from '../../../shared/rewardPool';
 import { observedDropIdentity } from './dropIdentity';
 import { DIGEST_RE } from '../../../shared/dropNoise';
 import { observedCampaigns } from '../../../shared/opportunities';
@@ -662,44 +663,6 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
 // Structured drop metadata: reward pool, deadline, cost, and task steps.
 // Everything here is a deterministic regex extraction over the raw post text.
 // ---------------------------------------------------------------------------
-
-// Reward amounts: `$500K`, `$1.2M`, `$50,000`, `10M $TOKEN`, `2% of total supply`, `50,000 USDC`.
-const REWARD_AMOUNT_RE =
-  /\$\s?\d[\d.,]*\s?[kmb]?(?![a-z])|\d[\d.,]*\s?[kmb]?\s+\$[A-Z][A-Z0-9]{1,9}\b|\d+(?:\.\d+)?\s*%\s*(?:of\s+)?(?:the\s+)?(?:total\s+|token\s+|genesis\s+)?supply|\d[\d.,]*\s?[kmb]?\s+(?:usdc|usdt|usd|dai|eth|sol|btc|bnb|ton|sui|matic|arb|op|avax|ftm|near|apt|sei|tia|hype)\b/gi;
-
-// A reward amount counts only next to reward language; `Raised $12M` is funding, not a pool.
-const REWARD_CONTEXT_BEFORE_RE =
-  /\b(?:reward|prize|airdrop|giveaway|incentive|grant|trading|liquidity|mining|staking)s?\s+pool\b|\bpool\b|\btotal\s+rewards?\b|\brewards?\s+(?:worth|of)\b|\bworth\b|\bup\s+(?:to|for\s+grabs)\b|\bgiveaway\b|\bairdrop\b|\bdrops?\b|\bgenesis\b|\ballocation\b|\brewards?\b|\bprizes?\b|\bgrand\s+prize\b|\bbudget\b|\bincentives?\b|\bwin\b|\bearns?\b|\bpaid\s+out\b|\bpayout\b|\bbacked\s+by\b|\bfunded\b[^.;:\n]{0,14}$/i;
-const REWARD_CONTEXT_AFTER_RE =
-  /^\s*(?:usd|usdc|usdt|tokens?|points?)?\s*(?:in\s+)?(?:reward|prize|airdrop|trading|liquidity|mining|staking)\s+pool\b|^\s*(?:in\s+)?rewards?\b|^\s+(?:airdrop|giveaway|prizes?|grand\s+prize)\b|^\s+supply\b/i;
-
-function trimToClauseBefore(raw: string): string {
-  const parts = raw.split(/[\n;!?·•|]|\.(?=\s)/);
-  return parts[parts.length - 1] ?? '';
-}
-
-function trimToClauseAfter(raw: string): string {
-  const parts = raw.split(/[\n;!?·•|]|\.(?=\s|$)/);
-  return parts[0] ?? '';
-}
-
-function extractRewardPool(text: string): string | undefined {
-  for (const match of text.matchAll(REWARD_AMOUNT_RE)) {
-    const start = match.index ?? 0;
-    const before = trimToClauseBefore(text.slice(Math.max(0, start - 32), start));
-    const after = trimToClauseAfter(text.slice(start + match[0].length, start + match[0].length + 24));
-    if (!REWARD_CONTEXT_BEFORE_RE.test(before) && !REWARD_CONTEXT_AFTER_RE.test(after)) continue;
-
-    const percent = match[0].match(/(\d+(?:\.\d+)?)\s*%\s*(?:of\s+)?(?:the\s+)?(?:total\s+|token\s+|genesis\s+)?supply$/i);
-    if (percent) return `${percent[1]}% supply`;
-    return match[0]
-      .replace(/\$\s+/g, '$')
-      .replace(/\s+/g, ' ')
-      .replace(/(\d)\s*([kmb])(?![a-z])/gi, (_m, digit: string, suffix: string) => digit + suffix.toUpperCase())
-      .trim();
-  }
-  return undefined;
-}
 
 const MONTH_SRC =
   '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
