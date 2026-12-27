@@ -14,6 +14,8 @@ const TOTAL_AFTER = /^\s*(?:(?:prize|rewards?|airdrop|liquidity|trading|staking)
 const NOT_POOL_BEFORE = /\b(?:up\s+to|at\s+(?:least|most)|maximum|minimum|max|min|cap(?:ped)?(?:\s+at)?|(?:per|each)\s+[\w-]+|(?:earn|receive|get|claim|deposit|hold|spend|buy|stake|raised|trades?\s+at|backed\s+by|price)(?:\s+(?:of|your|is|was))?)\s*(?:holding|rewards?|allocation|cost)?\s*[:=–—-]?\s*$/i;
 // Preserve the qualifier when the text gives a maximum for the pool itself.
 const MAX_POOL_BEFORE = /\b(?:pool|total rewards?)\s*(?:of|:|is)?\s*up to\s*$/i;
+// An intervening reward noun does not change an explicit individual scope.
+const REWARD_NOUN = /^\s+(?:airdrops?|giveaways?|prizes?|rewards?)\b/i;
 const OFFSET_PER_UNIT = /^\s*[(,–—:\-]\s*(?:(?:max(?:imum)?|cap)\s+)?(?:per|each|for (?:each|every))\b/i;
 const NOT_POOL_AFTER = /^\s*(?:\/|(?:per|each|apiece)\b|(?:for|to)\s+(?:each|every|a single)\b|(?:maximum|minimum|cap)\s+(?:per|for)\b|in\s+(?:venture|seed|series)\s+funding\b)/i;
 
@@ -41,7 +43,10 @@ function classifyAmounts(text: string) {
     const value = clean(match[0]);
     if (value.length > 54) continue; // leave room for "Up to " in the 60-character field
     const key = amountKey(value);
-    const perUnit = NOT_POOL_AFTER.test(after) || OFFSET_PER_UNIT.test(trailing);
+    const afterNoun = trailing.replace(REWARD_NOUN, '');
+    const perUnit = NOT_POOL_AFTER.test(after) || OFFSET_PER_UNIT.test(trailing)
+      || (afterNoun !== trailing && (NOT_POOL_AFTER.test(afterNoun.split(BOUNDARY)[0] ?? '')
+        || OFFSET_PER_UNIT.test(afterNoun)));
     if (MAX_POOL_BEFORE.test(before) && !perUnit) {
       pools.set(key, 'Up to ' + value);
     } else if (NOT_POOL_BEFORE.test(before) || perUnit) {

@@ -28,3 +28,15 @@ test('suppresses conflicting source scopes, but never resolves them with an AI s
   const aiOnly = { ...mixed, summarySource: 'ai' as const };
   expect(repairLegacyRewardPool(aiOnly)).toBe(aiOnly);
 });
+
+test('legacy amount repair recognizes per-recipient scope following a reward noun', () => {
+  for (const [summary, cap] of [
+    ['A 30,000 $BADGER airdrop per eligible holder.', '30,000 $BADGER'],
+    ['A $50,000 giveaway for each winner.', '$50,000'],
+  ]) {
+    expect(repairLegacyRewardPool(make(summary, cap)).rewardPool).toBeUndefined();
+    expect(repairLegacyRewardPool(make('30M $BADGER exclusively for Horseshoe holders. ' + summary, cap)).rewardPool).toBe('30M $BADGER');
+  }
+  const actualPool = make('A $50,000 airdrop for eligible holders.', '$50,000');
+  expect(repairLegacyRewardPool(actualPool)).toBe(actualPool);
+});

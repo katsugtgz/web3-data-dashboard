@@ -37,3 +37,18 @@ test('a punctuation-delimited individual qualifier still belongs to its amount',
   }
   expect(pool('Collective reward pool up to $500K. Reposted $500K reward pool.')).toBe('Up to $500K');
 });
+
+test('a reward noun does not turn a per-recipient entitlement into a pool', () => {
+  for (const cap of [
+    'A 30,000 $BADGER airdrop per eligible holder.',
+    'A $50,000 giveaway for each winner.',
+    '30,000 $BADGER airdrop (maximum per eligible holder).',
+    '30,000 $BADGER giveaway, per wallet.',
+    '30,000 $BADGER airdrop — for every eligible recipient.',
+  ]) {
+    expect(pool(cap)).toBeUndefined();
+    expect(pool('30M $BADGER exclusively for Horseshoe holders. ' + cap)).toBe('30M $BADGER');
+  }
+  expect(pool('A $50,000 airdrop for eligible holders.')).toBe('$50,000');
+  expect(pool('$50,000 giveaway. Per eligible recipient, the allocation is determined separately.')).toBe('$50,000');
+});
