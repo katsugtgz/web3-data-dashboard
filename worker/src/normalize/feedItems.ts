@@ -1,3 +1,4 @@
+import { applyDropEvidence } from '../../../shared/publicDrops';
 import type { FeedItem, FeedResponse } from '../../../shared/types';
 import {
   encodeFeedCursor,
@@ -235,7 +236,7 @@ export async function queryFeedItems(db: D1Database, opts: FeedItemsOptions): Pr
       if (!item) continue;
       // Hourly decay moves the score without touching the stored item.
       item.score = row.score;
-      items.push(item);
+      items.push(row.fresh === 1 ? applyDropEvidence(item) : item);
       if (items.length >= limit) {
         next = keyset(row);
         break;

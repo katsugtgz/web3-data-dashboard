@@ -264,7 +264,7 @@ describe('AI rich field validation and persistence', () => {
     const res = await summarizeClusterWithAi(ai, db, {
       clusterId: 'c1',
       project: 'KiteAI',
-      rawTexts: ['post'],
+      rawTexts: ['Reward pool: 10M $KITE.'],
       isNewCluster: true,
       isNonLatinSource: false,
       riskLevel: 'ok',
@@ -290,6 +290,24 @@ describe('AI rich field validation and persistence', () => {
     });
     // Persisting rich fields adds no read: the success path still issues zero SELECTs.
     expect(queries.some(q => /^\s*SELECT\b/i.test(q))).toBe(false);
+  });
+
+  test('an AI label cannot turn a per-holder cap into a cluster reward pool', async () => {
+    const { db, sqlite } = createTestD1();
+    sqlite.exec(
+      `INSERT INTO clusters (id, project, chains, task_types, summary, summary_source, risk_level, risk_reasons, score, source_count, first_seen, last_seen)
+       VALUES ('c1', 'Fixture', '[]', '["other"]', 'Fixture: other', 'rule', 'ok', '[]', 0.5, 1, 1000, 1000)`,
+    );
+    const ai: AiBindingLike = { async run() {
+      return { response: JSON.stringify({ summary: 'Fixture reward details.', rewardPool: '30K $TOKEN' }) };
+    } };
+    const result = await summarizeClusterWithAi(ai, db, {
+      clusterId: 'c1', project: 'Fixture', rawTexts: ['Each wallet can earn up to 30K $TOKEN.'],
+      isNewCluster: true, isNonLatinSource: false, riskLevel: 'ok',
+    });
+    expect(result?.summary).toBe('Fixture reward details.');
+    expect(result?.rewardPool).toBeUndefined();
+    expect(sqlite.query("SELECT reward_pool AS pool FROM clusters WHERE id = 'c1'").get()).toEqual({ pool: null });
   });
 
   test('AI rich fields only fill gaps: parser-derived values win and steps merge up to 4', async () => {

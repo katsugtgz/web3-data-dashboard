@@ -915,7 +915,8 @@ export function buildCacheKey(requestUrl: string | URL): Request {
   const url = typeof requestUrl === 'string' ? new URL(requestUrl) : requestUrl;
   const base = `${url.origin}${url.pathname}`;
   // A new filter revision must not reuse edge bodies from before the policy.
-  const revision = url.pathname === '/airdrops.json' || url.pathname === '/feed.json' ? '8'
+  const revision = url.pathname === '/feed.json' ? '9'
+    : url.pathname === '/airdrops.json' ? '8'
     : url.pathname === '/markets.json' ? '7'
     : '6';
   if (url.pathname !== '/feed.json') {
