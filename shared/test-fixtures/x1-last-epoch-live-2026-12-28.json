@@ -1,0 +1,179 @@
+[
+  {
+    "id": "114522fbb84304cf44907d4dff21d37f1f8a71a9",
+    "project": "X1 EcoChain",
+    "chains": [],
+    "taskTypes": [
+      "quest"
+    ],
+    "summary": "Arkada Quest \u00b7 X1 EcoChain: Join the Last Epoch! Complete it before the snapshot",
+    "summarySource": "rule",
+    "links": [
+      {
+        "url": "https://app.arkada.gg/en/campaign/x1ecochain-last-epoch",
+        "known": true
+      },
+      {
+        "url": "https://x.com/X1_EcoChain/status/2135381112738206135",
+        "known": false
+      }
+    ],
+    "linkAttribution": "project",
+    "sources": [
+      {
+        "platform": "telegram",
+        "handle": "airdropfind",
+        "postUrl": "https://t.me/airdropfind/130867",
+        "postedAt": 1797955250000
+      },
+      {
+        "platform": "telegram",
+        "handle": "infomindao",
+        "postUrl": "https://t.me/infomindao/42480",
+        "postedAt": 1797954966000
+      }
+    ],
+    "sourceCount": 2,
+    "score": 0.05,
+    "risk": {
+      "level": "ok",
+      "reasons": []
+    },
+    "firstSeen": 1797954966000,
+    "lastSeen": 1797955250000,
+    "steps": [
+      "Complete it before the snapshot",
+      "Complete It Before The Snapshot"
+    ]
+  },
+  {
+    "id": "93ce7cb5e94e6f9900c94ec64eccd5717e768cdb",
+    "project": "X1 EcoChain",
+    "chains": [],
+    "taskTypes": [
+      "points",
+      "quest",
+      "testnet"
+    ],
+    "summary": "X1 EcoChain final testnet phase is live, snapshot on Dec 25. Complete any remaining quests before the snapshot.",
+    "summarySource": "rule",
+    "links": [
+      {
+        "url": "https://testnet.x1ecochain.com/",
+        "known": false
+      },
+      {
+        "url": "https://x1ecochain.com/blog/the-last-epoch-is-live-complete-your-final-task-before-the-snapshot",
+        "known": false
+      },
+      {
+        "url": "https://x.com/X1_EcoChain/status/2130952979503075409",
+        "known": false
+      },
+      {
+        "url": "https://airdropalert.com/airdrops/x1-ecochain-testnet",
+        "known": false
+      },
+      {
+        "url": "https://t.co/YNNApTFMYo",
+        "known": false
+      },
+      {
+        "url": "https://t.co/Z8pBf7hHbp",
+        "known": false
+      }
+    ],
+    "linkAttribution": "project",
+    "sources": [
+      {
+        "platform": "telegram",
+        "handle": "airdropfind",
+        "postUrl": "https://t.me/airdropfind/130948",
+        "postedAt": 1798207738000
+      },
+      {
+        "platform": "telegram",
+        "handle": "PemulungAirdropID",
+        "postUrl": "https://t.me/PemulungAirdropID/96263",
+        "postedAt": 1798206844000
+      },
+      {
+        "platform": "telegram",
+        "handle": "airdropfind",
+        "postUrl": "https://t.me/airdropfind/130927",
+        "postedAt": 1798142161000
+      },
+      {
+        "platform": "x",
+        "handle": "Airdropalertcom",
+        "postUrl": "https://x.com/Airdropalertcom/status/2135764821601874097",
+        "postedAt": 1798040988000
+      },
+      {
+        "platform": "telegram",
+        "handle": "infomindao",
+        "postUrl": "https://t.me/infomindao/42474",
+        "postedAt": 1797931466000
+      },
+      {
+        "platform": "telegram",
+        "handle": "infomindao",
+        "postUrl": "https://t.me/infomindao/42453",
+        "postedAt": 1797698919000
+      }
+    ],
+    "sourceCount": 4,
+    "score": 0.2594,
+    "risk": {
+      "level": "warn",
+      "reasons": [
+        "URL shortener used: t.co"
+      ]
+    },
+    "firstSeen": 1796895966000,
+    "lastSeen": 1798207738000,
+    "domain": "x1ecochain.com",
+    "verifiedDomain": false,
+    "deadline": "Dec 25",
+    "deadlineAt": 1798243199999,
+    "steps": [
+      "Complete any remaining quests before the snapshot",
+      "Start here",
+      "Complete it before the snapshot",
+      "Complete here"
+    ]
+  },
+  {
+    "id": "a32d7a2372b16f0d99b75ef687edf9a7df12e87e",
+    "project": "EcoChain",
+    "chains": [],
+    "taskTypes": [
+      "testnet"
+    ],
+    "summary": "X1 EcoChain The Last Epoch concludes Onward to Mainnet We took the final testnet snapshot on Dec 25 at 12:00 UTC. Eligibility is being calculated. The checker is coming to the official claim site.",
+    "summarySource": "rule",
+    "links": [
+      {
+        "url": "https://x.com/X1_EcoChain/status/2136438866575847880/video/1",
+        "known": false
+      }
+    ],
+    "linkAttribution": "project",
+    "sources": [
+      {
+        "platform": "telegram",
+        "handle": "infomindao",
+        "postUrl": "https://t.me/infomindao/42527",
+        "postedAt": 1798203349000
+      }
+    ],
+    "sourceCount": 1,
+    "score": 0.1576,
+    "risk": {
+      "level": "ok",
+      "reasons": []
+    },
+    "firstSeen": 1798203349000,
+    "lastSeen": 1798203349000
+  }
+]

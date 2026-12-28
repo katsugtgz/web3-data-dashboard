@@ -25,6 +25,7 @@ export const API_PATHS = [
   '/markets.json',
   '/sources.json',
   '/sources/candidates.json',
+  '/meta/testnet-status.json',
 ] as const;
 
 const API_ROUTES = new Set<string>(API_PATHS);

@@ -12,6 +12,8 @@ describe('Meta directory', () => {
       'giwater-loop',
       'gensyn',
       'ethbeat-base',
+      'zenith-evm',
+      'iceroot-testnet',
       'ethereum-glamsterdam',
       'bsc-hooke',
     ]);
@@ -29,7 +31,17 @@ describe('Meta directory', () => {
     expect(filterMetaPrograms('ethbeat base').map(program => program.id)).toEqual(['ethbeat-base']);
     expect(filterMetaPrograms('glamsterdam hoodi').map(program => program.id)).toEqual(['ethereum-glamsterdam']);
     expect(filterMetaPrograms('hooke chapel').map(program => program.id)).toEqual(['bsc-hooke']);
-    expect(filterMetaPrograms(' ')).toHaveLength(7);
+    expect(filterMetaPrograms('zenith canton').map(p => p.id)).toEqual(['zenith-evm']);
+    expect(filterMetaPrograms('iceroot heartwood').map(p => p.id)).toEqual(['iceroot-testnet']);
+    expect(filterMetaPrograms(' ')).toHaveLength(9);
+  });
+
+  test('individual editorial reviews do not imply an entire directory re-review', () => {
+    expect(META_DIRECTORY.reviewedOn).toBe('2026-12-21');
+    expect(META_DIRECTORY.updatedOn).toBe('2026-12-28');
+    for (const id of ['zenith-evm', 'iceroot-testnet', 'bsc-hooke']) {
+      expect(filterMetaPrograms('').find(program => program.id === id)?.reviewedOn).toBe('2026-12-28');
+    }
   });
 
   test('Gensyn is research-only, not an actionable competition', () => {
@@ -53,6 +65,12 @@ describe('Meta directory', () => {
     const hooke = META_DIRECTORY.programs.find(program => program.id === 'bsc-hooke');
     expect(hooke?.kind).toBe('watchlist');
     expect(hooke?.summary).toMatch(/Chapel/i);
-    expect(hooke?.summary).toMatch(/13:30 WIB/);
+    expect(hooke?.summary).toMatch(/active.*Chapel testnet/i);
+    expect(hooke?.summary).toContain('2026-12-21');
+    expect(hooke?.summary).toContain('2026-12-24');
+    expect(hooke?.summary).toMatch(/Mainnet date not yet confirmed/);
+    expect(hooke?.summary).not.toMatch(/upgrade scheduled|mainnet (?:active|live)|13:30 WIB/i);
+    expect(hooke?.caveat).toMatch(/not a live health check or mainnet activation/i);
+    expect(hooke?.source.url).toBe('https://www.bnbchain.org/en/blog/building-post-quantum-security-on-bsc-what-weve-learned-on-testnet');
   });
 });

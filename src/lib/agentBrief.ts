@@ -1,5 +1,6 @@
 import { normalizeAssoTestnetCard } from '../../shared/assoTaskTypes';
 import { BADGER_WEBSITE_FAQ, BADGER_WEBSITE_STATUS, isReviewedBadgerWebsite } from '../../shared/reviewedClaimStatus';
+import { X1_LAST_EPOCH_BULLETIN, X1_LAST_EPOCH_STATUS, isReviewedX1LastEpoch } from '../../shared/reviewedX1Status';
 import { GALXE_QUEST_END_MS, isGalxeQuestUrl, isRetiredGalxeTask } from '../../shared/galxeSunset';
 import type { AgentProfile, Card, FeedItem } from '../../shared/types';
 import { publicDropSources } from '../../shared/publicDrops';
@@ -343,6 +344,19 @@ function sharedTailLines(chains: string, profile: AgentProfile, linksHeading = '
 export function buildUnverifiedBrief(item: FeedItem | Card, profile: AgentProfile): string | null {
   if (isRiskItem(item)) return null;
   if (isFeedItem(item)) {
+    if (isReviewedX1LastEpoch(item)) {
+      return [
+        '# X1 EcoChain Last Epoch — status only',
+        '',
+        '> Reviewed status only, not an active task. The source may have changed.',
+        '',
+        X1_LAST_EPOCH_STATUS,
+        '',
+        `Official bulletin: ${X1_LAST_EPOCH_BULLETIN}`,
+        '',
+        'Information only. Recheck official channels; do not start an old quest or claim.',
+      ].join('\n');
+    }
     if (isReviewedBadgerWebsite(item)) {
       return [
         '# BADGER website airdrop — status only',
@@ -594,7 +608,7 @@ export function buildVerifiedPlaybook(match: ReviewedTaskMatch, profile: AgentPr
 /** What the brief for `item` will be: blocked, a verified playbook, or an unverified brief. */
 export function describeBrief(item: FeedItem | Card, registry?: TaskRegistry): BriefDescriptor {
   if (isRiskItem(item)) return BLOCKED_DESCRIPTOR;
-  if (isFeedItem(item) && isReviewedBadgerWebsite(item)) return UNVERIFIED_DESCRIPTOR;
+  if (isFeedItem(item) && (isReviewedBadgerWebsite(item) || isReviewedX1LastEpoch(item))) return UNVERIFIED_DESCRIPTOR;
   const match = findReviewedTask(item, registry);
   return match ? verifiedDescriptor(match.entry) : UNVERIFIED_DESCRIPTOR;
 }
@@ -602,7 +616,7 @@ export function describeBrief(item: FeedItem | Card, registry?: TaskRegistry): B
 /** Decides the brief for `item` and builds it in one step, so the status and the text cannot disagree. */
 export function planBrief(item: FeedItem | Card, profile: AgentProfile, ctx: BriefContext = {}): BriefPlan {
   if (isRiskItem(item)) return { blocked: true, verified: false, markdown: null, descriptor: BLOCKED_DESCRIPTOR };
-  if (isFeedItem(item) && isReviewedBadgerWebsite(item)) {
+  if (isFeedItem(item) && (isReviewedBadgerWebsite(item) || isReviewedX1LastEpoch(item))) {
     return { blocked: false, verified: false, markdown: buildUnverifiedBrief(item, profile), descriptor: UNVERIFIED_DESCRIPTOR };
   }
   const match = findReviewedTask(item, ctx.registry);

@@ -1,5 +1,6 @@
 import { repairLegacyRewardPool } from './rewardPool';
 import { applyReviewedClaimStatus } from './reviewedClaimStatus';
+import { applyReviewedX1LastEpoch } from './reviewedX1Status';
 import { filterLegacyProjectLinks } from '../worker/src/normalize/linkAttribution';
 import { isPublicDropNoise } from './dropNoise';
 import { isGamblingFeedItem } from './gamblingFilter';
@@ -43,7 +44,7 @@ function distinctSourceCount(sources: FeedSourceRef[]): number {
 /** Last-mile policy shared by live renders, cached rows and snapshot fallback.
  * Reapply safely without mutating the upstream evidence or stored cluster. */
 export function applyDropEvidence(item: FeedItem): FeedItem {
-  return applyReviewedClaimStatus(repairLegacyRewardPool(item));
+  return applyReviewedX1LastEpoch(applyReviewedClaimStatus(repairLegacyRewardPool(item)));
 }
 
 export function publicDropItems(items: FeedItem[]): FeedItem[] {

@@ -12,12 +12,15 @@ export interface MetaProgram {
   summary: string;
   caveat: string;
   source: { label: string; url: string };
+  /** Date this individual editorial entry was reviewed, if distinct from the directory baseline. */
+  reviewedOn?: string;
 }
 
 /** Editorial directory, not a live offer feed. No submissions or account integration. */
 export const META_DIRECTORY = {
   schemaVersion: 1,
   reviewedOn: '2026-12-21',
+  updatedOn: '2026-12-28',
   programs: [
     {
       id: 'make-fun',
@@ -65,6 +68,26 @@ export const META_DIRECTORY = {
       source: { label: 'ETHBEAT API docs', url: 'https://api.ethbeat.org/docs/' },
     },
     {
+      id: 'zenith-evm',
+      reviewedOn: '2026-12-28',
+      name: 'Zenith EVM · Canton TestNet',
+      category: 'Network upgrades',
+      kind: 'watchlist',
+      summary: 'Zenith EVM moved to the official Canton TestNet on December 21, 2026. Chain ID 936486 replaces 936485; the previous testnet state was wiped.',
+      caveat: 'Read-only explorer sample, updated daily. Not mainnet and not a reward or token claim.',
+      source: { label: 'Official Zenith migration notice', url: 'https://zenith.network/resources/blog/advancing-toward-multi-vm-canton-zenith-evm-upgrades-to-official-canton-testnet' },
+    },
+    {
+      id: 'iceroot-testnet',
+      reviewedOn: '2026-12-28',
+      name: 'IceRoot · Heartwood testnet',
+      category: 'Network upgrades',
+      kind: 'pilot',
+      summary: 'IceRoot Heartwood (chain 17668): release v0.2.2-testnet.1 was observed on December 28, 2026. Daily read-only status tracks tip and finalized blocks, independent of indexer progress.',
+      caveat: 'Keyless, read-only pilot. Testnet activity does not imply eligibility for rewards.',
+      source: { label: 'Official IceRoot network status', url: 'https://docs.iceroot.com/network/status/' },
+    },
+    {
       id: 'ethereum-glamsterdam',
       name: 'Ethereum Glamsterdam',
       category: 'Network upgrades',
@@ -78,12 +101,13 @@ export const META_DIRECTORY = {
     },
     {
       id: 'bsc-hooke',
+      reviewedOn: '2026-12-28',
       name: 'BSC Hooke',
       category: 'Network upgrades',
       kind: 'watchlist',
-      summary: 'BNB Smart Chain Chapel testnet upgrade scheduled for 2026-12-21 06:30 UTC (13:30 WIB), client release bsc v1.8.3. Mainnet date not yet confirmed.',
-      caveat: 'Watchlist note only — verify Chapel testnet after 13:30 WIB without adding polling or paid APIs.',
-      source: { label: 'Official BSC Hooke schedule', url: 'https://docs.bnbchain.org/announce/hooke-bsc/' },
+      summary: 'Hooke is active on BNB Smart Chain Chapel testnet following the 2026-12-21 upgrade. BNB Chain reported working testnet transaction flows on 2026-12-24. Mainnet date not yet confirmed.',
+      caveat: 'Official testnet status report, not a live health check or mainnet activation. No extra polling or paid APIs.',
+      source: { label: 'Official BNB Chain testnet update (24 Dec)', url: 'https://www.bnbchain.org/en/blog/building-post-quantum-security-on-bsc-what-weve-learned-on-testnet' },
     },
   ] satisfies readonly MetaProgram[],
 } as const;
