@@ -28,7 +28,7 @@ describe('Zenith official Canton TestNet', () => {
     const get = (async (url: string, opts: RequestInit) => {
       seen.push(url);
       expect(opts.signal).toBeInstanceOf(AbortSignal);
-      expect(opts.redirect).toBe('error');
+      expect(opts.redirect).toBe('manual');
       expect(opts.method ?? 'GET').toBe('GET');
       expect(opts.headers).toEqual({ Accept: 'application/json' });
       return Response.json(url === ZENITH_CHAIN_URL ? identity : { data: [tip] });
@@ -37,6 +37,19 @@ describe('Zenith official Canton TestNet', () => {
     expect(seen.sort()).toEqual([ZENITH_CHAIN_URL, ZENITH_BLOCKS_URL].sort());
     expect(parsed).toEqual({ chainId: 936486, blockNumber: 21796, blockHash: hash, blockTimestamp: T0-1000, fetchedAt: T0 });
     expect(parsed).not.toHaveProperty('finalizedHeight');
+  });
+  test('never follows or accepts a Zenith explorer redirect, including a valid-looking JSON body', async () => {
+    for (const status of [301, 302, 307, 308]) {
+      const seen: string[] = [];
+      const get = (async (url: string, opts: RequestInit) => {
+        expect(opts.redirect).toBe('manual');
+        seen.push(url);
+        return url === ZENITH_CHAIN_URL ? Response.json(identity) :
+          Response.json({data:[tip]}, {status,headers:{Location:'https://redirect.invalid/'}});
+      }) as unknown as typeof fetch;
+      await expect(fetchZenithTestnet(T0,get)).rejects.toThrow('HTTP '+status);
+      expect(seen.sort()).toEqual([ZENITH_CHAIN_URL,ZENITH_BLOCKS_URL].sort());
+    }
   });
   test('rejects old/wrong chain, missing identity, corrupt dates, overflowing numbers and error envelopes', () => {
     for (const bad of [null, {}, {...identity, result: '0xe4a25'}, {...identity, result: 936486}, {...identity, result: '0xe4a26z'}, {...identity, error:{}}]) {
@@ -130,6 +143,24 @@ describe('daily two-testnet cache and public worker route', () => {
     const res = await request(db);
     expect(res.status).toBe(503);
     expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+  test('retired failed gate permits exactly one recovery attempt; v2 stays daily on failure', async () => {
+    const {db,sqlite} = createTestD1();
+    const oldAttempt = T0-300_000;
+    await db.prepare('INSERT INTO cron_state (key,last_run_at) VALUES (?1,?2)').bind('meta_testnets',oldAttempt).run();
+    let calls = 0;
+    const badFetch = (async () => {calls++;return new Response(null,{status:429});}) as unknown as typeof fetch;
+    const recover = (tick: number) => sampleTestnetsIfDue(db,tick,badFetch,()=>tick);
+    expect((await Promise.all([recover(T0),recover(T0)])).sort()).toEqual([false,true]);
+    expect(calls).toBe(3);
+    expect(sqlite.query('SELECT key,last_run_at FROM cron_state ORDER BY key').all()).toEqual([
+      {key:'meta_testnets',last_run_at:oldAttempt},
+      {key:'meta_testnets_v2',last_run_at:T0},
+    ]);
+    expect(await recover(T0+DAILY_SAMPLE_MS-1)).toBe(false);
+    expect(calls).toBe(3);
+    expect(await recover(T0+DAILY_SAMPLE_MS)).toBe(true);
+    expect(calls).toBe(6);
   });
   test('snapshot persistence failure is isolated and does not turn into five-minute source retries', async () => {
     const {db,sqlite} = createTestD1();

@@ -8,7 +8,10 @@ import { fetchZenithTestnet } from './zenith';
 
 /** A single D1 lease shared by both providers; a failed source consumes its daily attempt. */
 export function sampleTestnetsIfDue(db: D1Database, scheduledAt: number, fetchImpl: typeof fetch = fetch, clock = Date.now): Promise<boolean> {
-  return runIfDue(db, 'meta_testnets', DAILY_SAMPLE_MS, scheduledAt, async () => {
+  // The initial production gate was consumed by a local fetch-option exception
+  // before either provider sent a request. A single version bump allows one
+  // recovery sample without editing D1; only this gate is used going forward.
+  return runIfDue(db, 'meta_testnets_v2', DAILY_SAMPLE_MS, scheduledAt, async () => {
     // Scheduled events can be delivered late; record the actual observation clock.
     const now = clock();
     const sample = async (key: string, load: (now: number, fn: typeof fetch) => Promise<unknown>) => {
