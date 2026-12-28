@@ -13,10 +13,11 @@ export async function fetchIceRootTestnet(
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ network_identifier: { blockchain: 'iceroot', network: 'testnet' } }),
-    redirect: 'error',
+    // Do not follow redirects; the Worker runtime requires manual mode at our compatibility date.
+    redirect: 'manual',
     signal: AbortSignal.timeout(8_000),
   });
-  if (!res.ok) {
+  if (res.redirected || !res.ok) {
     throw new Error(`IceRoot testnet status fetch failed: HTTP ${res.status}`);
   }
   const snapshot = parseIceRootNetworkStatus(await res.json(), nowMs);

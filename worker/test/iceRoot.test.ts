@@ -39,7 +39,7 @@ describe('IceRoot Node API status pilot', () => {
     const { input, init } = calls[0]!;
     expect(input).toBe(ICEROOT_TESTNET_API_URL);
     expect(init?.method).toBe('POST');
-    expect(init?.redirect).toBe('error');
+    expect(init?.redirect).toBe('manual');
     expect(init?.signal).toBeInstanceOf(AbortSignal);
     expect(init?.headers).toEqual({ Accept: 'application/json', 'Content-Type': 'application/json' });
     expect(JSON.parse(String(init?.body))).toEqual({
@@ -64,6 +64,20 @@ describe('IceRoot Node API status pilot', () => {
     }) as unknown as typeof fetch;
     await expect(fetchIceRootTestnet(NOW, fetchImpl)).rejects.toThrow('HTTP 429');
     expect(calls).toBe(1);
+  });
+
+  test('never follows or accepts an IceRoot Node API redirect', async () => {
+    for (const status of [301,302,307,308]) {
+      let calls = 0;
+      const fetchImpl = (async (url: string, init: RequestInit) => {
+        calls++;
+        expect(url).toBe(ICEROOT_TESTNET_API_URL);
+        expect(init.redirect).toBe('manual');
+        return Response.json(wire(), {status,headers:{Location:'https://redirect.invalid/'}});
+      }) as unknown as typeof fetch;
+      await expect(fetchIceRootTestnet(NOW,fetchImpl)).rejects.toThrow('HTTP '+status);
+      expect(calls).toBe(1);
+    }
   });
 
   test('wrong chain or same chain with different genesis are rejected', () => {
