@@ -9,6 +9,7 @@ import { filterMetaPrograms } from '../../shared/metaPrograms';
 import { API_BASE, resolveApiPrefix } from '../lib/api';
 import { EntityAvatar } from './EntityVisual';
 import { ExternalLinkIcon, SearchIcon } from './Icons';
+import { TestnetStatusChips, useTestnetStatus } from './TestnetStatusChips';
 
 interface Props {
   searchRef: RefObject<HTMLInputElement | null>;
@@ -18,6 +19,7 @@ export function MetaPanel({ searchRef }: Props) {
   const [query, setQuery] = useState('');
   const [ethbeatBase, setEthbeatBase] = useState<EthbeatProjectSnapshot>(ETHBEAT_BASE_FALLBACK);
   const programs = filterMetaPrograms(query);
+  const testnets = useTestnetStatus();
 
   useEffect(() => {
     const prefix = resolveApiPrefix(API_BASE);
@@ -75,6 +77,9 @@ export function MetaPanel({ searchRef }: Props) {
                 <EntityAvatar name={program.name} url={program.source.url} size={36} />
                 <h3>{program.name}</h3>
               </div>
+              {(program.id === 'zenith-evm' || program.id === 'iceroot-testnet') && (
+                <TestnetStatusChips id={program.id} status={testnets} />
+              )}
               {program.id === 'ethbeat-base' && (
                 <div className="meta-card-tags" aria-label="ETHBEAT Base L2 metrics">
                   <span className="countchip">L2: {ethbeatBase.stage}</span>

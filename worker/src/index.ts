@@ -69,6 +69,7 @@ import {
   ETHBEAT_DAILY_REFRESH_MS,
   type EthbeatProjectSnapshot,
 } from '../../shared/ethbeat';
+import { readTestnetStatus, sampleTestnetsIfDue } from './sources/testnetStatus';
 import { fetchEthbeatBase } from './sources/ethbeat';
 import { SEED_SOURCES, syncSources } from './sources/registry';
 import { pollTelegramBatch, pruneOldPosts } from './sources/telegram';
@@ -820,6 +821,7 @@ export async function runFiveMinCron(env: Env, nowMs: number): Promise<void> {
   });
   await runIfDue(env.DB, 'evidence', 6 * SIXTY_MIN_MS, nowMs, () => refreshClusterEvidence(env.DB));
   await runIfDue(env.DB, 'decay', SIXTY_MIN_MS, nowMs, () => decayClusterScores(env.DB, nowMs));
+  await sampleTestnetsIfDue(env.DB, nowMs).catch(err => console.error('cron-error:meta-testnets', err));
   await runIfDue(env.DB, 'ethbeat_base', ETHBEAT_DAILY_REFRESH_MS, nowMs, async () => {
     try {
       const snapshot = await fetchEthbeatBase(env.ETHBEAT_BASE_URL || ETHBEAT_BASE_API_URL, nowMs);
@@ -1100,6 +1102,13 @@ export default {
           return { body };
         }),
       );
+    }
+
+    if (url.pathname === '/meta/testnet-status.json') {
+      return stripBodyIfHead(await handleCachedJson(request, ctx, cacheControl, async () => {
+        try { return { body: JSON.stringify(await readTestnetStatus(env.DB)) }; }
+        catch { return null; } // D1 temporarily unavailable; 503, no-store
+      }));
     }
 
     if (url.pathname === '/meta/ethbeat-base.json') {

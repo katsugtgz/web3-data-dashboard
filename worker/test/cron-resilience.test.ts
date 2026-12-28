@@ -724,6 +724,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
           { key: 'decay', last_run_at: t0 },
           { key: 'ethbeat_base', last_run_at: t0 },
           { key: 'evidence', last_run_at: t0 },
+          { key: 'meta_testnets', last_run_at: t0 },
           { key: 'prune', last_run_at: t0 },
         ]);
 
@@ -763,6 +764,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
           { key: 'decay', last_run_at: t0 },
           { key: 'ethbeat_base', last_run_at: t0 },
           { key: 'evidence', last_run_at: t0 },
+          { key: 'meta_testnets', last_run_at: t0 },
           { key: 'prune', last_run_at: t0 },
         ]);
 
@@ -786,6 +788,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
           { key: 'decay', last_run_at: t2 },
           { key: 'ethbeat_base', last_run_at: t0 },
           { key: 'evidence', last_run_at: t0 },
+          { key: 'meta_testnets', last_run_at: t0 },
           { key: 'prune', last_run_at: t2 },
         ]);
 
@@ -881,6 +884,7 @@ describe('ensureSourcesSynced and scheduled cron resilience', () => {
       { key: 'decay', last_run_at: t0 },
       { key: 'ethbeat_base', last_run_at: t0 },
       { key: 'evidence', last_run_at: t0 },
+      { key: 'meta_testnets', last_run_at: t0 },
       { key: 'prune', last_run_at: t0 },
     ]);
   });
