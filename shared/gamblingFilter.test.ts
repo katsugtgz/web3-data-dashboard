@@ -509,3 +509,52 @@ test('prediction play and paid spins are excluded; research, ordinary missions a
   expect(findGamblingFeedViolations({ items: [conso, spin, ...safe] })).toHaveLength(2);
   expect(filterGamblingFeedItems([conso, spin, ...safe])).toEqual(safe);
 });
+
+test('paid-draw requirements are recognized both in raw copy and in normalized cost without treating time or tasks as money', () => {
+  const prohibited = [
+    'Raffle: Spend 5 Zaps',
+    'Raffle: Spend 5 USDC',
+    'Raffle: Spend 5 USD',
+    'Lucky Spin: spend 15 Zaps to enter',
+    'Lucky Spin: spend 2.5 sparks per entry',
+    'Raffle: Spend $12.50 to enter',
+    'Raffle: Spend 1,250 credits per entry',
+  ];
+  const harmless = [
+    'Free raffle: Spend 5 minutes to register',
+    'Free raffle: Spend 15 hours learning',
+    'Free raffle: Spend 12 Tasks',
+    'Free raffle: Spend 0 credits',
+    'Free raffle: Spend $0.00',
+  ];
+  for (const copy of prohibited) {
+    expect(isGamblingText(copy)).toBe(true);
+    expect(isGamblingPost({ text: copy })).toBe(true);
+    expect(isGamblingFeedItem(makeFeedItem({ id: 'raw', project: 'Example', summary: copy }))).toBe(true);
+    expect(isGamblingFeedItem(makeFeedItem({ id: 'step', project: 'Example', steps: [copy] }))).toBe(true);
+  }
+  for (const copy of harmless) {
+    expect(isGamblingText(copy)).toBe(false);
+    expect(isGamblingPost({ text: copy })).toBe(false);
+  }
+});
+
+test('price prediction activities with game or reward vocabulary are not ordinary price forecast research', () => {
+  for (const text of [
+    'Try price prediction game',
+    'Price prediction game',
+    'Try Lucky Spin and Predict Prices',
+    'Crypto price prediction contest',
+    'Predict prices to earn credits',
+  ]) {
+    expect(isGamblingText(text)).toBe(true);
+  }
+  for (const text of [
+    'Compare the price prediction model with observed prices',
+    'Predict prices using historical data and compare forecasts',
+    'Build a research tool to predict prices using an open dataset',
+    'Price forecast data for ordinary DeFi markets',
+  ]) {
+    expect(isGamblingText(text)).toBe(false);
+  }
+});
