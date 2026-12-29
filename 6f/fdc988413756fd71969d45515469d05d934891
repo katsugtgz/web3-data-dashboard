@@ -1,0 +1,20 @@
+data/snapshot/feed.json
+  h_cc1f32aec57e6b 1
+shared/gamblingFilter.test.ts
+  h_cc1f32aec57e6b 485-511
+shared/gamblingFilter.ts
+  h_cc1f32aec57e6b 381-384,386,389,564,773,778-784
+worker/test/gambling-hard-filter.test.ts
+  h_cc1f32aec57e6b 291,304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6ffdc988413756fd71969d45515469d05d934891",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
