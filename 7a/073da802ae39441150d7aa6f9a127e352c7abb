@@ -1,0 +1,20 @@
+scripts/check-browser-origin.mts
+  h_cc1f32aec57e6b 22,41,44-45,50,55
+scripts/check-browser-origin.test.ts
+  h_cc1f32aec57e6b 1,51-77
+scripts/check-source-health.mts
+  h_cc1f32aec57e6b 55,67
+scripts/check-source-health.test.ts
+  h_cc1f32aec57e6b 1,86-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7a073da802ae39441150d7aa6f9a127e352c7abb",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
