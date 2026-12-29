@@ -1,0 +1,24 @@
+worker/src/sources/iceRoot.ts
+  h_cc1f32aec57e6b 16-17,20
+worker/src/sources/testnetStatus.ts
+  h_cc1f32aec57e6b 11-14
+worker/src/sources/zenith.ts
+  h_cc1f32aec57e6b 9-11
+worker/test/cron-resilience.test.ts
+  h_cc1f32aec57e6b 727,767,791,887
+worker/test/iceRoot.test.ts
+  h_cc1f32aec57e6b 42,69-82
+worker/test/testnet-status.test.ts
+  h_cc1f32aec57e6b 31,41-53,147-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ddcd6374b45e4ec26a8ba1077663aff8f755ac3b",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
