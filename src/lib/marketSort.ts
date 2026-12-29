@@ -40,3 +40,13 @@ export function rowKey(row: MarketRow, sectionId: string): string {
   if (row.id) return `${sectionId}:${row.id}`;
   return `${sectionId}:${row.cells.join('¦')}${row.chain ? `¦${row.chain}` : ''}`;
 }
+
+export interface MarketSort { col: number; dir: 1 | -1 }
+export interface SavedMarketSort extends MarketSort { columnName: string | null; schema: string }
+
+/** Resolve by semantic column name so provider switches cannot reuse another metric's index. */
+export function resolveMarketSort(saved: SavedMarketSort, cols: readonly string[], fallback: MarketSort): MarketSort {
+  if (saved.columnName === null) return saved.schema === JSON.stringify(cols) ? { col: -1, dir: saved.dir } : fallback;
+  const col = cols.indexOf(saved.columnName);
+  return col < 0 ? fallback : { col, dir: saved.dir };
+}

@@ -528,6 +528,7 @@ async function fetchCoinGeckoTrendingSection(nowMs: number): Promise<MarketSecti
     rows,
     source: 'CoinGecko',
     sourceUrl: 'https://www.coingecko.com',
+    fallbackFrom: 'DexScreener',
     fetchedAt: nowMs,
     stale: false,
   };

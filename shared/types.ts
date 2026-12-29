@@ -127,6 +127,8 @@ export interface MarketSection {
   stale: boolean;
   /** Optional for older Worker and Pages snapshots. */
   refreshFailed?: boolean;
+  /** Original provider when this section uses a different source; independent of freshness. */
+  fallbackFrom?: string;
 }
 
 export interface MarketSector {

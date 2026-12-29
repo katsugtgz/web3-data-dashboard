@@ -204,7 +204,7 @@ describe('market row sort contract', () => {
       const now = 1_700_000_000_000;
       const section = await fetchTrendingSection(now);
       expect(section).toMatchObject({
-        id: 'trending', source: 'CoinGecko', fetchedAt: now, stale: false,
+        id: 'trending', source: 'CoinGecko', fallbackFrom: 'DexScreener', fetchedAt: now, stale: false,
         cols: ['Token', 'Price', '24h'],
       });
       expect(section.rows).toEqual([{
