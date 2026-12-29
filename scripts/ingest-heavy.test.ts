@@ -69,6 +69,71 @@ describe('ingest-heavy independent settlement & D1 error telemetry', () => {
     ]);
   });
 
+  test('retries a timed-out DefiLlama GET once, then writes normal success telemetry', async () => {
+    const { sqlite } = createTestD1();
+    const delays: number[] = [];
+    let defiAttempts = 0;
+    let yieldsAttempts = 0;
+
+    const result = await runHeavyIngest({
+      nowMs: 1_800_000_000_000,
+      dryRun: false,
+      fetchJson: async url => {
+        if (url.includes('protocols')) {
+          if (++defiAttempts === 1) throw new DOMException('The operation timed out.', 'TimeoutError');
+          return SAMPLE_PROTOCOLS;
+        }
+        yieldsAttempts++;
+        return SAMPLE_YIELDS;
+      },
+      sleep: async ms => { delays.push(ms); },
+      executeSqlFile: async sqlPath => { sqlite.exec(await readFile(sqlPath, 'utf8')); },
+      log: () => {},
+    });
+
+    expect(defiAttempts).toBe(2);
+    expect(yieldsAttempts).toBe(1);
+    expect(delays).toEqual([5_000]);
+    expect(result.okKeys).toEqual(['markets:defi', 'markets:yields']);
+    expect(sqlite.query('SELECT key, ok, error, fetched_at FROM snapshots ORDER BY key').all()).toEqual([
+      { key: 'markets:defi', ok: 1, error: null, fetched_at: 1_800_000_000_000 },
+      { key: 'markets:yields', ok: 1, error: null, fetched_at: 1_800_000_000_000 },
+    ]);
+  });
+
+  test('exhausts the timeout retry, preserves the last good snapshot, and fails the run', async () => {
+    const { sqlite } = createTestD1();
+    sqlite.exec(`INSERT INTO snapshots (key, body, etag, fetched_at, ok, error)
+      VALUES ('markets:defi', '{"rows":[{"id":"last-good"}]}', 'old-etag', 1700000000000, 1, NULL);`);
+    const delays: number[] = [];
+    let defiAttempts = 0;
+
+    await expect(runHeavyIngest({
+      nowMs: 1_800_000_000_000,
+      dryRun: false,
+      fetchJson: async url => {
+        if (!url.includes('protocols')) return SAMPLE_YIELDS;
+        defiAttempts++;
+        throw new DOMException('The operation timed out.', 'TimeoutError');
+      },
+      sleep: async ms => { delays.push(ms); },
+      executeSqlFile: async sqlPath => { sqlite.exec(await readFile(sqlPath, 'utf8')); },
+      log: () => {},
+    })).rejects.toThrow('markets:defi: The operation timed out.');
+
+    expect(defiAttempts).toBe(2);
+    expect(delays).toEqual([5_000]);
+    expect(sqlite.query("SELECT body, etag, fetched_at, ok, error, last_attempt_at FROM snapshots WHERE key = 'markets:defi'").get()).toEqual({
+      body: '{"rows":[{"id":"last-good"}]}',
+      etag: "old-etag",
+      fetched_at: 1_700_000_000_000,
+      ok: 0,
+      error: 'The operation timed out.',
+      last_attempt_at: 1_800_000_000_000,
+    });
+    expect(sqlite.query("SELECT ok FROM snapshots WHERE key = 'markets:yields'").get()).toEqual({ ok: 1 });
+  });
+
   test('when one upstream fails, still writes the healthy section + preserves last-good body/etag/fetched_at on the failed key, then throws', async () => {
     const { sqlite } = createTestD1();
     sqlite.exec(
@@ -77,12 +142,14 @@ describe('ingest-heavy independent settlement & D1 error telemetry', () => {
     );
 
     let executedSql = '';
+    let yieldsAttempts = 0;
     await expect(
       runHeavyIngest({
         nowMs: 1_800_000_000_000,
         dryRun: false,
         fetchJson: async url => {
           if (url.includes('protocols')) return SAMPLE_PROTOCOLS;
+          yieldsAttempts++;
           throw new Error("Upstream '502' gateway error");
         },
         executeSqlFile: async sqlPath => {
@@ -113,6 +180,7 @@ describe('ingest-heavy independent settlement & D1 error telemetry', () => {
     expect(yieldsRow.fetched_at).toBe(1_700_000_000_000);
     expect(yieldsRow.ok).toBe(0);
     expect(yieldsRow.error).toContain("Upstream '502' gateway error");
+    expect(yieldsAttempts).toBe(1);
   });
 
   test('when a section returns 0 rows, emits error telemetry instead of overwriting with empty rows', async () => {
@@ -164,8 +232,9 @@ describe('ingest-heavy independent settlement & D1 error telemetry', () => {
     expect(logs.some(l => /dry-run/i.test(l))).toBe(true);
   });
 
-  test('cleans up temporary directory even when executeSqlFile throws', async () => {
+  test('cleans up the temporary directory without retrying ambiguous D1 execution failures', async () => {
     let capturedDir = '';
+    let attempts = 0;
     await expect(
       runHeavyIngest({
         nowMs: 1_800_000_000_000,
@@ -173,11 +242,14 @@ describe('ingest-heavy independent settlement & D1 error telemetry', () => {
         fetchJson: async url => (url.includes('protocols') ? SAMPLE_PROTOCOLS : SAMPLE_YIELDS),
         executeSqlFile: async sqlPath => {
           capturedDir = dirname(sqlPath);
-          throw new Error('wrangler failed');
+          attempts++;
+          throw new Error('D1 execution failed (exit 1)');
         },
         log: () => {},
       }),
-    ).rejects.toThrow('wrangler failed');
+    ).rejects.toThrow('D1 execution failed (exit 1)');
+
+    expect(attempts).toBe(2); // One attempt per required batch.
 
     expect(capturedDir).toContain('web3-radar-heavy-');
     expect(existsSync(capturedDir)).toBe(false);
