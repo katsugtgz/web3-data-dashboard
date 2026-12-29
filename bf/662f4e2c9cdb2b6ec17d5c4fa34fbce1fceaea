@@ -1,0 +1,16 @@
+shared/gamblingFilter.test.ts
+  h_cc1f32aec57e6b 512-560
+shared/gamblingFilter.ts
+  h_cc1f32aec57e6b 383,389-404,413,793-795
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bf662f4e2c9cdb2b6ec17d5c4fa34fbce1fceaea",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
