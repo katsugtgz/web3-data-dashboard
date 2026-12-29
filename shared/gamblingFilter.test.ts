@@ -482,3 +482,79 @@ test('blocks Tria Grand Prix paid Gacha draw and paid-transaction random draws w
   ]);
   expect(findGamblingFeedViolations({ items: [triaGrandPrix, genericPaidDraw, triaWaitlist] })).toHaveLength(2);
 });
+
+test('prediction play and paid spins are excluded; research, ordinary missions and free giveaways survive', () => {
+  const conso = makeFeedItem({
+    id: '070d9c29bed8d9b6df9a03b5c2744b03cb9d0073', project: 'CONSO',
+    summary: 'Predict Prices: Play crypto price prediction activities.',
+    steps: ['Earn Zaps by keeping your node active', 'Try Predict Prices and Lucky Spin if you want'],
+    cost: 'Spend 15 Zaps',
+  });
+  const spin = { ...conso, id: 'daily-spin', project: 'Rewards Lab', summary: 'Daily missions.', steps: ['Try Lucky Spin'], cost: 'Spend 25 credits' };
+  const research = { ...spin, id: 'analytics', summary: 'Use historical prices to test a price prediction model.', steps: ['Compare forecasts and actual prices.'] };
+  const freeSpin = { ...spin, id: 'free', cost: 'Free' };
+  const timeOnly = { ...spin, id: 'time', cost: 'Spend 15 minutes' };
+  const cleanMission = { ...conso, id: 'node', summary: 'Earn Zaps by keeping your node active.', steps: ['Collect daily Zaps'] };
+  const safe = [research, freeSpin, timeOnly, cleanMission];
+  expect(isGamblingFeedItem(conso)).toBe(true);
+  expect(isGamblingFeedItem(spin)).toBe(true);
+  for (const cost of ['Spend 15 Zaps', 'spend 2.5 sparks', 'Spend $12.50']) {
+    expect(isGamblingFeedItem({ ...spin, cost })).toBe(true);
+  }
+  for (const cost of ['Spend 0 credits', 'Spend $0.00', 'Spend 5 minutes', 'Spend 12 Tasks']) {
+    expect(isGamblingFeedItem({ ...spin, cost })).toBe(false);
+  }
+  expect(isGamblingFeedItem({ ...conso, summary: 'Daily missions.', cost: 'Free' })).toBe(true);
+  expect(isGamblingFeedItem({ ...conso, steps: [], cost: 'Free' })).toBe(true); // No fee is required for a prediction game.
+  expect(findGamblingFeedViolations({ items: [conso, spin, ...safe] })).toHaveLength(2);
+  expect(filterGamblingFeedItems([conso, spin, ...safe])).toEqual(safe);
+});
+
+test('paid-draw requirements are recognized both in raw copy and in normalized cost without treating time or tasks as money', () => {
+  const prohibited = [
+    'Raffle: Spend 5 Zaps',
+    'Raffle: Spend 5 USDC',
+    'Raffle: Spend 5 USD',
+    'Lucky Spin: spend 15 Zaps to enter',
+    'Lucky Spin: spend 2.5 sparks per entry',
+    'Raffle: Spend $12.50 to enter',
+    'Raffle: Spend 1,250 credits per entry',
+  ];
+  const harmless = [
+    'Free raffle: Spend 5 minutes to register',
+    'Free raffle: Spend 15 hours learning',
+    'Free raffle: Spend 12 Tasks',
+    'Free raffle: Spend 0 credits',
+    'Free raffle: Spend $0.00',
+  ];
+  for (const copy of prohibited) {
+    expect(isGamblingText(copy)).toBe(true);
+    expect(isGamblingPost({ text: copy })).toBe(true);
+    expect(isGamblingFeedItem(makeFeedItem({ id: 'raw', project: 'Example', summary: copy }))).toBe(true);
+    expect(isGamblingFeedItem(makeFeedItem({ id: 'step', project: 'Example', steps: [copy] }))).toBe(true);
+  }
+  for (const copy of harmless) {
+    expect(isGamblingText(copy)).toBe(false);
+    expect(isGamblingPost({ text: copy })).toBe(false);
+  }
+});
+
+test('price prediction activities with game or reward vocabulary are not ordinary price forecast research', () => {
+  for (const text of [
+    'Try price prediction game',
+    'Price prediction game',
+    'Try Lucky Spin and Predict Prices',
+    'Crypto price prediction contest',
+    'Predict prices to earn credits',
+  ]) {
+    expect(isGamblingText(text)).toBe(true);
+  }
+  for (const text of [
+    'Compare the price prediction model with observed prices',
+    'Predict prices using historical data and compare forecasts',
+    'Build a research tool to predict prices using an open dataset',
+    'Price forecast data for ordinary DeFi markets',
+  ]) {
+    expect(isGamblingText(text)).toBe(false);
+  }
+});

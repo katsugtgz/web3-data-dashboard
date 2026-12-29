@@ -23,6 +23,7 @@ import {
 
 export const DEFILLAMA_PROTOCOLS_URL = 'https://api.llama.fi/protocols';
 export const DEFILLAMA_YIELDS_URL = 'https://yields.llama.fi/pools';
+const FETCH_RETRY_DELAY_MS = 5_000;
 
 export interface HeavyIngestDeps {
   fetchJson?: (url: string) => Promise<unknown>;
@@ -32,6 +33,7 @@ export interface HeavyIngestDeps {
   executeSqlFile?: (sqlPath: string) => Promise<void>;
   nowMs?: number;
   dryRun?: boolean;
+  sleep?: (ms: number) => Promise<void>;
   log?: (msg: string) => void;
 }
 
@@ -125,6 +127,7 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
   const executeSqlFile = deps.executeSqlFile ?? defaultExecuteSqlFile;
   const nowMs = deps.nowMs ?? Date.now();
   const dryRun = deps.dryRun ?? process.argv.includes('--dry-run');
+  const sleep = deps.sleep ?? Bun.sleep;
   const log = deps.log ?? ((msg: string) => console.log(msg));
   const includeSheets =
     deps.includeSheets ?? (deps.fetchJson === undefined || deps.fetchAsso7878 !== undefined || deps.fetchArndxt !== undefined);
@@ -148,7 +151,14 @@ export async function runHeavyIngest(deps: HeavyIngestDeps = {}): Promise<HeavyI
   const [settled, asso7878Feed, arndxtFeed] = await Promise.all([
     Promise.allSettled(
       SECTION_SPECS.map(async spec => {
-        const raw = await fetchJson(spec.url);
+        const raw = await fetchJson(spec.url).catch(async (err: unknown) => {
+          // Retry only the idempotent GET timeout, not normalization failures
+          // or ambiguous Wrangler exit codes from remote SQL writes.
+          if (!(err instanceof DOMException) || err.name !== 'TimeoutError') throw err;
+          log(`Heavy ingest ${spec.key} fetch timed out; retrying once in ${FETCH_RETRY_DELAY_MS} ms.`);
+          await sleep(FETCH_RETRY_DELAY_MS);
+          return fetchJson(spec.url);
+        });
         const section = spec.normalize(raw, nowMs);
         if (section.rows.length === 0) {
           throw new Error(`Empty ${spec.label} section (0 rows) — refusing to overwrite D1 snapshot`);

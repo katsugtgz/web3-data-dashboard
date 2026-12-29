@@ -22,6 +22,20 @@ Ages are evaluated against the data clock: 15 minutes for crypto/trending, 90 mi
 
 Run `bun scripts/check-heavy-freshness.mts https://<worker>/health` from an independent monitor or operator workstation. It checks DeFi, yields, and the three curated auxiliary snapshots against the 90-minute budget, even if aggregate `ok` is true. Exit 1 means at least one input is stale or unavailable, or the probe failed. Point it at the Worker whose ingest cadence you want to monitor. Docker uses its own SQLite database and scheduler.
 
+## Sources needing manual review
+
+The existing `check-browser-origin.mts` report includes an additive `sourceReview` field from the same `sources.json` read. It does not add network requests or change `ready` (feed availability/freshness); inspect `sourceReview.reviewRequired` separately. A null `sourceReview` means source metadata could not be verified, not that all sources are healthy.
+
+For a source-only read, run:
+
+```sh
+bun scripts/check-source-health.mts https://<worker>/sources.json
+```
+
+It performs one GET of the existing public report, not an upstream source poll. Exit 1 means a source needs manual review or the report is unavailable/invalid. A source with status `down` and a last successful read at least seven days old is listed with `reason: last_success_7d_or_older`; a down source with no successful timestamp uses `last_success_unknown` and a null age. Recovery to `ok` clears the review flag. This age is **time since last success**, not proof of seven continuous days down, deletion or a renamed handle. A valid source may be temporarily inaccessible through mirrors or rate limits.
+
+Review the official handle and available failure evidence before changing the registry. No automatic disable, new schedule, issue creation, account access, or retry-policy change is performed. Keep the existing recovery polling path intact. The snapshot-only `/health` contract is unchanged.
+
 ## Migration / rollback
 
 Migration `0011_snapshot_attempt.sql` adds a nullable column only. Do not infer historical attempts, reset successful timestamps, or rewrite/delete rows. Local Bun startup applies existing migration tooling. **If deploying to D1 later, apply the migration before deploying the new backend or manually invoking the new heavy-ingest SQL writer.** Merging the dashboard does not require a Worker deployment. Roll back application code without dropping the column. Legacy binaries can read/write the old columns; roll forward to resume attempt telemetry.

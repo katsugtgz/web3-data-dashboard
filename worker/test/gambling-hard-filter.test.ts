@@ -288,6 +288,7 @@ Play in @MyAgeApp : Games on the Home screen.`;
            ('83b3cc44d162f343cfbb2ad82656326b278178dc', 'Worm', 'worm.wtf', '[]', '["social","waitlist"]', 'New Waitlist: Worm · Submit email · Done', 'rule', 'ok', '[]', 91, 1, ?1, ?1, 1),
            ('2ce90fe947dcb72c31e4c128ccac02abaffb37be', 'Tria', 'tria.so', '["Ethereum"]', '["social","waitlist"]', 'New Airdrops : Tria (Hyperliquid & Decibel Perps) Reward : $10K pool x 9 rounds + daily $50 Gacha draw · Open Explore, Tap Tria Grand Prix Banner', 'rule', 'ok', '[]', 88, 1, ?1, ?1, 1),
            ('c-tria-waitlist', 'Tria', 'tria.so', '["Ethereum"]', '["waitlist"]', 'New Waitlist: Tria · Submit email for early access waitlist', 'rule', 'ok', '[]', 80, 1, ?1, ?1, 1),
+           ('c-conso', 'CONSO', NULL, '[]', '["points"]', 'Earn points: play crypto price prediction activities.', 'rule', 'ok', '[]', 87, 1, ?1, ?1, 1),
            ('c-clean', 'NovaChain', 'novachain.xyz', '["Base"]', '["testnet"]', 'NovaChain testnet live', 'rule', 'ok', '[]', 85, 1, ?1, ?1, 1)`,
       )
       .bind(NOW)
@@ -300,6 +301,7 @@ Play in @MyAgeApp : Games on the Home screen.`;
            ('p-worm', 'telegram:ch1', '83b3cc44d162f343cfbb2ad82656326b278178dc', 'https://t.me/ch1/3', ?1, 'New Waitlist: Worm · Submit email · Done', '["https://worm.wtf/waitlist"]', ?1),
            ('p-tria-gp', 'telegram:ch1', '2ce90fe947dcb72c31e4c128ccac02abaffb37be', 'https://t.me/ch1/4', ?1, 'Tria Grand Prix daily $50 Gacha draw on Perps', '["https://join.tria.so/GRANDPRIX"]', ?1),
            ('p-tria-wl', 'telegram:ch1', 'c-tria-waitlist', 'https://t.me/ch1/5', ?1, 'New Waitlist: Tria · Submit email for early access waitlist', '["https://tria.so/waitlist"]', ?1),
+           ('p-conso', 'telegram:ch1', 'c-conso', 'https://t.me/ch1/6', ?1, 'Try Predict Prices and Lucky Spin if you want', '[]', ?1),
            ('p2', 'telegram:ch1', 'c-clean', 'https://t.me/ch1/2', ?1, 'NovaChain testnet', '["https://novachain.xyz/testnet"]', ?1)`,
       )
       .bind(NOW)

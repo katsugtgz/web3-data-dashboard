@@ -117,6 +117,10 @@ export function createHookHarness() {
           },
         ];
       },
+      useId() {
+        const i = cursor++;
+        return (target[i] ??= `:test:${key}:${i}:`);
+      },
       useRef(init: unknown) {
         const i = cursor++;
         return (target[i] ??= { current: init });

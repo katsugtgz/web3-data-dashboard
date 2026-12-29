@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'rea
 import { freshness } from '../../shared/freshness';
 import type { MarketRow, MarketSection, MarketSectionId, MarketSector } from '../../shared/types';
 import { formatRelativeTime, hostnameLabel, isHttpUrl, sortVal } from '../lib/format';
-import { cmpRows, rowKey } from '../lib/marketSort';
+import { cmpRows, resolveMarketSort, rowKey, type SavedMarketSort } from '../lib/marketSort';
 import { changeMagnitude, momentumPercent, scaleDeltaColumns, sectorIntensity } from '../lib/viz';
 import {
   classifyDeltaCell,
@@ -396,6 +396,9 @@ function MarketPanelHeader({
   status: 'fresh' | 'stale' | 'unavailable';
 }) {
   const safeSourceUrl = isHttpUrl(section.sourceUrl) ? section.sourceUrl.trim() : null;
+  // Older snapshots predate fallbackFrom, but CoinGecko was only used here as fallback.
+  const fallbackFrom = section.fallbackFrom ??
+    (section.id === 'trending' && section.source === 'CoinGecko' ? 'DexScreener' : undefined);
 
   return (
     <div className="panelhead">
@@ -418,6 +421,7 @@ function MarketPanelHeader({
               <PlatformBadge source={section.source} label={section.source} size={13} className="market-source-platform" />
             </span>
           )}
+          {fallbackFrom && <span className="badge badge-warn market-fallback-pill">Fallback from {fallbackFrom}</span>}
           {status !== 'fresh' ? (
             <span className="badge badge-warn market-stale-pill mono">
               <span className="status-dot status-dot-degraded" aria-hidden="true" />
@@ -643,7 +647,11 @@ function MarketTable({
 export function MarketPanel({ section, sectors, searchRef }: Props) {
   const [chain, setChain] = useState('All');
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<Sort>(() => defaultSortForSection(section));
+  const [savedSort, setSavedSort] = useState<SavedMarketSort>(() => {
+    const initial = defaultSortForSection(section);
+    return { ...initial, columnName: section.cols[initial.col] ?? null, schema: JSON.stringify(section.cols) };
+  });
+  const sort = resolveMarketSort(savedSort, section.cols, defaultSortForSection(section));
   const [announcedCount, setAnnouncedCount] = useState<number | null>(null);
   const prevCountRef = useRef(section.rows.length);
   const localSearchRef = useRef<HTMLInputElement>(null);
@@ -703,10 +711,12 @@ export function MarketPanel({ section, sectors, searchRef }: Props) {
   }, [rows.length]);
 
   const toggleSort = (col: number) =>
-    setSort(s => ({
+    setSavedSort({
       col,
-      dir: s.col === col ? (-s.dir as 1 | -1) : numericCols[col] ? -1 : 1,
-    }));
+      columnName: section.cols[col] ?? null,
+      schema: JSON.stringify(section.cols),
+      dir: sort.col === col ? (-sort.dir as 1 | -1) : numericCols[col] ? -1 : 1,
+    });
 
   const status = freshness('markets:' + section.id, section.fetchedAt, section.stale || !!section.refreshFailed, Date.now());
   const hasFilters = query.trim().length > 0 || activeChain !== 'All';

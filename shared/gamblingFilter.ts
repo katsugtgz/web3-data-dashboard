@@ -378,11 +378,30 @@ function isMyAgeTimeTower(text: string): boolean {
   return /\btime\s+tower\b/i.test(text) && /\bmy\s+age\b|@(?:appmyage|myageapp)\b|\$AGE\b/i.test(text);
 }
 
+// A price forecast/model is not a game. Match the activity, not 'predict' in isolation.
+const PRICE_PREDICTION_PLAY_RE =
+  /\b(?:price[- ]prediction\s+(?:mini[- ]?)?games?|(?:crypto|token|coin)\s+price[- ]prediction\s+contests?|play(?:ing)?\s+(?:(?:a|the)\s+)?(?:(?:crypto|token|coin)\s+)?price[- ]prediction\s+(?:activit(?:y|ies)|contests?|challenges?)|predict\s+prices?\s+(?:(?:to|and)\s+(?:win|earn)|(?:and|or)\s+lucky\s+spins?)|lucky\s+spins?\s+(?:and|or)\s+predict\s+prices?)\b/i;
+
 const RANDOM_DRAW_RE =
-  /\b(?:gacha(?:\s+(?:draws?|pulls?|spins?|packs?))?|lucky\s+draws?|prize\s+draws?|raffle(?:\s+draws?)?|random\s+(?:draws?|raffle|giveaway|lottery))\b/i;
+  /\b(?:gacha(?:\s+(?:draws?|pulls?|spins?|packs?))?|lucky\s+(?:draws?|spins?)|prize\s+draws?|raffle(?:\s+draws?)?|random\s+(?:draws?|raffle|giveaway|lottery))\b/i;
 
 const PAID_DRAW_CONDITION_RE =
-  /\b(?:perps?|perpetuals?|trading\s+(?:volume|championship|competition|contest|fees?)|trade\s+volume|paid\s+(?:trading|volume|transactions?|entry|entries|gacha|draw|raffle|spin|tickets?|packs?)|deposit(?:s|ing)?\s+\$?\d|spend\s+\$?\d|\$\d[\d,]*(?:\.\d+)?[kmb]?\s+(?:daily\s+)?(?:trading\s+)?volume|buy\s+(?:tickets?|entries|packs?|spins?)|real\s+(?:usdc|usdt|money)|minimum\s+(?:trade|deposit|spend|volume))\b/i;
+  /\b(?:perps?|perpetuals?|trading\s+(?:volume|championship|competition|contest|fees?)|trade\s+volume|paid\s+(?:trading|volume|transactions?|entry|entries|gacha|draw|raffle|spin|tickets?|packs?)|deposit(?:s|ing)?\s+\$?\d|\$\d[\d,]*(?:\.\d+)?[kmb]?\s+(?:daily\s+)?(?:trading\s+)?volume|buy\s+(?:tickets?|entries|packs?|spins?)|real\s+(?:usdc|usdt|money)|minimum\s+(?:trade|deposit|spend|volume))\b/i;
+
+// A spend requirement beside a draw can use branded app points or ordinary
+// currency. Parse the complete amount (including decimals); do not mistake
+// elapsed time, task counts or a zero price for an entry fee.
+const NON_PAYMENT_UNITS_RE =
+  /^(?:s|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?|steps?|tasks?|actions?|clicks?|questions?|sessions?|attempts?|transactions?|posts?|messages?)$/i;
+
+function hasPaidDrawCondition(text: string): boolean {
+  if (PAID_DRAW_CONDITION_RE.test(text)) return true;
+  const spends = text.matchAll(/\bspend\s+(\$?)\s*(\d[\d,]*(?:\.\d+)?)(?!\d|[.,]\d)(?:\s+(\$?[a-z][a-z0-9_-]*))?\b/gi);
+  for (const [, dollars, amount, unit] of spends) {
+    if (Number(amount.replace(/,/g, '')) > 0 && (dollars || !unit || !NON_PAYMENT_UNITS_RE.test(unit))) return true;
+  }
+  return false;
+}
 
 const CASH_GACHA_DRAW_RE = /\$\d[\d,]*(?:\.\d+)?[kmb]?\s+gacha(?:\s+draws?)?\b/i;
 
@@ -391,7 +410,7 @@ const TRIA_GRAND_PRIX_RE = /\btria\s+grand\s+prix\b/i;
 function isPaidRandomDrawText(text: string): boolean {
   if (TRIA_GRAND_PRIX_RE.test(text)) return true;
   if (CASH_GACHA_DRAW_RE.test(text)) return true;
-  return RANDOM_DRAW_RE.test(text) && PAID_DRAW_CONDITION_RE.test(text);
+  return RANDOM_DRAW_RE.test(text) && hasPaidDrawCondition(text);
 }
 
 /**
@@ -557,6 +576,7 @@ export function isGamblingText(text?: string | null): boolean {
   const stripped = text.replace(GAMBLING_NEGATION_RE, ' ');
   return (
     GAMBLING_TEXT_RE.test(stripped) ||
+    PRICE_PREDICTION_PLAY_RE.test(stripped) ||
     GAMBLING_CJK_RE.test(stripped) ||
     isMyAgeTimeTower(stripped) ||
     isPaidRandomDrawText(stripped)
@@ -765,11 +785,14 @@ export function isGamblingPost(input: GamblingPostInput): boolean {
 
 export function isGamblingFeedItem(
   item: Pick<FeedItem, 'project' | 'domain' | 'summary' | 'links' | 'ogTitle' | 'ogDescription' | 'steps'> &
-    Partial<Pick<FeedItem, 'sources' | 'logo' | 'ogImage'>>,
+    Partial<Pick<FeedItem, 'sources' | 'logo' | 'ogImage' | 'cost'>>,
 ): boolean {
   const combinedText = [item.summary, item.ogTitle, item.ogDescription, ...(item.steps ?? [])]
     .filter(Boolean)
     .join('\n');
+  // The normalized cost may hold the entry requirement omitted from the
+  // summary and steps. Apply the same condition as raw ingestion.
+  if (RANDOM_DRAW_RE.test(combinedText) && item.cost && hasPaidDrawCondition(item.cost)) return true;
   return isGamblingPost({
     project: item.project,
     domain: item.domain,
