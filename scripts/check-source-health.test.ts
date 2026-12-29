@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import type { SourceHealth } from '../shared/types';
 import { checkSourceHealth } from './check-source-health.mts';
 
@@ -81,5 +81,23 @@ test('only reads the exact HTTPS source report URL and rejects invalid observati
   for (const time of [NaN, Infinity, -1]) {
     await expect(checkSourceHealth(endpoint, time, readSources([source()])))
       .rejects.toThrow('observation time');
+  }
+});
+
+
+test('observes the clock after receiving a source success newer than the request start', async () => {
+  const clock = spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    const result = await checkSourceHealth(endpoint, undefined, async () => {
+      clock.mockReturnValue(now + 2000);
+      return Response.json([source('ok', now + 1000)]);
+    });
+    expect(result.observedAt).toBe(now + 2000);
+    expect(result.reviewRequired).toBe(false);
+    // Explicit test clocks remain authoritative, even if the real clock moves.
+    await expect(checkSourceHealth(endpoint, now, readSources([source('ok', now + 1000)])))
+      .rejects.toThrow('source metadata');
+  } finally {
+    clock.mockRestore();
   }
 });

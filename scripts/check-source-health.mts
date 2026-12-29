@@ -52,8 +52,7 @@ export async function checkSourceHealth(
   if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/sources.json' || url.search || url.hash) {
     throw new Error('Expected an HTTPS Worker /sources.json URL');
   }
-  const observedAt = now ?? Date.now();
-  if (!Number.isFinite(observedAt) || observedAt <= 0) throw new Error('Invalid observation time');
+  if (now !== undefined && (!Number.isFinite(now) || now <= 0)) throw new Error('Invalid observation time');
   const response = await read(url, {
     method: 'GET',
     redirect: 'error',
@@ -65,7 +64,7 @@ export async function checkSourceHealth(
     throw new Error(`Source report returned HTTP ${response.status}`);
   }
   const payload: unknown = await response.json();
-  return reviewSourceHealth(payload, observedAt);
+  return reviewSourceHealth(payload, now ?? Date.now());
 }
 
 if (import.meta.main) {

@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { checkBrowserOrigin } from './check-browser-origin.mts';
 import { MARKET_SECTIONS_ORDER } from '../shared/constants';
 
@@ -47,4 +47,31 @@ test('includes a manual source-review flag in the existing report without adding
   expect(calls).toHaveLength(5);
   rows = null;
   expect((await checkBrowserOrigin('https://pages.test/radar/', get, now)).sourceReview).toBeNull();
+});
+
+
+test('observes sources and feed freshness after responses arrive when no clock is injected', async () => {
+  const now = 1800000000000;
+  const clock = spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    const get = async (url: string) => {
+      if (url.endsWith('radar-origin.json')) return { apiBase: 'https://api.test' };
+      if (url.endsWith('markets.json')) return { sections: MARKET_SECTIONS_ORDER.map(id => ({ id, fetchedAt: now + 1000, stale: false, rows: [{}] })) };
+      if (url.endsWith('airdrops.json')) return { fetchedAt: now + 1000, cards: [{}] };
+      if (url.endsWith('feed.json')) return { generatedAt: now + 1000, items: [{}] };
+      if (url.endsWith('sources.json')) {
+        clock.mockReturnValue(now + 2000);
+        return [{ id: 'x:recent', platform: 'x', handle: 'recent', status: 'ok', lastOkAt: now + 1000 }];
+      }
+      throw Error('unexpected route');
+    };
+    const result = await checkBrowserOrigin('https://pages.test/radar/', get);
+    expect(result.ready).toBe(true);
+    expect(result.sourceReview).toMatchObject({ observedAt: now + 2000, reviewRequired: false });
+    const explicit = await checkBrowserOrigin('https://pages.test/radar/', get, now);
+    expect(explicit.ready).toBe(false);
+    expect(explicit.sourceReview).toBeNull();
+  } finally {
+    clock.mockRestore();
+  }
 });

@@ -19,7 +19,7 @@ const safeUrl = (raw: string) => {
   return u;
 };
 
-export async function checkBrowserOrigin(siteUrl: string, read?: ReadJson, now = Date.now()): Promise<Report> {
+export async function checkBrowserOrigin(siteUrl: string, read?: ReadJson, now?: number): Promise<Report> {
   const site = safeUrl(siteUrl.replace(/\/+$/, '') + '/');
   const get: ReadJson = read ?? (async url => {
     const crossOrigin = new URL(url).origin !== site.origin;
@@ -38,20 +38,21 @@ export async function checkBrowserOrigin(siteUrl: string, read?: ReadJson, now =
   const base = config.apiBase === 'same-origin' ? site.origin+'/' : live ? safeUrl(config.apiBase.replace(/\/+$/, '')+'/').href : new URL('data/', site).href;
   const readFeed = (name: string) => get(new URL(name+'.json',base).href).catch(() => null);
   const [drops, airdrops, markets, sources] = await Promise.all(['feed','airdrops','markets','sources'].map(readFeed));
+  const observedAt = now ?? Date.now();
   const d = drops as FeedResponse | null, a = airdrops as AirdropFeed | null, m = markets as MarketsResponse | null;
   const feeds: Record<string, Freshness> = {
-    drops: freshness('drops', Array.isArray(d?.items) ? d.generatedAt : null, false, now),
-    airdrops: freshness('airdrops', Array.isArray(a?.cards) ? a.fetchedAt : null, !!a?.refreshFailed, now),
+    drops: freshness('drops', Array.isArray(d?.items) ? d.generatedAt : null, false, observedAt),
+    airdrops: freshness('airdrops', Array.isArray(a?.cards) ? a.fetchedAt : null, !!a?.refreshFailed, observedAt),
   };
   for (const id of MARKET_SECTIONS_ORDER) {
     const key = 'markets:' + id;
     const section = Array.isArray(m?.sections) ? m.sections.find(s=>s?.id===id && Array.isArray(s.rows)) : undefined;
-    feeds[key] = freshness(key, section?.fetchedAt, !!section?.stale || !!section?.refreshFailed, now);
+    feeds[key] = freshness(key, section?.fetchedAt, !!section?.stale || !!section?.refreshFailed, observedAt);
   }
   // sources.json is a registry with its own per-source status, not a snapshot with a write clock.
   const ready = Array.isArray(sources) && sources.length > 0 && Object.values(feeds).every(s=>s==='fresh');
   let sourceReview: Report['sourceReview'] = null;
-  try { sourceReview = reviewSourceHealth(sources, now); } catch { /* unavailable or invalid metadata is not a clear review */ }
+  try { sourceReview = reviewSourceHealth(sources, observedAt); } catch { /* unavailable or invalid metadata is not a clear review */ }
   return { origin:live ? 'live':'fallback', ready, feeds, sourceReview };
 }
 
