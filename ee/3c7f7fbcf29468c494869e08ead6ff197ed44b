@@ -1,0 +1,26 @@
+shared/types.ts
+  h_cc1f32aec57e6b 130-131
+src/components/MarketPanel.tsx
+  h_cc1f32aec57e6b 5,399-401,424,650-654,714,716-719
+src/components/MarketPanelFallback.test.tsx
+  h_cc1f32aec57e6b 1-54
+src/components/hookTestHarness.ts
+  h_cc1f32aec57e6b 120-123
+src/lib/marketSort.ts
+  h_cc1f32aec57e6b 43-52
+worker/src/sources/markets.ts
+  h_cc1f32aec57e6b 531
+worker/test/markets.test.ts
+  h_cc1f32aec57e6b 207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee3c7f7fbcf29468c494869e08ead6ff197ed44b",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
