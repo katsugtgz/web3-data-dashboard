@@ -25,3 +25,26 @@ test('uses the serving site configuration, recognizes stale Worker despite healt
   expect(await checkBrowserOrigin('https://pages.test/radar/',get,now)).toMatchObject({ origin:'live', ready:true });
   expect(urls).toContain('https://pages.test/markets.json');
 });
+
+test('includes a manual source-review flag in the existing report without adding fetches or changing readiness', async () => {
+  const now = 1800000000000;
+  const calls: string[] = [];
+  const source = { id: 'x:DarkLord_gr', platform: 'x', handle: 'DarkLord_gr', status: 'down', lastOkAt: now - 11 * 86400000 };
+  let rows: unknown = [source];
+  const get = async (url: string) => {
+    calls.push(url);
+    if (url.endsWith('radar-origin.json')) return { apiBase: 'https://api.test' };
+    if (url.endsWith('markets.json')) return { sections: MARKET_SECTIONS_ORDER.map(id => ({ id, fetchedAt: now, stale: false, rows: [{}] })) };
+    if (url.endsWith('airdrops.json')) return { fetchedAt: now, cards: [{}] };
+    if (url.endsWith('feed.json')) return { generatedAt: now, items: [{}] };
+    if (url.endsWith('sources.json')) return rows;
+    throw Error('unexpected route');
+  };
+  const result = await checkBrowserOrigin('https://pages.test/radar/', get, now);
+  expect(result.ready).toBe(true);
+  expect(result.sourceReview).toMatchObject({ reviewRequired: true, sourcesNeedingReview: [{ id: source.id, reason: 'last_success_7d_or_older' }] });
+  expect(calls.filter(url => url.endsWith('sources.json'))).toHaveLength(1);
+  expect(calls).toHaveLength(5);
+  rows = null;
+  expect((await checkBrowserOrigin('https://pages.test/radar/', get, now)).sourceReview).toBeNull();
+});

@@ -1,10 +1,16 @@
 /** Read-only readiness probe. Source of truth is the configuration in the served Vite artifact. */
 import { MARKET_SECTIONS_ORDER } from '../shared/constants';
 import { freshness, type Freshness } from '../shared/freshness';
+import { reviewSourceHealth } from './check-source-health.mts';
 import type { AirdropFeed, FeedResponse, MarketsResponse } from '../shared/types';
 
 type ReadJson = (url: string) => Promise<unknown>;
-type Report = { origin: 'live' | 'fallback'; ready: boolean; feeds: Record<string, Freshness> };
+type Report = {
+  origin: 'live' | 'fallback';
+  ready: boolean;
+  feeds: Record<string, Freshness>;
+  sourceReview: ReturnType<typeof reviewSourceHealth> | null;
+};
 
 const safeUrl = (raw: string) => {
   const u = new URL(raw);
@@ -44,7 +50,9 @@ export async function checkBrowserOrigin(siteUrl: string, read?: ReadJson, now =
   }
   // sources.json is a registry with its own per-source status, not a snapshot with a write clock.
   const ready = Array.isArray(sources) && sources.length > 0 && Object.values(feeds).every(s=>s==='fresh');
-  return { origin:live ? 'live':'fallback', ready, feeds };
+  let sourceReview: Report['sourceReview'] = null;
+  try { sourceReview = reviewSourceHealth(sources, now); } catch { /* unavailable or invalid metadata is not a clear review */ }
+  return { origin:live ? 'live':'fallback', ready, feeds, sourceReview };
 }
 
 if (import.meta.main) {
