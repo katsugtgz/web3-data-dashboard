@@ -482,3 +482,30 @@ test('blocks Tria Grand Prix paid Gacha draw and paid-transaction random draws w
   ]);
   expect(findGamblingFeedViolations({ items: [triaGrandPrix, genericPaidDraw, triaWaitlist] })).toHaveLength(2);
 });
+
+test('prediction play and paid spins are excluded; research, ordinary missions and free giveaways survive', () => {
+  const conso = makeFeedItem({
+    id: '070d9c29bed8d9b6df9a03b5c2744b03cb9d0073', project: 'CONSO',
+    summary: 'Predict Prices: Play crypto price prediction activities.',
+    steps: ['Earn Zaps by keeping your node active', 'Try Predict Prices and Lucky Spin if you want'],
+    cost: 'Spend 15 Zaps',
+  });
+  const spin = { ...conso, id: 'daily-spin', project: 'Rewards Lab', summary: 'Daily missions.', steps: ['Try Lucky Spin'], cost: 'Spend 25 credits' };
+  const research = { ...spin, id: 'analytics', summary: 'Use historical prices to test a price prediction model.', steps: ['Compare forecasts and actual prices.'] };
+  const freeSpin = { ...spin, id: 'free', cost: 'Free' };
+  const timeOnly = { ...spin, id: 'time', cost: 'Spend 15 minutes' };
+  const cleanMission = { ...conso, id: 'node', summary: 'Earn Zaps by keeping your node active.', steps: ['Collect daily Zaps'] };
+  const safe = [research, freeSpin, timeOnly, cleanMission];
+  expect(isGamblingFeedItem(conso)).toBe(true);
+  expect(isGamblingFeedItem(spin)).toBe(true);
+  for (const cost of ['Spend 15 Zaps', 'spend 2.5 sparks', 'Spend $12.50']) {
+    expect(isGamblingFeedItem({ ...spin, cost })).toBe(true);
+  }
+  for (const cost of ['Spend 0 credits', 'Spend $0.00', 'Spend 5 minutes', 'Spend 12 Tasks']) {
+    expect(isGamblingFeedItem({ ...spin, cost })).toBe(false);
+  }
+  expect(isGamblingFeedItem({ ...conso, summary: 'Daily missions.', cost: 'Free' })).toBe(true);
+  expect(isGamblingFeedItem({ ...conso, steps: [], cost: 'Free' })).toBe(true); // No fee is required for a prediction game.
+  expect(findGamblingFeedViolations({ items: [conso, spin, ...safe] })).toHaveLength(2);
+  expect(filterGamblingFeedItems([conso, spin, ...safe])).toEqual(safe);
+});

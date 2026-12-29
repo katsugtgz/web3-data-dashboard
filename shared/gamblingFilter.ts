@@ -378,11 +378,15 @@ function isMyAgeTimeTower(text: string): boolean {
   return /\btime\s+tower\b/i.test(text) && /\bmy\s+age\b|@(?:appmyage|myageapp)\b|\$AGE\b/i.test(text);
 }
 
+// A price forecast/model is not a game. Match the activity, not 'predict' in isolation.
+const PRICE_PREDICTION_PLAY_RE =
+  /\b(?:play(?:ing)?\s+(?:(?:a|the)\s+)?(?:(?:crypto|token|coin)\s+)?price[- ]prediction\s+(?:activit(?:y|ies)|(?:mini[- ]?)?games?|contests?|challenges?)|predict\s+prices?\s+(?:(?:to|and)\s+(?:win|earn)|(?:and|or)\s+lucky\s+spins?))\b/i;
+
 const RANDOM_DRAW_RE =
-  /\b(?:gacha(?:\s+(?:draws?|pulls?|spins?|packs?))?|lucky\s+draws?|prize\s+draws?|raffle(?:\s+draws?)?|random\s+(?:draws?|raffle|giveaway|lottery))\b/i;
+  /\b(?:gacha(?:\s+(?:draws?|pulls?|spins?|packs?))?|lucky\s+(?:draws?|spins?)|prize\s+draws?|raffle(?:\s+draws?)?|random\s+(?:draws?|raffle|giveaway|lottery))\b/i;
 
 const PAID_DRAW_CONDITION_RE =
-  /\b(?:perps?|perpetuals?|trading\s+(?:volume|championship|competition|contest|fees?)|trade\s+volume|paid\s+(?:trading|volume|transactions?|entry|entries|gacha|draw|raffle|spin|tickets?|packs?)|deposit(?:s|ing)?\s+\$?\d|spend\s+\$?\d|\$\d[\d,]*(?:\.\d+)?[kmb]?\s+(?:daily\s+)?(?:trading\s+)?volume|buy\s+(?:tickets?|entries|packs?|spins?)|real\s+(?:usdc|usdt|money)|minimum\s+(?:trade|deposit|spend|volume))\b/i;
+  /\b(?:perps?|perpetuals?|trading\s+(?:volume|championship|competition|contest|fees?)|trade\s+volume|paid\s+(?:trading|volume|transactions?|entry|entries|gacha|draw|raffle|spin|tickets?|packs?)|deposit(?:s|ing)?\s+\$?\d|spend\s+(?=\$?[\d,.]*[1-9])(?:\$\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s+(?:points?|credits?|tokens?|coins?|tickets?|\$[a-z][a-z0-9]*))|\$\d[\d,]*(?:\.\d+)?[kmb]?\s+(?:daily\s+)?(?:trading\s+)?volume|buy\s+(?:tickets?|entries|packs?|spins?)|real\s+(?:usdc|usdt|money)|minimum\s+(?:trade|deposit|spend|volume))\b/i;
 
 const CASH_GACHA_DRAW_RE = /\$\d[\d,]*(?:\.\d+)?[kmb]?\s+gacha(?:\s+draws?)?\b/i;
 
@@ -557,6 +561,7 @@ export function isGamblingText(text?: string | null): boolean {
   const stripped = text.replace(GAMBLING_NEGATION_RE, ' ');
   return (
     GAMBLING_TEXT_RE.test(stripped) ||
+    PRICE_PREDICTION_PLAY_RE.test(stripped) ||
     GAMBLING_CJK_RE.test(stripped) ||
     isMyAgeTimeTower(stripped) ||
     isPaidRandomDrawText(stripped)
@@ -765,11 +770,18 @@ export function isGamblingPost(input: GamblingPostInput): boolean {
 
 export function isGamblingFeedItem(
   item: Pick<FeedItem, 'project' | 'domain' | 'summary' | 'links' | 'ogTitle' | 'ogDescription' | 'steps'> &
-    Partial<Pick<FeedItem, 'sources' | 'logo' | 'ogImage'>>,
+    Partial<Pick<FeedItem, 'sources' | 'logo' | 'ogImage' | 'cost'>>,
 ): boolean {
   const combinedText = [item.summary, item.ogTitle, item.ogDescription, ...(item.steps ?? [])]
     .filter(Boolean)
     .join('\n');
+  // A normalized cost may carry branded point units omitted from the summary and steps.
+  // Treat explicit units in this cost field as currency, except time or task counts.
+  if (RANDOM_DRAW_RE.test(combinedText) && item.cost) {
+    if (PAID_DRAW_CONDITION_RE.test(item.cost)) return true;
+    const namedUnit = /^spend\s+(?=[\d,.]*[1-9])\d[\d,]*(?:\.\d+)?\s+([a-z][a-z0-9_-]*)$/i.exec(item.cost.trim())?.[1];
+    if (namedUnit && !/^(?:s|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?|steps?|tasks?|transactions?)$/i.test(namedUnit)) return true;
+  }
   return isGamblingPost({
     project: item.project,
     domain: item.domain,
