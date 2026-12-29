@@ -1,0 +1,16 @@
+scripts/ingest-heavy.mts
+  h_cc1f32aec57e6b 26,36,130,154-161
+scripts/ingest-heavy.test.ts
+  h_cc1f32aec57e6b 72-136,145,152,183,235,237,245-246,250-252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d141e7464d22d2ce1418a3603bdea9c64b7c2454",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
