@@ -1,0 +1,22 @@
+docs/feed-freshness.md
+  h_cc1f32aec57e6b 25-38
+scripts/check-browser-origin.mts
+  h_cc1f32aec57e6b 4,8-13,53-55
+scripts/check-browser-origin.test.ts
+  h_cc1f32aec57e6b 28-50
+scripts/check-source-health.mts
+  h_cc1f32aec57e6b 1-82
+scripts/check-source-health.test.ts
+  h_cc1f32aec57e6b 1-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b4297e725a20994b7ae3bffed98a01d974e3b2db",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
