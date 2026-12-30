@@ -12,6 +12,11 @@ const workflow = 'Set up a weekly routine for me called Reading List. Every Frid
 const editorial = 'AI assistant prompt: group my notes into headings and list the writing tasks. The sample is in our blog.';
 const offer = 'Students can claim free credits for the AI assistant. Activate the student offer at https://example.org/education.';
 const testnet = 'Set up a weekly routine for me. Join the public Vega testnet, request test tokens from the faucet, then test the automation agent.';
+const automationCampaigns = [
+  ['waitlist', 'Nova Protocol AI agent workflow beta is now open. Join the waitlist for early access to the Web3 automation tool.'],
+  ['quests', 'Nova Protocol AI agent workflow is live. Complete onboarding quests and earn protocol points.'],
+  ['quest', 'AI assistant workflow challenge from Nova Protocol. Join the quest and earn points on Base.'],
+] as const;
 const now = Date.now();
 const snapshotItem = (id: string, summary: string, extra: Partial<FeedItem> = {}): FeedItem => ({
   id, project: 'Reading List', summary, taskTypes: ['other'], links: [], chains: [],
@@ -29,6 +34,22 @@ for (const [label, prose] of [['linkless recurring routine', workflow], ['generi
 for (const [label, prose] of [['testnet automation', testnet], ['AI student offer', offer], ['linkless community faucet', 'Request test tokens from the Vega faucet to try our new automation agent.']]) {
   test('real opportunity survives: '+label, () => expect(parseDropPost(prose).isRelevantDrop).toBe(true));
 }
+
+for (const [endpoint, text] of automationCampaigns) {
+  test('project-backed Web3 automation survives the raw and public filters: '+endpoint, () => {
+    const url = 'https://nova.example/'+endpoint;
+    expect(parseDropPost(text+' '+url, [url]).isRelevantDrop).toBe(true);
+    const item = snapshotItem(endpoint, text, {project:'Nova Protocol', domain:'nova.example', links:[{url,known:false}],linkAttribution:'project'});
+    expect(publicDropItems([item])).toEqual([item]);
+    expect(parseDropPost(text.replaceAll('Nova Protocol', 'Personal Planning'), []).isRelevantDrop).toBe(false);
+  });
+}
+test('bare words or unrelated links do not restore a personal work order', () => {
+  const points = 'AI assistant workflow: prepare my notes and write down the main points. Join our reading quest next week.';
+  for (const url of ['https://notes.example/blog', 'https://x.com/example/status/100000', 'https://unrelated.example/quest']) {
+    expect(parseDropPost(points+' #Web3 '+url, [url]).isRelevantDrop).toBe(false);
+  }
+});
 
 test('public frontend and forced Pages snapshot remove old workflow rows, retain genuine opportunities', async () => {
   const bad = snapshotItem('before-policy', 'Reading List: other', {steps: [workflow]});
