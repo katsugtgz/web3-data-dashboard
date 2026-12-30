@@ -44,11 +44,50 @@ for (const [endpoint, text] of automationCampaigns) {
     expect(parseDropPost(text.replaceAll('Nova Protocol', 'Personal Planning'), []).isRelevantDrop).toBe(false);
   });
 }
+test('campaign links need not repeat the project brand', () => {
+  const text = 'Join the waitlist for Wallet Automation, an onchain AI assistant workflow. Early access registration is open.';
+  const url = 'https://example.org/waitlist';
+  expect(parseDropPost(text+' '+url, [url]).isRelevantDrop).toBe(true);
+  const item = snapshotItem('wallet-waitlist', text, { project: 'Wallet Automation', domain:'example.org',links:[{url,known:false}],linkAttribution:'project' });
+  expect(publicDropItems([item])).toEqual([item]);
+  for (const invalid of ['https://x.com/walletautomation/status/100000','https://example.org/blog']) {
+    expect(parseDropPost(text+' '+invalid,[invalid]).isRelevantDrop).toBe(false);
+  }
+});
+
+for (const [endpoint, text] of [
+  ['waitlist', 'AI agent workflow by Cedar Labs for ERC-4337 users: join the public beta waitlist and earn points with quests.'],
+  ['signup', 'Cedar Labs AI assistant workflow on Base. Early access registration is open; sign up for the beta.'],
+  ['waitlist', 'Cedar Labs AI assistant workflow on Base: join the free waitlist for beta access.'],
+  ['waitlist', 'Cedar Labs AI agent workflow for ERC-4337 users: join the waitlist.'],
+  ['waitlist', 'Cedar Labs AI assistant workflow on Base: waitlist is open.'],
+]) {
+  test('F4 independent campaign enrollment: '+text, () => {
+    const url = 'https://cedar-labs.example/'+endpoint;
+    expect(parseDropPost(text+' '+url,[url]).isRelevantDrop).toBe(true);
+    const item = snapshotItem(endpoint,text,{project:'Cedar Labs',domain:'cedar-labs.example',links:[{url,known:false}],linkAttribution:'project'});
+    expect(publicDropItems([item])).toEqual([item]);
+  });
+}
+
+test('explicit public beta enrollment tied to an Ethereum standard survives without a link', () => {
+  const text = 'AI agent workflow for ERC-4337 users: join the public beta waitlist and earn points with quests.';
+  expect(parseDropPost(text).isRelevantDrop).toBe(true);
+  expect(publicDropItems([snapshotItem('wallet-beta',text)])).toHaveLength(1);
+  expect(parseDropPost(text.replace('ERC-4337 users','my writing tasks')).isRelevantDrop).toBe(false);
+  expect(parseDropPost(text.replace('public beta waitlist','reading queue')).isRelevantDrop).toBe(false);
+});
+
 test('bare words or unrelated links do not restore a personal work order', () => {
   const points = 'AI assistant workflow: prepare my notes and write down the main points. Join our reading quest next week.';
   for (const url of ['https://notes.example/blog', 'https://x.com/example/status/100000', 'https://unrelated.example/quest']) {
     expect(parseDropPost(points+' #Web3 '+url, [url]).isRelevantDrop).toBe(false);
   }
+});
+
+test('campaign words, even with a task URL, do not restore personal assistant work orders', () => {
+  const text = 'Set up a weekly routine for me. Summarize my notes about Web3. Join the waitlist and list my writing tasks.';
+  expect(parseDropPost(text+' https://example.org/waitlist', ['https://example.org/waitlist']).isRelevantDrop).toBe(false);
 });
 
 test('public frontend and forced Pages snapshot remove old workflow rows, retain genuine opportunities', async () => {

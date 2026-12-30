@@ -1,6 +1,6 @@
 import type { FeedItem } from './types';
 import { isWingfoRecapFeedItem } from './telegramRecap';
-import { getRegistrableDomain, isNewsDomain, isPlatformDomain } from '../worker/src/normalize/domains';
+import { getRegistrableDomain, isNewsDomain, isPlatformDomain, isRedirectWrapperUrl } from '../worker/src/normalize/domains';
 
 // A personal work order can contain "tasks", "points", schedule dates and a
 // blog link. None of those describes an opportunity for feed readers. Match
@@ -14,30 +14,39 @@ const ASSISTANT_TEMPLATE = /\b(?:(?:AI|LLM|ChatGPT|Claude|assistant|agent)\s+(?:
 const PARTICIPATION = /\b(?:join|try|use|run|request|claim|mint|bridge|swap|stake|complete|earn|launch(?:ed|ing)?|(?:is |now )?live)\b[^.!?\n]{0,70}\b(?:testnet|devnet|faucet|test tokens?|airdrop|NFTs?|validator|on[- ]chain quests?|staking rewards?)\b|\b(?:testnet|devnet|airdrop|faucet|validator rewards?)\b[^.!?\n]{0,55}\b(?:live|opens?|available|earn|claim|join|submit|deploy|request)\b/i;
 const OFFER_LANGUAGE = /\b(?:free (?:trial|credits?|plan|subscription)|student (?:plan|offer|discount)|education (?:grant|offer)|free for students)\b/i;
 
-// Waitlists, quests and points also apply to non-Web3 productivity apps.
-// Preserve explicit campaign participation when the prose, Web3 context and
-// task destination agree. A bare keyword, hashtag, or unrelated URL does not
-// establish that relationship, and this does not assert the URL is verified.
-const WEB3_CONTEXT = /\b(?:web3|on[- ]chain|blockchain|crypto(?:currency)?|protocol points|on (?:Base|Ethereum|Solana|Arbitrum|Optimism|BNB Chain|Polygon|Sui|Aptos|Starknet|zkSync|Avalanche|Monad))\b/i;
-const WAITLIST_ACTION = /\b(?:join|apply for|sign up for|register for)\s+(?:(?:the|our|a|an)\s+)?(?:waitlist|allowlist|whitelist)\b|\b(?:waitlist|allowlist|whitelist)\s+(?:(?:is|now)\s+){0,2}open\b/i;
+// Waitlists, quests and points also apply to productivity apps. A software
+// announcement with a concrete public enrollment is not a private work order.
+// Match opportunity context and the destination, not the brand's spelling.
+const WEB3_TECH = /\b(?:ERC[- ]?\d{2,6}|EIP[- ]?\d{2,6}|smart contracts?|on (?:Base|Ethereum|Solana|Arbitrum|Optimism|BNB Chain|Polygon|Sui|Aptos|Starknet|zkSync|Avalanche|Monad))\b/i;
+const WEB3_CONTEXT = /\b(?:web3|on[- ]?chain|blockchain|crypto(?:currency)?|protocol points)\b/i;
+const WAITLIST_ACTION = /\b(?:join|apply for|sign up for|register for)\s+(?:(?:the|our|a|an|public|free|beta|early[ -]access)\s+){0,4}(?:waitlist|allowlist|whitelist)\b|\b(?:waitlist|allowlist|whitelist)\s+(?:(?:is|now)\s+){0,2}open\b/i;
+const BETA_ACTION = /\b(?:join|apply for|sign up for|register for)\s+(?:(?:the|our|a|an|public|free)\s+){0,3}(?:beta|early access)\b|\b(?:beta|early access)\s+registration\s+(?:(?:is|now)\s+){0,2}open\b/i;
 const QUEST_ACTION = /\b(?:join|complete|start)\s+(?:(?:the|our|new|onboarding|daily)\s+){0,2}quests?\b|\bearn\s+(?:(?:protocol|ecosystem|on[- ]chain)\s+)?points\b/i;
+// Private requests to work on the author's own notes, past chats, or schedule
+// cannot be made public opportunities merely by adding campaign vocabulary.
+const PRIVATE_REQUEST = /\b(?:for me|while i sleep|my (?:notes?|inbox|schedule|writing|reading|tasks?)|(?:my|our) (?:past |previous )?chats?)\b/i;
 
-function hasLinkedWeb3Campaign(text: string, urls: readonly string[]): boolean {
-  // Match the announced project outside URLs and hashtags. Normalizing
-  // whitespace and hyphens supports names such as "Nova Labs" / nova-labs.
+function hasWeb3Campaign(text: string, urls: readonly string[]): boolean {
   const prose = text.replace(/https?:\/\/[^\s<>"']+/gi, '').replace(/#[\w]+/g, '');
-  if (!WEB3_CONTEXT.test(prose)) return false;
-  const projectWords = ' ' + prose.toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
+  if (PRIVATE_REQUEST.test(prose) || EDITORIAL_WORK.test(prose)) return false;
+  const specificWeb3Scope = WEB3_TECH.test(prose);
+  if (!specificWeb3Scope && !WEB3_CONTEXT.test(prose)) return false;
+  const waitlist = WAITLIST_ACTION.test(prose);
+  const beta = BETA_ACTION.test(prose);
+  const quest = QUEST_ACTION.test(prose);
+  // Preserve explicit linkless public beta enrollment tied to a network or
+  // technical standard; a generic "#Web3" tag and "points" cannot do so.
+  if (specificWeb3Scope && /\bpublic beta\b/i.test(prose) && (waitlist || beta)) return true;
   return urls.some(raw => {
     const domain = getRegistrableDomain(raw);
     if (!domain || isPlatformDomain(domain) || isNewsDomain(domain)) return false;
-    const projectLabel = domain.split('.')[0].replaceAll('-', ' ');
-    if (projectLabel.length < 3 || !projectWords.includes(' ' + projectLabel + ' ')) return false;
     try {
       const url = new URL(raw);
       if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
-      return (WAITLIST_ACTION.test(prose) && /\/(?:waitlist|allowlist|whitelist)(?:\/|$)/i.test(url.pathname)) ||
-        (QUEST_ACTION.test(prose) && /\/(?:quests?|points|campaigns?)(?:\/|$)/i.test(url.pathname));
+      if (url.username || url.password || isRedirectWrapperUrl(url)) return false;
+      return (waitlist && /\/(?:waitlist|allowlist|whitelist)(?:\/|$)/i.test(url.pathname)) ||
+        (beta && /\/(?:signup|sign-up|register|beta|early-access|apply)(?:\/|$)/i.test(url.pathname)) ||
+        (quest && /\/(?:quests?|points|campaigns?)(?:\/|$)/i.test(url.pathname));
     } catch {
       return false;
     }
@@ -47,7 +56,7 @@ function hasLinkedWeb3Campaign(text: string, urls: readonly string[]): boolean {
 function isPersonalWorkflow(text: string, urls: readonly string[]): boolean {
   const workOrder = WORK_ORDER.test(text) && (PERSONAL_CONTEXT.test(text) || EDITORIAL_WORK.test(text));
   if (!workOrder && !ASSISTANT_TEMPLATE.test(text)) return false;
-  if (PARTICIPATION.test(text) || hasLinkedWeb3Campaign(text, urls)) return false;
+  if (PARTICIPATION.test(text) || hasWeb3Campaign(text, urls)) return false;
   // Editorial software offers remain in scope; a mention of a paid tool or
   // its marketing homepage alone is not an offer.
   return !(urls.length > 0 && text.split(/[.!?\n]+/).some(sentence =>
