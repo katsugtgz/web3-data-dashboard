@@ -49,6 +49,8 @@ describe('build-pages snapshot validation', () => {
     const raw = JSON.stringify({ generatedAt: 1, items: [
       ondo,
       { ...ondo, id: 'unknown', domain: undefined, verifiedDomain: true, links: [] },
+      { ...ondo, id: 'workflow', summary: 'Reading List: other', links: [],
+        steps: ['Set up a weekly reading routine for me. List my tasks for the week.'] },
       { ...ondo, id: 'chatter', summary: 'hehe 🤣', links: [{ url: 'https://opensea.io', known: true }] },
       { ...ondo, id: 'noise', summary: 'Siap-siap adu cut 😹', links: [] },
     ] });

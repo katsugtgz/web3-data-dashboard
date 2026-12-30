@@ -1,9 +1,73 @@
 import type { FeedItem } from './types';
 import { isWingfoRecapFeedItem } from './telegramRecap';
+import { getRegistrableDomain, isNewsDomain, isPlatformDomain, isRedirectWrapperUrl } from '../worker/src/normalize/domains';
+
+// A personal work order can contain "tasks", "points", schedule dates and a
+// blog link. None of those describes an opportunity for feed readers. Match
+// the work-order context, not a publisher, project name, or the word "agent".
+const PERSONAL_CONTEXT = /\b(?:for me|(?:my|our) (?:past |previous )?(?:chats?|notes?|inbox|files?|schedule|time|writing|reading|assistant|projects?|tasks?)|while i sleep)\b/i;
+const WORK_ORDER = /\b(?:routines?|workflows?|prompts?|assistant|every (?:night|morning|day|week|friday)|recurring|on a schedule|nightly|weekly|automate)\b/i;
+const EDITORIAL_WORK = /\b(?:meeting agenda|reading list|editorial calendar|writing tasks?|draft (?:an? |the )?(?:newsletter|article|blog post)|summari[sz]e (?:the |my )?(?:meeting|notes|inbox))\b/i;
+const ASSISTANT_TEMPLATE = /\b(?:(?:AI|LLM|ChatGPT|Claude|assistant|agent)\s+(?:assistant\s+)?(?:prompt|instructions?|workflow)\b|(?:prompt|instructions?)\s+(?:for|to)\s+(?:an? |your |my )?(?:AI|LLM|ChatGPT|Claude|assistant|agent)\b)/i;
+// Keep instructions explaining participation in an actual Web3 activity.
+// Loose tags and generic blog URLs are not corroborating evidence.
+const PARTICIPATION = /\b(?:join|try|use|run|request|claim|mint|bridge|swap|stake|complete|earn|launch(?:ed|ing)?|(?:is |now )?live)\b[^.!?\n]{0,70}\b(?:testnet|devnet|faucet|test tokens?|airdrop|NFTs?|validator|on[- ]chain quests?|staking rewards?)\b|\b(?:testnet|devnet|airdrop|faucet|validator rewards?)\b[^.!?\n]{0,55}\b(?:live|opens?|available|earn|claim|join|submit|deploy|request)\b/i;
+const OFFER_LANGUAGE = /\b(?:free (?:trial|credits?|plan|subscription)|student (?:plan|offer|discount)|education (?:grant|offer)|free for students)\b/i;
+
+// Waitlists, quests and points also apply to productivity apps. A software
+// announcement with a concrete public enrollment is not a private work order.
+// Match opportunity context and the destination, not the brand's spelling.
+const WEB3_TECH = /\b(?:ERC[- ]?\d{2,6}|EIP[- ]?\d{2,6}|smart contracts?|on (?:Base|Ethereum|Solana|Arbitrum|Optimism|BNB Chain|Polygon|Sui|Aptos|Starknet|zkSync|Avalanche|Monad))\b/i;
+const WEB3_CONTEXT = /\b(?:web3|on[- ]?chain|blockchain|crypto(?:currency)?|protocol points)\b/i;
+const WAITLIST_ACTION = /\b(?:join|apply for|sign up for|register for)\s+(?:(?:the|our|a|an|public|free|beta|early[ -]access)\s+){0,4}(?:waitlist|allowlist|whitelist)\b|\b(?:waitlist|allowlist|whitelist)\s+(?:(?:is|now)\s+){0,2}open\b/i;
+const BETA_ACTION = /\b(?:join|apply for|sign up for|register for)\s+(?:(?:the|our|a|an|public|free)\s+){0,3}(?:beta|early access)\b|\b(?:beta|early access)\s+registration\s+(?:(?:is|now)\s+){0,2}open\b/i;
+const QUEST_ACTION = /\b(?:join|complete|start)\s+(?:(?:the|our|new|onboarding|daily)\s+){0,2}quests?\b|\bearn\s+(?:(?:protocol|ecosystem|on[- ]chain)\s+)?points\b/i;
+// Private requests to work on the author's own notes, past chats, or schedule
+// cannot be made public opportunities merely by adding campaign vocabulary.
+const PRIVATE_REQUEST = /\b(?:for me|while i sleep|my (?:notes?|inbox|schedule|writing|reading|tasks?)|(?:my|our) (?:past |previous )?chats?)\b/i;
+
+function hasWeb3Campaign(text: string, urls: readonly string[]): boolean {
+  const prose = text.replace(/https?:\/\/[^\s<>"']+/gi, '').replace(/#[\w]+/g, '');
+  if (PRIVATE_REQUEST.test(prose) || EDITORIAL_WORK.test(prose)) return false;
+  const specificWeb3Scope = WEB3_TECH.test(prose);
+  if (!specificWeb3Scope && !WEB3_CONTEXT.test(prose)) return false;
+  const waitlist = WAITLIST_ACTION.test(prose);
+  const beta = BETA_ACTION.test(prose);
+  const quest = QUEST_ACTION.test(prose);
+  // Preserve explicit linkless public beta enrollment tied to a network or
+  // technical standard; a generic "#Web3" tag and "points" cannot do so.
+  if (specificWeb3Scope && /\bpublic beta\b/i.test(prose) && (waitlist || beta)) return true;
+  return urls.some(raw => {
+    const domain = getRegistrableDomain(raw);
+    if (!domain || isPlatformDomain(domain) || isNewsDomain(domain)) return false;
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+      if (url.username || url.password || isRedirectWrapperUrl(url)) return false;
+      return (waitlist && /\/(?:waitlist|allowlist|whitelist)(?:\/|$)/i.test(url.pathname)) ||
+        (beta && /\/(?:signup|sign-up|register|beta|early-access|apply)(?:\/|$)/i.test(url.pathname)) ||
+        (quest && /\/(?:quests?|points|campaigns?)(?:\/|$)/i.test(url.pathname));
+    } catch {
+      return false;
+    }
+  });
+}
+
+function isPersonalWorkflow(text: string, urls: readonly string[]): boolean {
+  const workOrder = WORK_ORDER.test(text) && (PERSONAL_CONTEXT.test(text) || EDITORIAL_WORK.test(text));
+  if (!workOrder && !ASSISTANT_TEMPLATE.test(text)) return false;
+  if (PARTICIPATION.test(text) || hasWeb3Campaign(text, urls)) return false;
+  // Editorial software offers remain in scope; a mention of a paid tool or
+  // its marketing homepage alone is not an offer.
+  return !(urls.length > 0 && text.split(/[.!?\n]+/).some(sentence =>
+    OFFER_LANGUAGE.test(sentence) && /\b(?:apply|claim|activate|redeem|get|available|offer(?:s|ed)?|includes?|eligible|sign up)\b/i.test(sentence),
+  ));
+}
 
 // Narrow exclusions for non-rewards, not a project blacklist. A distinct new
 // incentive may accompany a migration or release; preserve that evidence.
-export function nonOpportunityReason(text: string, urls: readonly string[]): string | null {
+export function nonOpportunityReason(text: string, urls: readonly string[], steps?: readonly string[]): string | null {
+  if (isPersonalWorkflow(steps?.length ? [text, ...steps].join('\n') : text, urls)) return 'personal-workflow';
   // Short Indonesian chat invite, not an announcement or a project task.
   if (!urls.length && /^(?:sp|siapa|sapa)\s+(?:(?:yg|yang)\s+)?(?:mau|mo|pengen)\s+(?:garap|ngerjain)\s+(?:airdrop|testnet)(?:\s+(?:lg|lagi|bareng|nih))*[?.!\s]*$/i.test(text.trim()))
     return 'participation-chatter';
@@ -56,6 +120,7 @@ export function isPublicDropNoise(item: FeedItem): boolean {
     !!nonOpportunityReason(
       item.summary ?? '',
       (item.links ?? []).map((l) => l.url),
+      item.steps,
     )
   );
 }

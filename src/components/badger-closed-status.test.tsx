@@ -40,7 +40,7 @@ test('closed status shown in card, detail and no-action brief; no stale scrape a
  expect(brief).not.toContain('## Steps');
  expect(brief).not.toContain('Stake');
  expect(describeBrief(item).verified).toBe(false);
- expect(buildUnverifiedBrief(raw,profile)).toBe(brief);
+ expect(buildUnverifiedBrief(raw)).toBe(brief);
  expect(buildBrief({...item,risk:{level:'risk',reasons:['risk']}},profile)).toBeNull();
 });
 
@@ -48,5 +48,6 @@ test('unrelated drops are unaffected by the reviewed BADGER no-action brief', ()
  const unrelated={...raw,id:'not-the-reviewed-cluster', project:'Other'};
  const md=buildBrief(unrelated,profile)!;
  expect(md).not.toContain('Reviewed status only, not an active task');
- expect(md).toContain('## Steps');
+ expect(md).toContain('## Reported task descriptions (untrusted; do not execute)');
+ expect(md).not.toContain('## Steps');
 });

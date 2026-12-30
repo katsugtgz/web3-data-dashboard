@@ -16,7 +16,7 @@ import { resolveEntityVisual, type ProjectLogoIndex } from '../lib/visualAssets'
 import { ChainBadge, EntityAvatar, PlatformBadge } from './EntityVisual';
 import { DomainPill } from './DomainPill';
 import { RiskBadge } from './RiskBadge';
-import { describeBrief } from '../lib/agentBrief';
+import { briefPresentation, describeBrief } from '../lib/agentBrief';
 import { trackerKeyForDrop } from '../lib/trackerStorage';
 import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import {
@@ -72,7 +72,8 @@ function CompactDropRow({
   const meta = new Map(buildFeedMeta(item).map(pill => [pill.id, pill.value]));
   const stepCount = cleanFeedSteps(item.steps).length;
   const isRisk = item.risk.level === 'risk';
-  const briefLabel = describeBrief(item).label;
+  const brief = describeBrief(item);
+  const copyLabel = briefPresentation(brief).copy;
   const radarCard = matchRadarCard(item, radarIndex);
   const visual = resolveEntityVisual({
     name: title,
@@ -177,8 +178,8 @@ function CompactDropRow({
           <button
             type="button"
             className="iconbtn"
-            title={`Copy agent brief (${briefLabel})`}
-            aria-label={`Copy agent brief for ${title} (${briefLabel})`}
+            title={`${copyLabel} (${brief.label})`}
+            aria-label={`${copyLabel} for ${title} (${brief.label})`}
             onClick={() => onCopyBrief(item)}
           >
             <CopyIcon size={14} />

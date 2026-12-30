@@ -579,7 +579,6 @@ function DetailDialogBody({
           target={card}
           profile={profile}
           slug={slug}
-          blocked={card.b.includes('risk')}
           showBrief={showBrief}
           onToggleBrief={() => setShowBrief(v => !v)}
           onCopyBrief={onCopyBrief}

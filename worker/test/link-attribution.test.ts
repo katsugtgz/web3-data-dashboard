@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import fixtures from './fixtures/link-attribution.json';
 import { buildUnverifiedBrief } from '../../src/lib/agentBrief';
-import type { AgentProfile } from '../../shared/types';
 import { ingestPostIntoCluster, queryFeed } from '../src/normalize/cluster';
 import {
   cleanUrl,
@@ -19,17 +18,6 @@ import {
 import { parseDropPost } from '../src/normalize/parse';
 import { createTestD1, MIGRATION_FILES } from './helpers';
 
-const TEST_PROFILE: AgentProfile = {
-  agent: 'hermes',
-  host: 'local-pc',
-  os: 'windows',
-  browserMode: 'headless',
-  residentialIp: false,
-  wallet: 'none',
-  budgetUsd: 0,
-  maxMinutes: 15,
-  language: 'en',
-};
 
 const FIXTURE_NOW = 1_796_657_576_000;
 
@@ -813,12 +801,12 @@ describe('link attribution — legacy D1 queryFeed isolation & Copy Agent Brief'
         'https://x.com/theuncommonsnft/status/2128493746916675998',
       ]);
 
-      const ondoBrief = buildUnverifiedBrief(byId.get('c-ondo')!, TEST_PROFILE)!;
+      const ondoBrief = buildUnverifiedBrief(byId.get('c-ondo')!)!;
       expect(ondoBrief).toContain('https://ondo.foundation/claim');
       expect(ondoBrief).toContain('https://airdrops.io/ondo-perps');
       expect(ondoBrief).not.toMatch(/bluwhale|edgex|knto\.cc|kntocc_bot/i);
 
-      const vibeBrief = buildUnverifiedBrief(byId.get('c-vibe')!, TEST_PROFILE)!;
+      const vibeBrief = buildUnverifiedBrief(byId.get('c-vibe')!)!;
       expect(vibeBrief).toContain('https://ref.vibe.trading/waitlist');
       expect(vibeBrief).not.toMatch(/nado\.xyz|raycash|4c8ls8kFtw/i);
     } finally {
@@ -921,7 +909,7 @@ describe('link attribution — legacy D1 queryFeed isolation & Copy Agent Brief'
       ]);
       expect(solstice.links.find(l => l.url.includes('orbitdex.io'))?.known).toBe(false);
 
-      const heliosBrief = buildUnverifiedBrief(helios, TEST_PROFILE)!;
+      const heliosBrief = buildUnverifiedBrief(helios)!;
       expect(heliosBrief).toContain('https://app.galxe.com/quest/helios');
       expect(heliosBrief).toContain('https://stargate.finance/bridge');
       expect(heliosBrief).toContain('https://faucet.sepolia-chain.org/');

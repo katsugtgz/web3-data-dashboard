@@ -94,9 +94,9 @@ describe('briefCopiedMessage', () => {
   const boundItem = makeFeedItem({ id: '7331604250321743f7293ccd2a8740720b4df8b1', project: 'FLOP' });
 
   test('keeps the wording for a brief built from item data', () => {
-    expect(briefCopiedMessage(makeFeedItem(), 'Beta', false)).toBe('Copied Beta agent brief to clipboard.');
-    expect(briefCopiedMessage(makeFeedItem(), 'Beta', true)).toBe('Copied Beta brief (WARN item: verify links before running).');
-    expect(briefCopiedMessage(makeCard(), 'Alpha', false)).toBe('Copied Alpha agent brief to clipboard.');
+    expect(briefCopiedMessage(makeFeedItem(), 'Beta', false)).toBe('Copied Beta research notes to clipboard.');
+    expect(briefCopiedMessage(makeFeedItem(), 'Beta', true)).toBe('Copied Beta research notes (WARN item: for reference only).');
+    expect(briefCopiedMessage(makeCard(), 'Alpha', false)).toBe('Copied Alpha research notes to clipboard.');
   });
 
   test('names the verified playbook and its revision for an item bound to a reviewed task', () => {

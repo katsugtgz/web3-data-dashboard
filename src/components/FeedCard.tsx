@@ -30,6 +30,7 @@ import { RiskBadge } from './RiskBadge';
 import { TrackerStatusControl } from './TrackerStatusControl';
 import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import { BriefBadge } from './BriefActions';
+import { briefPresentation, describeBrief } from '../lib/agentBrief';
 import {
   AlertTriangleIcon,
   ChevronDownIcon,
@@ -318,7 +319,8 @@ export function FeedCard({
   onStatusChange,
 }: Props) {
   const [showSources, setShowSources] = useState(false);
-  const isRisk = item.risk.level === 'risk';
+  const brief = describeBrief(item);
+  const isRisk = brief.blocked;
   const title = formatProjectTitle(item.project);
   const summary = formatFeedSummary(item.summary, title);
   const riskNotes = formatRiskReasons(item);
@@ -416,10 +418,10 @@ export function FeedCard({
             </span>
           ) : (
             <>
-              <BriefBadge item={item} />
+              <BriefBadge descriptor={brief} />
               <button type="button" className="chip feed-copy-btn" onClick={() => onCopyBrief(item)}>
                 <CopyIcon size={13} />
-                <span>Copy agent brief</span>
+                <span>{briefPresentation(brief).copy}</span>
                 <span className="sr"> for {title}</span>
               </button>
             </>

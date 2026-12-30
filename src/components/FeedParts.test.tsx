@@ -317,7 +317,7 @@ describe('Compact tables', () => {
     expect(html).toContain('Open Acme on Curated Radar');
     expect(html).toContain('scope="row"');
     expect(html).toContain('ACME · acme.xyz');
-    expect(html).toContain('Copy agent brief for Acme');
+    expect(html).toContain('Copy research notes for Acme');
   });
 
   test('projects table renders one row per card with the new facts and save state', () => {
@@ -338,6 +338,7 @@ describe('Compact tables', () => {
     expect(html).toContain('2099-12-31');
     expect(html).toContain('$1M');
     expect(html).toContain('Save Acme to watchlist');
+    expect(html).toContain('Copy research notes for Acme');
     expect(html).toContain('aria-pressed="false"');
   });
 });

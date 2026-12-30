@@ -14,6 +14,7 @@ import { BADGE_LABEL } from '../lib/labels';
 import { extractTickerFallback, type ProjectLogoIndex } from '../lib/visualAssets';
 import { ChainBadge, CryptoTickerPill, EntityAvatar, PlatformBadge } from './EntityVisual';
 import { BriefBadge } from './BriefActions';
+import { briefPresentation, describeBrief } from '../lib/agentBrief';
 import { TrackerStatusControl } from './TrackerStatusControl';
 import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 import { ProjectRichMeta } from './ProjectRichMeta';
@@ -391,7 +392,8 @@ export function ProjectCard({
   const taskPairs = getCardTaskKeyPairs(c, tasks);
   const doneCount = taskPairs.filter(pair => isTaskKeyDone(doneTasks, pair)).length;
   const tags = buildProjectTags(c, fit, doneCount, tasks.length);
-  const isRisk = c.b.includes('risk');
+  const brief = describeBrief(c);
+  const isRisk = brief.blocked;
   const safeHeat = Number.isFinite(c.h) && c.h >= 0 ? c.h : 0;
   const subTitle = `Launch potential ${c.sub[0]}/10, Airdrop value ${c.sub[1]}/10${c.sub[2] != null ? `, Heat ${c.sub[2]}/10` : ''}`;
   const description = cleanMetaText(c.description, 200);
@@ -477,10 +479,10 @@ export function ProjectCard({
             </span>
           ) : (
             <span className="project-brief-actions">
-              <BriefBadge item={c} />
+              <BriefBadge descriptor={brief} />
               <button type="button" className="chip project-copy-btn" onClick={() => onCopyBrief(c)}>
                 <CopyIcon size={13} />
-                <span>Copy agent brief</span>
+                <span>{briefPresentation(brief).copy}</span>
                 <span className="sr"> for {c.n}</span>
               </button>
             </span>
