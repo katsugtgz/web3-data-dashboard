@@ -1,0 +1,21 @@
+shared/gamblingFilter.test.ts
+  s_da8a559d0fbbb7::t_93198a82e93327 591-594
+shared/gamblingFilter.ts
+  s_da8a559d0fbbb7::t_703ded921d2989 450-451,453-456
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cb8fb57cf6f19173a7a0648b6ffc916e68eb3224",
+  "prompts": {},
+  "sessions": {
+    "s_da8a559d0fbbb7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c5ff-dc9c-7780-a40a-acacd6d83ef1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
