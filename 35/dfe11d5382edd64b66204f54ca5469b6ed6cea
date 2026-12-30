@@ -1,0 +1,26 @@
+shared/gamblingFilter.test.ts
+  s_da8a559d0fbbb7::t_be9a8387eee0ff 13,562-595
+  s_da8a559d0fbbb7::t_ea7ff270caf172 596
+shared/gamblingFilter.ts
+  s_da8a559d0fbbb7::t_c9b804a38679fd 385-392,440,450-453,591
+data/snapshot/feed.json
+  s_da8a559d0fbbb7::t_36a6445de0bd56 1
+src/components/DashboardFrame.test.tsx
+  s_da8a559d0fbbb7::t_97a8e18caf4603 228,245,290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "35dfe11d5382edd64b66204f54ca5469b6ed6cea",
+  "prompts": {},
+  "sessions": {
+    "s_da8a559d0fbbb7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c5ff-dc9c-7780-a40a-acacd6d83ef1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
