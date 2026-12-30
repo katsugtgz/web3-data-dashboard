@@ -225,7 +225,7 @@ describe('DashboardFrame skip link', () => {
         best: { n: 'Task', ty: 'test', c: 'Free', m: '5 min' },
         sc: 90,
         sub: [9, 9, null],
-        url: null,
+        url: 'https://pre-alpha.example.com/',
       },
       {
         r: 2,
@@ -242,7 +242,7 @@ describe('DashboardFrame skip link', () => {
         best: { n: 'Task', ty: 'test', c: 'Free', m: '5 min' },
         sc: 80,
         sub: [8, 8, null],
-        url: null,
+        url: 'https://token-beta.example.com/',
       },
     ];
 
@@ -287,7 +287,7 @@ describe('DashboardFrame skip link', () => {
       const frame = children.find(el => el.type === DashboardFrame);
       expect(frame).toBeDefined();
       const loadedCards = frame!.props.panels.airdrops.cards;
-      expect(loadedCards.length).toBeGreaterThanOrEqual(sampleCards.length);
+      expect(loadedCards.map(card => card.id)).toEqual(expect.arrayContaining(sampleCards.map(card => card.id)));
       expect(frame!.props.panels.visitedTabs.has('airdrops')).toBe(false);
       // Filter state remains gated to avoid work before Airdrops is visited, while footer gets full preCount.
       expect(frame!.props.panels.airdropFilters.counts.pre).toBe(0);
