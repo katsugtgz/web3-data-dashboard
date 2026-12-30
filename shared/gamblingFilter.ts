@@ -382,6 +382,14 @@ function isMyAgeTimeTower(text: string): boolean {
 const PRICE_PREDICTION_PLAY_RE =
   /\b(?:price[- ]prediction\s+(?:mini[- ]?)?games?|(?:crypto|token|coin)\s+price[- ]prediction\s+contests?|play(?:ing)?\s+(?:(?:a|the)\s+)?(?:(?:crypto|token|coin)\s+)?price[- ]prediction\s+(?:activit(?:y|ies)|contests?|challenges?)|predict\s+prices?\s+(?:(?:to|and)\s+(?:win|earn)|(?:and|or)\s+lucky\s+spins?)|lucky\s+spins?\s+(?:and|or)\s+predict\s+prices?)\b/i;
 
+function isRewardedPricePredictionGame(text: string): boolean {
+  return (
+    /\bprediction\s+games?\b/i.test(text) &&
+    /\b(?:price\s+lines?|moving\s+prices?)\b/i.test(text) &&
+    /\b(?:rewards?|prizes?|leaderboards?)\b/i.test(text)
+  );
+}
+
 const RANDOM_DRAW_RE =
   /\b(?:gacha(?:\s+(?:draws?|pulls?|spins?|packs?))?|lucky\s+(?:draws?|spins?)|prize\s+draws?|raffle(?:\s+draws?)?|random\s+(?:draws?|raffle|giveaway|lottery))\b/i;
 
@@ -429,7 +437,7 @@ export function countGamblingTextLines(text?: string | null): number {
 
 /**
  * Whole-post gambling verdict that is digest-aware: a LONG text (>600 chars)
- * is only gambling when its identity or headline identifies a gambling
+ * is only gambling when its identity or opening identifies a gambling
  * product or when 2+ separate lines carry gambling vocabulary. Short posts
  * keep the strict whole-text verdict.
  */
@@ -439,7 +447,13 @@ export function isGamblingPostDigestAware(input: GamblingPostInput): boolean {
   if (isGamblingPost({ project: input.project, domain: input.domain, text: '', urls: input.urls })) return true;
   // Time Tower announcements can be long. A match in the opening line
   // identifies the subject, while a mention inside a roundup counts as one line.
-  if (isMyAgeTimeTower(input.text.trimStart().split(/\r?\n/, 1)[0] ?? '')) return true;
+  const [headline = '', nextLine = ''] = input.text.trimStart().split(/\r?\n\s*/, 2);
+  if (isMyAgeTimeTower(headline)) return true;
+  // A campaign can put the reward in its headline and the rules in the next line.
+  const roundupHeadline = /\b(?:roundups?|round[ -]ups?|digests?|recaps?)\b/i.test(headline);
+  const listEntry = /^(?:\d+[.)](?:\s|$)|[-*]\s|[•·▪])/u;
+  if (!roundupHeadline && !listEntry.test(headline) && !listEntry.test(nextLine) &&
+      isRewardedPricePredictionGame(`${headline}\n${nextLine}`)) return true;
   return countGamblingTextLines(input.text) >= 2;
 }
 
@@ -577,6 +591,7 @@ export function isGamblingText(text?: string | null): boolean {
   return (
     GAMBLING_TEXT_RE.test(stripped) ||
     PRICE_PREDICTION_PLAY_RE.test(stripped) ||
+    isRewardedPricePredictionGame(stripped) ||
     GAMBLING_CJK_RE.test(stripped) ||
     isMyAgeTimeTower(stripped) ||
     isPaidRandomDrawText(stripped)

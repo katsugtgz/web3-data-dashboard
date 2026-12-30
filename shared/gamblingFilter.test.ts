@@ -10,6 +10,7 @@ import {
   isGamblingDomain,
   isGamblingFeedItem,
   isGamblingPost,
+  isGamblingPostDigestAware,
   isGamblingProjectName,
   isGamblingTask,
   isGamblingTaskUrl,
@@ -557,4 +558,43 @@ test('price prediction activities with game or reward vocabulary are not ordinar
   ]) {
     expect(isGamblingText(text)).toBe(false);
   }
+});
+
+test('excludes rewarded price-line prediction games and keeps Binance Wallet redemption and referral posts', () => {
+  const headline = 'Pulsar – Play, Earn Points and Compete for Weekly Rewards';
+  const description = 'Pulsar is a Web3 prediction game built around Canton Coin ($CC). Players test their timing and accuracy by placing blocks on a moving price line, which follows the real-time CC price. Official rounds contribute to the leaderboard.';
+  const pulsar = makeFeedItem({
+    id: 'b3786776cff93dd62a3fb78d11ea49075c7fef3b',
+    project: 'Pulsar',
+    domain: 'playpulsar.xyz',
+    summary: `${headline} ${description}`,
+    links: [{ url: 'https://app.playpulsar.xyz/airdropblogs', known: false }],
+  });
+  const redemption = makeFeedItem({
+    id: 'b320d8dd08e13868ee3944614d717e616bb4c295',
+    project: 'Binance Wallet',
+    summary: "Your Gacha collection doesn't have to stay on screen. 🃏 Physical card redemption from Renaiss is now supported on the Binance Wallet interface. Eligibility and T&Cs apply.",
+    links: [],
+  });
+  const referral = makeFeedItem({
+    id: 'c04eb35e999ad6ccf080ca69ddb134e96515cc38',
+    project: 'Binance Wallet',
+    summary: 'Binance Wallet Exclusive Limited-Time Offer for New Referrers! 🏆 Enjoy an 80% commission rate for up to 60 days — Limited to 100 spots, FCFS! ✅ Eligibility: Open to all referrers who have not previously reached an 80% commission rate.',
+    links: [{ url: 'https://app.binance.com/uni-qr/user-survey/597e0950b4874be9a8208fc8d2672039', known: false }],
+    steps: ['Invite friends, earn together!'],
+  });
+  const filler = 'Browse the latest project updates and release notes. '.repeat(12).trim();
+
+  expect(isGamblingFeedItem(pulsar)).toBe(true);
+  expect(isGamblingPostDigestAware({ text: `${headline}\n\n${description}\n\n${filler}` })).toBe(true);
+  expect(isGamblingPostDigestAware({ text: `Weekly project roundup\n\n${filler}\n${headline} ${description}` })).toBe(false);
+  const entry = 'Pulsar: a prediction game with a moving price line and weekly rewards.';
+  const cleanEntries = Array.from({ length: 16 }, (_, i) => `${i + 2}. Complete the testnet task for project ${i + 2}.`).join('\n');
+  expect(isGamblingPostDigestAware({ text: `Weekly project roundup\n${entry}\n${cleanEntries}` })).toBe(false);
+  expect(isGamblingPostDigestAware({ text: `This week’s projects\n1. ${entry}\n${cleanEntries}` })).toBe(false);
+  expect(isGamblingText('Our research model plots price predictions on a moving price line.')).toBe(false);
+  expect(isGamblingText('Try a prediction game with a moving price line in this practice simulator.')).toBe(false);
+  expect(isGamblingText('Play a weather prediction game for weekly rewards.')).toBe(false);
+  expect(isGamblingText('Claim a free gacha pack for your card collection.')).toBe(false);
+  expect(filterGamblingFeedItems([redemption, pulsar, referral])).toEqual([redemption, referral]);
 });
