@@ -1,9 +1,33 @@
 import type { FeedItem } from './types';
 import { isWingfoRecapFeedItem } from './telegramRecap';
 
+// A personal work order can contain "tasks", "points", schedule dates and a
+// blog link. None of those describes an opportunity for feed readers. Match
+// the work-order context, not a publisher, project name, or the word "agent".
+const PERSONAL_CONTEXT = /\b(?:for me|(?:my|our) (?:past |previous )?(?:chats?|notes?|inbox|files?|schedule|time|writing|reading|assistant|projects?|tasks?)|while i sleep)\b/i;
+const WORK_ORDER = /\b(?:routines?|workflows?|prompts?|assistant|every (?:night|morning|day|week|friday)|recurring|on a schedule|nightly|weekly|automate)\b/i;
+const EDITORIAL_WORK = /\b(?:meeting agenda|reading list|editorial calendar|writing tasks?|draft (?:an? |the )?(?:newsletter|article|blog post)|summari[sz]e (?:the |my )?(?:meeting|notes|inbox))\b/i;
+const ASSISTANT_TEMPLATE = /\b(?:(?:AI|LLM|ChatGPT|Claude|assistant|agent)\s+(?:assistant\s+)?(?:prompt|instructions?|workflow)\b|(?:prompt|instructions?)\s+(?:for|to)\s+(?:an? |your |my )?(?:AI|LLM|ChatGPT|Claude|assistant|agent)\b)/i;
+// Keep instructions explaining participation in an actual Web3 activity.
+// Loose tags and generic blog URLs are not corroborating evidence.
+const PARTICIPATION = /\b(?:join|try|use|run|request|claim|mint|bridge|swap|stake|complete|earn|launch(?:ed|ing)?|(?:is |now )?live)\b[^.!?\n]{0,70}\b(?:testnet|devnet|faucet|test tokens?|airdrop|NFTs?|validator|on[- ]chain quests?|staking rewards?)\b|\b(?:testnet|devnet|airdrop|faucet|validator rewards?)\b[^.!?\n]{0,55}\b(?:live|opens?|available|earn|claim|join|submit|deploy|request)\b/i;
+const OFFER_LANGUAGE = /\b(?:free (?:trial|credits?|plan|subscription)|student (?:plan|offer|discount)|education (?:grant|offer)|free for students)\b/i;
+
+function isPersonalWorkflow(text: string, urls: readonly string[]): boolean {
+  const workOrder = WORK_ORDER.test(text) && (PERSONAL_CONTEXT.test(text) || EDITORIAL_WORK.test(text));
+  if (!workOrder && !ASSISTANT_TEMPLATE.test(text)) return false;
+  if (PARTICIPATION.test(text)) return false;
+  // Editorial software offers remain in scope; a mention of a paid tool or
+  // its marketing homepage alone is not an offer.
+  return !(urls.length > 0 && text.split(/[.!?\n]+/).some(sentence =>
+    OFFER_LANGUAGE.test(sentence) && /\b(?:apply|claim|activate|redeem|get|available|offer(?:s|ed)?|includes?|eligible|sign up)\b/i.test(sentence),
+  ));
+}
+
 // Narrow exclusions for non-rewards, not a project blacklist. A distinct new
 // incentive may accompany a migration or release; preserve that evidence.
-export function nonOpportunityReason(text: string, urls: readonly string[]): string | null {
+export function nonOpportunityReason(text: string, urls: readonly string[], steps?: readonly string[]): string | null {
+  if (isPersonalWorkflow(steps?.length ? [text, ...steps].join('\n') : text, urls)) return 'personal-workflow';
   // Short Indonesian chat invite, not an announcement or a project task.
   if (!urls.length && /^(?:sp|siapa|sapa)\s+(?:(?:yg|yang)\s+)?(?:mau|mo|pengen)\s+(?:garap|ngerjain)\s+(?:airdrop|testnet)(?:\s+(?:lg|lagi|bareng|nih))*[?.!\s]*$/i.test(text.trim()))
     return 'participation-chatter';
@@ -56,6 +80,7 @@ export function isPublicDropNoise(item: FeedItem): boolean {
     !!nonOpportunityReason(
       item.summary ?? '',
       (item.links ?? []).map((l) => l.url),
+      item.steps,
     )
   );
 }
