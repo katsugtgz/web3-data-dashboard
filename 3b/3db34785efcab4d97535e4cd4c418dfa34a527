@@ -1,0 +1,40 @@
+README.md
+  h_cc1f32aec57e6b 86
+src/components/BriefActions.tsx
+  h_cc1f32aec57e6b 2,18,20-21,41-42,51,56,60,68,72,74
+src/components/CompactDropRow.tsx
+  h_cc1f32aec57e6b 19,75-76,181-182
+src/components/CompactProjectRow.tsx
+  h_cc1f32aec57e6b 13,51-52,125-126
+src/components/FeedCard.tsx
+  h_cc1f32aec57e6b 33,322-323,421,424
+src/components/FeedParts.test.tsx
+  h_cc1f32aec57e6b 320,341
+src/components/ProjectCard.tsx
+  h_cc1f32aec57e6b 17,395-396,482,485
+src/components/RichRender.test.tsx
+  h_cc1f32aec57e6b 176-183,185-188,209,211
+src/components/badger-closed-status.test.tsx
+  h_cc1f32aec57e6b 43,51-52
+src/hooks/useCopyBriefController.test.ts
+  h_cc1f32aec57e6b 97-99
+src/hooks/useCopyBriefController.ts
+  h_cc1f32aec57e6b 36,95,99-101,179,190-198,205,217
+src/lib/agentBrief.test.ts
+  h_cc1f32aec57e6b 39-69,119-120,125,151-153,155,160-163,168-172,177,199-205,210,247-248,250,276,410-411,414,468-471,477-478,495,535-536,540,552-555,577-578,601-602,637,657-658,664-665,676-677,725-726,731,738-740,789,797,821,826,830,837,842,881-887,903,905,1063,1066-1068
+src/lib/agentBrief.ts
+  h_cc1f32aec57e6b 16,28-30,59-65,99,179-180,192-193,200,218,220,228,250-251,253-299,328-331,333-342,348,363-365,368-375,471,488,499
+worker/test/link-attribution.test.ts
+  h_cc1f32aec57e6b 804,809,912
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3b3db34785efcab4d97535e4cd4c418dfa34a527",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
