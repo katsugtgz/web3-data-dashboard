@@ -588,6 +588,10 @@ test('excludes rewarded price-line prediction games and keeps Binance Wallet red
   expect(isGamblingFeedItem(pulsar)).toBe(true);
   expect(isGamblingPostDigestAware({ text: `${headline}\n\n${description}\n\n${filler}` })).toBe(true);
   expect(isGamblingPostDigestAware({ text: `Weekly project roundup\n\n${filler}\n${headline} ${description}` })).toBe(false);
+  const entry = 'Pulsar: a prediction game with a moving price line and weekly rewards.';
+  const cleanEntries = Array.from({ length: 16 }, (_, i) => `${i + 2}. Complete the testnet task for project ${i + 2}.`).join('\n');
+  expect(isGamblingPostDigestAware({ text: `Weekly project roundup\n${entry}\n${cleanEntries}` })).toBe(false);
+  expect(isGamblingPostDigestAware({ text: `This week’s projects\n1. ${entry}\n${cleanEntries}` })).toBe(false);
   expect(isGamblingText('Our research model plots price predictions on a moving price line.')).toBe(false);
   expect(isGamblingText('Try a prediction game with a moving price line in this practice simulator.')).toBe(false);
   expect(isGamblingText('Play a weather prediction game for weekly rewards.')).toBe(false);

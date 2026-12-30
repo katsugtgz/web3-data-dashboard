@@ -447,10 +447,13 @@ export function isGamblingPostDigestAware(input: GamblingPostInput): boolean {
   if (isGamblingPost({ project: input.project, domain: input.domain, text: '', urls: input.urls })) return true;
   // Time Tower announcements can be long. A match in the opening line
   // identifies the subject, while a mention inside a roundup counts as one line.
-  const opening = input.text.trimStart().split(/\r?\n\s*/, 2);
-  if (isMyAgeTimeTower(opening[0] ?? '')) return true;
+  const [headline = '', nextLine = ''] = input.text.trimStart().split(/\r?\n\s*/, 2);
+  if (isMyAgeTimeTower(headline)) return true;
   // A campaign can put the reward in its headline and the rules in the next line.
-  if (isRewardedPricePredictionGame(opening.join('\n'))) return true;
+  const roundupHeadline = /\b(?:roundups?|round[ -]ups?|digests?|recaps?)\b/i.test(headline);
+  const listEntry = /^(?:\d+[.)](?:\s|$)|[-*]\s|[•·▪])/u;
+  if (!roundupHeadline && !listEntry.test(headline) && !listEntry.test(nextLine) &&
+      isRewardedPricePredictionGame(`${headline}\n${nextLine}`)) return true;
   return countGamblingTextLines(input.text) >= 2;
 }
 
