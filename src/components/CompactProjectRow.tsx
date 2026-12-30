@@ -10,7 +10,7 @@ import {
   isTaskKeyDone,
 } from '../hooks/useWatchlist';
 import { buildCardMeta } from '../lib/feedDisplay';
-import { describeBrief } from '../lib/agentBrief';
+import { briefPresentation, describeBrief } from '../lib/agentBrief';
 import { hostnameLabel, normalizeExternalUrl } from '../lib/format';
 import { trackerKeyForCard } from '../lib/trackerStorage';
 import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
@@ -48,7 +48,8 @@ function CompactProjectRow({
   const chains = c.chains?.length ? c.chains : c.chain ? [c.chain] : [];
   const resolvedTicker = extractTickerFallback(c.n, c.t);
   const isRisk = c.b.includes('risk');
-  const briefLabel = describeBrief(c).label;
+  const brief = describeBrief(c);
+  const copyLabel = briefPresentation(brief).copy;
   const tasks = getCardTasks(c);
   const doneCount = getCardTaskKeyPairs(c, tasks).filter(pair => isTaskKeyDone(doneTasks, pair)).length;
   const meta = new Map(buildCardMeta(c).map(pill => [pill.id, pill.value]));
@@ -121,8 +122,8 @@ function CompactProjectRow({
           <button
             type="button"
             className="iconbtn"
-            title={`Copy agent brief (${briefLabel})`}
-            aria-label={`Copy agent brief for ${c.n} (${briefLabel})`}
+            title={`${copyLabel} (${brief.label})`}
+            aria-label={`${copyLabel} for ${c.n} (${brief.label})`}
             onClick={() => onCopyBrief(c)}
           >
             <CopyIcon size={14} />

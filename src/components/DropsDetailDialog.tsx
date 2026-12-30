@@ -101,7 +101,6 @@ function DropsDetailBody({
   });
   const renderedBrief = showBrief ? buildPageBrief(item, profile) : null;
   const slug = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'drop'}-drop`;
-  const isRisk = item.risk.level === 'risk';
 
   return (
     <div className="dlg-inner">
@@ -126,7 +125,6 @@ function DropsDetailBody({
           target={item}
           profile={profile}
           slug={slug}
-          blocked={isRisk}
           showBrief={showBrief}
           onToggleBrief={() => setShowBrief(v => !v)}
           onCopyBrief={onCopyBrief}

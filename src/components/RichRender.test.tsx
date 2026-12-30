@@ -173,8 +173,19 @@ describe('DropsDetailDialog', () => {
     expect(html).toContain('URL shortener used: t.co');
     expect(html).toContain('View on Curated Radar');
     expect(html).toContain('Rank #3 · Tier S');
+    expect(html).toContain('Copy research notes');
+    expect(html).toContain('Preview research notes');
+    expect(html).toContain('Download research notes (.md)');
+    expect(html).not.toContain('Copy agent brief');
+  });
+
+  test('keeps reviewed playbook actions separate from unverified notes', () => {
+    const html = renderDropDialog({ ...PLAIN_ITEM, id: '7331604250321743f7293ccd2a8740720b4df8b1', project: 'FLOP' });
     expect(html).toContain('Copy agent brief');
-    expect(html).toContain('Download .md');
+    expect(html).toContain('Preview playbook');
+    expect(html).toContain('Download playbook (.md)');
+    expect(html).toContain('Playbook v1');
+    expect(html).not.toContain('Copy research notes');
   });
 
   test('renders formatted item.summary even when OG metadata and structured steps are absent', () => {
@@ -195,7 +206,9 @@ describe('DropsDetailDialog', () => {
     const html = renderDropDialog({ ...RICH_ITEM, risk: { level: 'risk', reasons: ['Drainer phrasing'] }, radarId: 'nope' });
 
     expect(html).toContain('Brief unavailable for RISK items.');
+    expect(html).not.toContain('Copy research notes');
     expect(html).not.toContain('Copy agent brief');
+    expect(html).not.toContain('Download research notes');
     expect(html).toContain('High risk signals');
     expect(html).not.toContain('View on Curated Radar');
   });

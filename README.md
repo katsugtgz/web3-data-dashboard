@@ -83,7 +83,7 @@ Every core workflow across four concise tours — live drops, curated airdrops, 
   <img src="docs/readme/feature-1-drops.gif" width="480" alt="Live Drops feed with multi-source corroboration, Compact table view, and Agent Brief preview" />
 </picture><br />
 <strong>1. Live Drops &amp; Safety Signals</strong><br />
-Filter real-time drops by corroborated sources (<code>2+</code>), switch between Card and Compact table views, inspect risk flags, and preview or copy a structured <strong>Agent Brief</strong> in one click.
+Filter real-time drops by corroborated sources (<code>2+</code>), switch between Card and Compact table views, inspect risk flags, and preview or copy <strong>research notes</strong> for unreviewed items or an <strong>agent brief</strong> for a verified playbook.
 </td>
 <td width="50%" valign="top">
 <picture>

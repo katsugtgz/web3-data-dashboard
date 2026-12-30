@@ -33,7 +33,7 @@ export interface CopyController {
   copyStatus: CopyStatus | null;
   /** Clears dialog-scoped copy status and invalidates in-flight copy callbacks. */
   clearCopyStatus: () => void;
-  /** Entry point for every "Copy agent brief" button. */
+  /** Entry point for each playbook or research-notes copy button. */
   handleCopyBrief: (target: FeedItem | Card, region?: CopyRegion) => void;
   /** Profile dialog props. */
   profileOpen: boolean;
@@ -92,11 +92,13 @@ export function buildPageBrief(target: FeedItem | Card, profile: AgentProfile): 
   return buildBrief(target, profile, { refBaseUrl: getRefBaseUrl() });
 }
 
-/** What to tell the user after a brief reaches the clipboard: the reviewed playbook, or a brief built from item data. */
+/** What to tell the user after a brief reaches the clipboard: the reviewed playbook or report-only research notes. */
 export function briefCopiedMessage(target: FeedItem | Card, label: string, isWarn: boolean): string {
   const { verified, revision } = describeBrief(target);
   if (!verified) {
-    return isWarn ? `Copied ${label} brief (WARN item: verify links before running).` : `Copied ${label} agent brief to clipboard.`;
+    return isWarn
+      ? `Copied ${label} research notes (WARN item: for reference only).`
+      : `Copied ${label} research notes to clipboard.`;
   }
   return isWarn
     ? `Copied ${label} verified playbook v${revision} (WARN item: brief holds the reviewed playbook only).`
@@ -174,7 +176,7 @@ export function useCopyBriefController(input: CopyControllerInput): CopyControll
   );
 
   const copyCurrent = useCallback(
-    (target: FeedItem | Card, activeProfile: AgentProfile, region: CopyRegion, notice = '') => {
+    (target: FeedItem | Card, activeProfile: AgentProfile, region: CopyRegion, notice = '', promptForProfile = false) => {
       const current = resolveLiveBriefTarget(target, getVisibleItems(), getVisibleCards());
       if (!current) {
         copySeqRef.current += 1;
@@ -185,20 +187,22 @@ export function useCopyBriefController(input: CopyControllerInput): CopyControll
         );
         return;
       }
-      executeCopyBrief(current, activeProfile, region, notice);
+      const verified = describeBrief(current).verified;
+      if (promptForProfile && verified) {
+        pendingCopyTargetRef.current = { target: current, region };
+        setPendingCopyName(current);
+        setProfileOpen(true);
+        return;
+      }
+      const profileNotice = region === 'profile' && verified ? ' Brief used placeholder environment values.' : '';
+      executeCopyBrief(current, activeProfile, region, notice + profileNotice);
     },
     [executeCopyBrief, getVisibleCards, getVisibleItems, reportOutcome],
   );
 
   const handleCopyBrief = useCallback(
     (target: FeedItem | Card, region: CopyRegion = 'page') => {
-      if (!hasConfigured) {
-        pendingCopyTargetRef.current = { target, region };
-        setPendingCopyName(target);
-        setProfileOpen(true);
-        return;
-      }
-      copyCurrent(target, profile, region);
+      copyCurrent(target, profile, region, '', !hasConfigured);
     },
     [hasConfigured, profile, copyCurrent],
   );
@@ -210,7 +214,7 @@ export function useCopyBriefController(input: CopyControllerInput): CopyControll
     // after you save" prompt never resurfaces and a later save cannot double-copy.
     pendingCopyTargetRef.current = null;
     setPendingCopyName(null);
-    copyCurrent(pending.target, profile, 'profile', ' Brief used placeholder environment values.');
+    copyCurrent(pending.target, profile, 'profile');
   }, [profile, copyCurrent]);
 
   const handleSaveProfile = useCallback(
