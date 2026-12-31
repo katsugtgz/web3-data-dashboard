@@ -5,7 +5,12 @@ import { join } from 'node:path';
 
 test('srv2 preflight distinguishes optional, disabled, misconfigured and configured installs', async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'radar-srv2-test-'));
-  const config = { SRV2_SSH_KEY: 'local-test-key', SRV2_HOST: 'host.example', SRV2_USER: 'test-user' };
+  const config = {
+    SRV2_SSH_KEY: 'local-test-key',
+    SRV2_HOST: 'host.example',
+    SRV2_USER: 'test-user',
+    SRV2_KNOWN_HOSTS: 'host.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest',
+  };
   try {
     for (const [index, [env, exitCode, state]] of ([
       [{}, 0, 'disabled'],
@@ -13,6 +18,7 @@ test('srv2 preflight distinguishes optional, disabled, misconfigured and configu
       [{ SRV2_DEPLOY_ENABLED: 'true' }, 1, 'misconfigured'],
       [{ SRV2_HOST: 'host.example', SRV2_USER: 'test-user' }, 1, 'misconfigured'],
       [{ ...config, SRV2_USER: '' }, 1, 'misconfigured'],
+      [{ ...config, SRV2_KNOWN_HOSTS: '' }, 1, 'misconfigured'],
       [{ ...config, SRV2_DEPLOY_ENABLED: 'typo' }, 1, 'misconfigured'],
       [config, 0, 'configured'],
       [{ ...config, SRV2_DEPLOY_ENABLED: 'true' }, 0, 'configured'],
