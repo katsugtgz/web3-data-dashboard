@@ -2,8 +2,8 @@ name: Deploy to srv2
 
 # No checkout of secrets into the repository. Configure in repo settings:
 #   Secrets: SRV2_SSH_KEY       private key of the deploy account on srv2
-#            SRV2_KNOWN_HOSTS   (optional) `ssh-keyscan` output of srv2; without it
-#                               the run trusts the host key presented on first contact
+#            SRV2_KNOWN_HOSTS   (required) pre-provisioned `ssh-keyscan` output of srv2;
+#                               deploys fail closed if missing (no TOFU fallback)
 #   Vars:    SRV2_HOST, SRV2_USER, SRV2_SSH_PORT (default 22)
 #   Vars:    SRV2_DEPLOY_ENABLED (optional true/false). Unset preserves existing
 #            deployments with credentials and skips unconfigured forks.
@@ -35,6 +35,7 @@ jobs:
         env:
           SRV2_DEPLOY_ENABLED: ${{ vars.SRV2_DEPLOY_ENABLED }}
           SRV2_SSH_KEY: ${{ secrets.SRV2_SSH_KEY }}
+          SRV2_KNOWN_HOSTS: ${{ secrets.SRV2_KNOWN_HOSTS }}
           SRV2_HOST: ${{ vars.SRV2_HOST }}
           SRV2_USER: ${{ vars.SRV2_USER }}
         run: bash deploy/srv2-preflight.sh
@@ -51,11 +52,11 @@ jobs:
           umask 077
           mkdir -p ~/.ssh
           printf '%s\n' "$SRV2_SSH_KEY" > ~/.ssh/srv2_key
-          if [ -n "${SRV2_KNOWN_HOSTS}" ]; then
-            printf '%s\n' "$SRV2_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          else
-            ssh-keyscan -H -p "${SRV2_SSH_PORT:-22}" "$SRV2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          if [ -z "${SRV2_KNOWN_HOSTS}" ]; then
+            echo '::error::SRV2_KNOWN_HOSTS secret is required; refusing insecure ssh-keyscan fallback.'
+            exit 1
           fi
+          printf '%s\n' "$SRV2_KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh_opts=(-i ~/.ssh/srv2_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o "Port=${SRV2_SSH_PORT:-22}")
           # The script clones or fast-forwards ~/apps/web3-radar on srv2, rebuilds,
           # and waits for /health before exiting.

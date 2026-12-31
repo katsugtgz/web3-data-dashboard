@@ -25,7 +25,7 @@ services:
         condition: service_started
 
   rsshub:
-    image: diygod/rsshub:latest
+    image: diygod/rsshub:2026-12-30@sha256:edc170b1eeb1f56f69c1409761369c0e3e01ce3e19f9e13d22f8bca3e86603e4
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -42,7 +42,7 @@ services:
         condition: service_started
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     command: redis-server --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru
 
@@ -50,7 +50,7 @@ services:
   # without touching this file. Without a token the container exits and restarts
   # until one is provided.
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
