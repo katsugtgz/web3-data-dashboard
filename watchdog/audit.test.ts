@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import reportSchema from './report.schema.json';
 import { audit, markdown, readPublic, MAX_PAGES, type Read } from './audit';
 import pack from '../shared/test-fixtures/pack-paid-draw-2026-12-31.json';
 import { MARKET_SECTIONS_ORDER } from '../shared/constants';
@@ -13,12 +15,13 @@ const mock=(override?:Overrides):Read=>async(url,format)=>{
     else if(url.pathname.endsWith('/feed.json'))value={generatedAt:now-60_000,items:[good]};
     else if(url.pathname.endsWith('/airdrops.json'))value={cards:[{r:1,n:'Learning network',id:'good',best:{n:'Testnet faucet'},b:[]}],tge:[],counts:{active:1,preToken:1},fetchedAt:now-60_000};
     else if(url.pathname.endsWith('/markets.json'))value={generatedAt:now-60_000,sections:MARKET_SECTIONS_ORDER.map(id=>({id,title:id,blurb:'market data',source:'source',sourceUrl:'https://example.org',cols:['Name'],rows:[{id:'valid',cells:['Project']}],fetchedAt:now-60_000,stale:false}))};
-    else if(url.pathname.endsWith('/sources.json'))value=[{id:'source:1',status:'ok',lastOkAt:now-60_000}];
+    else if(url.pathname.endsWith('/sources.json'))value=[{id:'source:1',platform:'telegram',handle:'example',status:'ok',lastOkAt:now-60_000}];
     else if(url.pathname.endsWith('/radar-origin.json'))value={apiBase:'https://web3-radar.naufalmahdi0902.workers.dev'};
     else if(format==='html')value='<div id="root"></div><script type="module"></script>';
     else throw new Error('unexpected url');
   }
-  return {value,bytes:50,sha256:'fixture'};
+  const bytes=Buffer.from(JSON.stringify(value));
+  return {value,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
 };
 describe('read-only watchdog',()=>{
   test('public reader rejects unrelated targets and credential-bearing URLs before fetch',async()=>{
@@ -78,5 +81,38 @@ describe('read-only watchdog',()=>{
   test('JSON evidence is untrusted, no source content enters Markdown, fingerprint stable',async()=>{
     const make=()=>audit(mock(u=>u.pathname.endsWith('/feed.json')?{generatedAt:now-1,items:[{...pack,summary:pack.summary+' @everyone <script>UNTRUSTED</script>'}]}:undefined),now);
     const a=await make(),b=await make();expect(a.findings.map(f=>f.fingerprint)).toEqual(b.findings.map(f=>f.fingerprint));expect(markdown(a)).not.toContain('UNTRUSTED');expect(a.findings.some(f=>f.evidence.untrusted_source_text===true)).toBe(true);
+  });
+
+  test('market rows reject non-string cells even when column count is correct',async()=>{
+    // Empty strings are valid display cells; numbers, null and objects aren't.
+    const markets={sections:MARKET_SECTIONS_ORDER.map(id=>({id,title:id,blurb:'market data',source:'source',sourceUrl:'https://example.org',cols:['Name'],rows:[{id:'empty-cell',cells:['']},...([7,null,{name:'Project'}].map((cell,i)=>({id:'invalid-cell-'+i,cells:[cell]})))],fetchedAt:now-60_000,stale:false}))};
+    const a=await audit(mock(u=>u.pathname.endsWith('/markets.json')?markets:undefined),now);
+    expect(a.status).toBe('fail');
+    for(const surface of ['live:markets','snapshot:markets']){
+      const findings=a.findings.filter(f=>f.rule==='invalid_market_cells'&&f.surface===surface);
+      expect(findings).toHaveLength(MARKET_SECTIONS_ORDER.length*3);
+      expect(findings.every(f=>f.key.includes('invalid-cell-')&&f.severity==='fail')).toBe(true);
+    }
+    // A stable row identifier survives reorderings, and surfaces stay distinct.
+    for(const sec of markets.sections)sec.rows.reverse();
+    const b=await audit(mock(u=>u.pathname.endsWith('/markets.json')?markets:undefined),now);
+    expect(b.findings.filter(f=>f.rule==='invalid_market_cells').map(f=>f.fingerprint)).toEqual(a.findings.filter(f=>f.rule==='invalid_market_cells').map(f=>f.fingerprint));
+  });
+  test('missing, blank, or non-string source registry identities cannot pass',async()=>{
+    const source={id:'source:1',platform:'telegram',handle:'example',status:'ok',lastOkAt:now-60_000};
+    for(const entry of [{...source,platform:undefined},{...source,handle:undefined},{...source,platform:' '},{...source,handle:7}]){
+      const r=await audit(mock(u=>u.pathname.endsWith('/sources.json')?[entry]:undefined),now);
+      expect(r.status).toBe('incomplete');
+      expect(r.checks.filter(c=>c.surface.endsWith(':sources')).map(c=>c.status)).toEqual(['unavailable','unavailable']);
+    }
+  });
+  test('report schema requires a complete lowercase SHA-256 digest for response checks',async()=>{
+    const contract=reportSchema.properties.checks.items.properties.sha256 as {type:string;pattern?:string;minLength?:number;maxLength?:number};
+    expect(contract.type).toBe('string');
+    expect(contract.pattern).toBeDefined();
+    const matches=(s:string)=>s.length>=(contract.minLength??0)&&s.length<=(contract.maxLength??Infinity)&&new RegExp(contract.pattern??'').test(s);
+    const r=await audit(mock(),now);
+    expect(r.checks.every(c=>c.sha256&&matches(c.sha256))).toBe(true);
+    for(const invalid of ['fixture','a'.repeat(63),'A'.repeat(64),'z'.repeat(64),'a'.repeat(64)+'\n','a'.repeat(65)])expect(matches(invalid)).toBe(false);
   });
 });

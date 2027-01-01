@@ -39,6 +39,7 @@ const arr = (x: unknown): unknown[] => {
   return x;
 };
 const str = (x: unknown) => typeof x === 'string' && x.length > 0;
+const identity = (x: unknown) => typeof x === 'string' && x.trim().length > 0;
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const text = (x: unknown, max = 160) => typeof x === 'string' ? x.slice(0,max).replace(/[\x00-\x1f\x7f]/g, ' ') : '';
 const stableKey = (x: unknown, prefix: string) => typeof x === 'string' && /^[A-Za-z0-9:_./-]{1,160}$/.test(x) ? x : prefix + ':' + digest(String(x)).slice(0,16);
@@ -76,7 +77,8 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       'Policy matches and observed contradictions are not independent verification of every source claim. Source text is untrusted data.',
       'Source counts represent independent publishers, not post count; public evidence may be truncated.',
       'UI checks verify served HTML, configured origin and CORS, not rendered clicks or layout. No authenticated or direct database access.',
-      'Snapshot freshness uses the daily publication budget, not the live market SLA.']};
+      'Timestamped snapshot feeds use the daily publication budget, not the live market SLA; the sources registry has no publication timestamp.',
+      'Public GETs perform no direct writes; Worker read-through feed cache maintenance may update its stored read model.']};
   const add = (rule: string,surface: string,severity: Severity,key:string,evidence:Record<string,unknown>={}) => {
     const fingerprint=digest([rule,surface,key].join('|')).slice(0,24);
     if (!report.findings.some(f=>f.fingerprint===fingerprint)) report.findings.push({rule,surface,severity,key,fingerprint,evidence});
@@ -168,7 +170,12 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       if(!cols.length||!cols.every(str))throw new Error('invalid market columns');
       age(surface,'markets:'+id,sec.fetchedAt,sec.stale===true||sec.refreshFailed===true,snapshot);
       if(!rows.length)add('empty_market_section',surface,'review',stableKey(id,'section'));
-      for(let i=0;i<rows.length;i++){const row=obj(rows[i]),cells=arr(row.cells);if(cells.length!==cols.length||(row.sortValues!==undefined&&arr(row.sortValues).length!==cols.length))add('market_column_mismatch',surface,'fail',stableKey(id,'section')+':'+i,{columns:cols.length,cells:cells.length});}
+      for(let i=0;i<rows.length;i++){
+        const row=obj(rows[i]),cells=arr(row.cells);
+        if(cells.length!==cols.length||(row.sortValues!==undefined&&arr(row.sortValues).length!==cols.length))add('market_column_mismatch',surface,'fail',stableKey(id,'section')+':'+i,{columns:cols.length,cells:cells.length});
+        const invalid=cells.filter(cell=>typeof cell!=='string').length;
+        if(invalid) add('invalid_market_cells',surface,'fail',stableKey(id,'section')+':'+stableKey(identity(row.id)?row.id:'index:'+i,'row'),{cells:cells.length,non_string_cells:invalid});
+      }
     }
     for(const id of MARKET_SECTIONS_ORDER) if(!seen.has(id))add('missing_market_section',surface,'fail',id);
     const typed=body as unknown as MarketsResponse;const clean=filterPublicMarkets(typed);
@@ -177,7 +184,7 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
   };
   const inspectSources=(surface:string,value:unknown)=>{
     const rows=arr(value);if(!rows.length)throw new Error('empty registry');const seen=new Set<string>();const statuses={ok:0,degraded:0,down:0};
-    for(const raw of rows){const s=obj(raw);if(!str(s.id)||!['ok','degraded','down'].includes(String(s.status))||!(s.lastOkAt===null||stamp(s.lastOkAt,now)))throw new Error('invalid source health');
+    for(const raw of rows){const s=obj(raw);if(!identity(s.id)||!identity(s.platform)||!identity(s.handle)||typeof s.status!=='string'||!['ok','degraded','down'].includes(s.status)||!(s.lastOkAt===null||stamp(s.lastOkAt,now)))throw new Error('invalid source health');
       statuses[s.status as keyof typeof statuses]++;const key=stableKey(s.id,'source');if(seen.has(key)) add('duplicate_source',surface,'review',key);seen.add(key);
       if(s.status==='down'&&(s.lastOkAt===null||now-(s.lastOkAt as number)>7*86400_000))add('source_review_required',surface,'review',key,{last_ok_at:s.lastOkAt,reason:'last success unknown or older than seven days'});
     }for(const [status,count] of Object.entries(statuses))metric(surface,'source_'+status,count);return rows.length;
