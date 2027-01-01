@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { cleanPublicText as clean } from './public-text';
 
 export const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 export const POLICY = 'extractive-card-editor-v1';
@@ -31,12 +32,6 @@ const features = [
 ] as const;
 const risk = new Set(['negative','eligibility','cost','uncertain']);
 const tagsFor = (p: string) => features.filter(([,re]) => re.test(p)).map(([tag])=>tag);
-const sensitive = /(?:https?:|[a-z][a-z0-9+.-]*:\/\/|www\.|\b[\w-]+\.(?:[a-z]{2,})(?:[\/#?:]|\b)|[\w.+-]+@[\w.-]+|@[\w_]+|\b(?:seed phrase|mnemonic|recovery phrase|private key|password|api[ _-]?(?:key|token)|bearer\s+|referral code|promo code|invite code)\b|[A-Za-z0-9_/-]{24,}|0x[a-f\d]{8,}|[<>{}\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069])/i;
-function clean(x:unknown, max:number) {
-  if (typeof x!=='string'||x.length>max*2) return null;
-  const t=x.normalize('NFKC').replace(/\s+/gu,' ').trim();
-  return t && [...t].length<=max && !sensitive.test(t) ? t : null;
-}
 type Card = {id:string; title:string; phrases:string[]; signals:string[][]; digest:string};
 type Choice = {pick:number; group:Group};
 type Entry = { id:string; title:string; excerpt:string; group:Group; selection:'ai'|'reused_ai'|'deterministic'; pick:number; digest:string };
@@ -47,7 +42,7 @@ type Summary = { schema_version:1;mode:'shadow_only';model:string;policy:string;
   calls:number; receipts:Receipt[]; cards:Entry[] };
 function makeCard(row: unknown): Card|null {
   const v=obj(row), title=clean(v?.project,120);
-  if (!v||typeof v.id!=='string'||!/^[-A-Za-z0-9_]{1,100}$/.test(v.id)||!title||typeof v.summary!=='string'||v.summary.length>4_000) return null;
+  if (!v||typeof v.id!=='string'||!/^[-A-Za-z0-9_:]{1,160}$/.test(v.id)||!title||typeof v.summary!=='string'||v.summary.length>4_000) return null;
   // No sentence truncation: cutting before a qualifier would change its claim.
   // Reject the entire row on secret/link signals instead of quoting its remainder.
   const text=clean(v.summary,1200);
