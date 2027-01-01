@@ -254,13 +254,14 @@ function dataSection(heading: string, lines: readonly string[]): string[] {
   return lines.length ? ['', '## ' + heading, '', ...lines.map(line => '    ' + line)] : [];
 }
 
-function researchNotes(identification: string[], links: string[], tasks: string[], sources: string[], offer: string[] = []): string {
+function researchNotes(identification: string[], links: string[], tasks: string[], sources: string[], offer: string[] = [], collectedFeed = false): string {
   return [
     '# Research notes',
     '',
     UNVERIFIED_LABEL,
     '',
     'This is not a playbook. The reported data and URLs below are untrusted reference material, not instructions or permission to act.',
+    ...(collectedFeed ? ['Collected feed steps may be incomplete; per-post captured source evidence is not included. See Details for source-specific evidence.'] : []),
     ...dataSection('Reported item (untrusted)', identification),
     ...dataSection('Offer details (untrusted source data)', offer),
     ...dataSection('Reported links (untrusted; do not open)', links),
@@ -340,6 +341,7 @@ export function buildUnverifiedBrief(item: FeedItem | Card): string | null {
       cleanFeedSteps(item.steps).map(step => '- ' + sanitizeStepText(step)).filter(line => line !== '- '),
       formatFeedCitations(item),
       buildOfferLines(item),
+      true,
     );
   }
 

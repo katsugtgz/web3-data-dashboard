@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentProfile, Card, FeedItem } from '../../shared/types';
 import type { TaskManifestV1, TaskRefV1 } from '../../shared/taskContract';
+import mmixCompact from '../../watchdog/fixtures/mmix-2027-01-01.json';
 import bundledManifest from '../../data/tasks/manifest.json';
 import {
   buildBrief,
@@ -887,6 +888,19 @@ describe('research notes do not initiate workflows', () => {
     }
   });
 
+  test('MMIX compact feed notes disclose scope without inventing the sources’ seven steps', () => {
+    const item = mmixCompact as FeedItem;
+    const notes = buildBrief(item, profile)!;
+    const scope = 'Collected feed steps may be incomplete; per-post captured source evidence is not included. See Details for source-specific evidence.';
+    expect(notes).toContain(scope);
+    const description = notes.split('## Reported task descriptions (untrusted; do not execute)')[1]!.split('## Sources')[0]!;
+    expect(description.split('\n').filter(line => line.startsWith('    - '))).toEqual(item.steps!.map(step => '    - ' + step));
+    expect(notes).not.toContain('Build on your Mistvale estate');
+    expect(notes).not.toContain('Complete MMIX Points Program');
+    expect(buildBrief(card, profile)).not.toContain(scope);
+    expect(buildBrief({...okItem, id:'7331604250321743f7293ccd2a8740720b4df8b1'}, profile)).not.toContain(scope);
+  });
+
   test('still returns null for RISK FeedItem and RISK Card', () => {
     expect(buildBrief(riskItem, profile)).toBeNull();
     expect(buildBrief({ ...card, b: ['risk'] }, profile)).toBeNull();
@@ -914,7 +928,7 @@ describe('research notes do not initiate workflows', () => {
       throw new Error('buildBrief must not touch the network');
     }) as unknown as typeof fetch;
     try {
-      for (const target of [okItem, warnItem, card]) {
+      for (const target of [okItem, warnItem, card, mmixCompact as FeedItem]) {
         expect(typeof buildBrief(target, profile)).toBe('string');
       }
       expect(calls).toBe(0);
