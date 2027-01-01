@@ -5,6 +5,7 @@ import { findGamblingAirdropViolations, isGamblingFeedItem } from '../shared/gam
 import { countPublishers } from '../shared/publishers';
 import { filterPublicMarkets } from '../shared/publicMarkets';
 import type { AirdropFeed, FeedItem, MarketsResponse } from '../shared/types';
+import { publicFeedItem, publicCard, publicTge } from './public-shape';
 
 export const SITE = 'https://katsugtgz.github.io/web3-data-dashboard/';
 export const WORKER = 'https://web3-radar.naufalmahdi0902.workers.dev/';
@@ -109,20 +110,19 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
   };
   const inspectItems = (surface:string,values:unknown[],seen:Set<string>) => {
     for (const raw of values) {
-      const x=obj(raw);
-      if (!str(x.id)||!str(x.project)||typeof x.summary!=='string'||!Array.isArray(x.links)||!Array.isArray(x.sources)||!finite(x.score)) throw new Error('invalid feed item fields');
-      const id=stableKey(x.id,'item');
+      const item=publicFeedItem(raw);
+      const id=stableKey(item.id,'item');
       if (seen.has(id)) add('duplicate_feed_id',surface,'review',id);
       seen.add(id);
-      const item=x as unknown as FeedItem;
-      if (item.id===KNOWN_BAD || isGamblingFeedItem(item)) add('excluded_content',surface,'fail',id,{
+      const prohibited=item.id===KNOWN_BAD || isGamblingFeedItem(item);
+      if (prohibited) add('excluded_content',surface,'fail',id,{
         regression_fixture:item.id===KNOWN_BAD, project:text(item.project), summary_excerpt:text(item.summary,240), cost:text(item.cost),
         source_ref_count:item.sources.length, source_refs:item.sources.slice(0,3).map(s=>({platform:text(s.platform),handle:text(s.handle),post_url:text(s.postUrl,300)})), untrusted_source_text:true,
       });
       if (REVIEW_IDS.has(item.id)) add('historical_policy_review',surface,'review',id,{project:text(item.project),summary_excerpt:text(item.summary,240),cost:text(item.cost),untrusted_source_text:true});
-      else if(item.id!==KNOWN_BAD && !isGamblingFeedItem(item) && /\b(?:prediction markets?|tradable (?:yes|no) (?:and|&) (?:yes|no)|gacha (?:raffle|waitlist)|paid (?:draws?|raffles?))\b/i.test([item.summary,...(item.steps??[])].join(' ')))
+      else if(!prohibited && /\b(?:prediction markets?|tradable (?:yes|no) (?:and|&) (?:yes|no)|gacha (?:raffle|waitlist)|paid (?:draws?|raffles?))\b/i.test([item.summary,...(item.steps??[])].join(' ')))
         add('policy_candidate',surface,'review',id,{project:text(item.project),summary_excerpt:text(item.summary,240),cost:text(item.cost),untrusted_source_text:true});
-      if(surface.startsWith('live:feed:')&&item.risk?.level==='ok'&&item.id!==KNOWN_BAD&&!isGamblingFeedItem(item)&&!REVIEW_IDS.has(item.id))observeItem?.(item);
+      if(surface.startsWith('live:feed:')&&item.risk?.level==='ok'&&!prohibited&&!REVIEW_IDS.has(item.id))observeItem?.(item);
       const knownPublishers=countPublishers(item.sources.map(s=>s.platform+':'+s.handle));
       if (!Number.isInteger(item.sourceCount)||item.sourceCount<knownPublishers)
         add('publisher_count_inconsistent',surface,'review',id,{declared:item.sourceCount,visible_publisher_lower_bound:knownPublishers});
@@ -161,13 +161,13 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
     }
   };
   const inspectAirdrops=(surface:string,value:unknown,snapshot:boolean)=>{
-    const body=obj(value),cards=arr(body.cards);arr(body.tge);age(surface,'airdrops',body.fetchedAt,body.refreshFailed===true,snapshot);
+    const body=obj(value),cards=arr(body.cards).map(publicCard);arr(body.tge).forEach(publicTge);age(surface,'airdrops',body.fetchedAt,body.refreshFailed===true,snapshot);
     if(!cards.length) add('empty_airdrops',surface,'review',surface);
     const ids=new Set<string>();
-    for(const raw of cards){const card=obj(raw);if(!str(card.n)||!finite(card.r)) throw new Error('invalid airdrop card');if(str(card.id)){const key=stableKey(card.id,'card');if(ids.has(key))add('duplicate_airdrop_id',surface,'review',key);ids.add(key);}}
+    for(const card of cards){if(str(card.id)){const key=stableKey(card.id,'card');if(ids.has(key))add('duplicate_airdrop_id',surface,'review',key);ids.add(key);}}
     const issues=findGamblingAirdropViolations(body as unknown as AirdropFeed);
     for(const v of issues) add('excluded_airdrop_content',surface,'fail',digest(v).slice(0,16),{excerpt:text(v,240),untrusted_source_text:true});
-    const counts=obj(body.counts);if(counts.active!==cards.length) add('airdrop_count_mismatch',surface,'review',surface,{declared:counts.active,actual:cards.length});
+    const counts=obj(body.counts);if(!finite(counts.active)||!finite(counts.preToken))throw new Error('invalid airdrop counts');if(counts.active!==cards.length) add('airdrop_count_mismatch',surface,'review',surface,{declared:counts.active,actual:cards.length});
     return cards.length;
   };
   const inspectMarkets=(surface:string,value:unknown,snapshot:boolean)=>{
@@ -196,8 +196,10 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
     const rows=arr(value);if(!rows.length)throw new Error('empty registry');const seen=new Set<string>();const statuses={ok:0,degraded:0,down:0};
     for(const raw of rows){const s=obj(raw);if(!identity(s.id)||!identity(s.platform)||!identity(s.handle)||typeof s.status!=='string'||!['ok','degraded','down'].includes(s.status)||!(s.lastOkAt===null||stamp(s.lastOkAt,now)))throw new Error('invalid source health');
       statuses[s.status as keyof typeof statuses]++;const key=stableKey(s.id,'source');if(seen.has(key)) add('duplicate_source',surface,'review',key);seen.add(key);
-      if(s.status==='down'&&(s.lastOkAt===null||now-(s.lastOkAt as number)>7*86400_000))add('source_review_required',surface,'review',key,{last_ok_at:s.lastOkAt,reason:'last success unknown or older than seven days'});
-    }for(const [status,count] of Object.entries(statuses))metric(surface,'source_'+status,count);return rows.length;
+      if(s.status==='down')add('source_review_required',surface,'review',key,{last_ok_at:s.lastOkAt,reason:s.lastOkAt===null||now-(s.lastOkAt as number)>7*86400_000?'last success unknown or older than seven days':'source reported down'});
+    }
+    if(statuses.degraded)add('source_degraded',surface,'review','degraded',{count:statuses.degraded});
+    for(const [status,count] of Object.entries(statuses))metric(surface,'source_'+status,count);return rows.length;
   };
   await check('live:health',new URL('health',WORKER),value=>{
     const body=obj(value),snap=obj(body.snapshots);if(body.ok!==true||body.ready!==true)add('worker_not_ready','live:health','fail','health',{ok:body.ok,ready:body.ready});

@@ -85,6 +85,12 @@
           "surface",
           "status"
         ],
+        "allOf": [
+          {
+            "if": { "properties": { "status": { "const": "observed" } } },
+            "then": { "required": ["sha256"] }
+          }
+        ],
         "properties": {
           "surface": {
             "type": "string"

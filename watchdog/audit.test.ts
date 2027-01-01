@@ -6,6 +6,7 @@ import pack from '../shared/test-fixtures/pack-paid-draw-2026-12-31.json';
 import { MARKET_SECTIONS_ORDER } from '../shared/constants';
 const now=1798788000000;
 const good={...pack,id:'good',project:'Learning network',summary:'Complete a free testnet quest. No payment required.',steps:[],cost:'Free',firstSeen:now-1000,lastSeen:now-1000};
+const goodCard={r:1,n:'Learning network',id:'good',t:null,g:'A',b:[],f:'—',tk:'1/1',h:10,u:'today',fit:[],best:{n:'Testnet faucet',ty:'testnet',c:'Free',m:'1 min'},sc:80,sub:[1,2,null],url:null};
 type Overrides=(url:URL)=>unknown;
 const mock=(override?:Overrides):Read=>async(url,format)=>{
   const v=override?.(url);
@@ -13,7 +14,7 @@ const mock=(override?:Overrides):Read=>async(url,format)=>{
   if(v===undefined){
     if(url.pathname.endsWith('/health'))value={ok:true,ready:true,snapshots:Object.fromEntries(['airdrops',...MARKET_SECTIONS_ORDER.map(id=>'markets:'+id)].map(id=>[id,{ok:true,status:'fresh',fetchedAt:now-60_000}]))};
     else if(url.pathname.endsWith('/feed.json'))value={generatedAt:now-60_000,items:[good]};
-    else if(url.pathname.endsWith('/airdrops.json'))value={cards:[{r:1,n:'Learning network',id:'good',best:{n:'Testnet faucet'},b:[]}],tge:[],counts:{active:1,preToken:1},fetchedAt:now-60_000};
+    else if(url.pathname.endsWith('/airdrops.json'))value={cards:[goodCard],tge:[],counts:{active:1,preToken:1},fetchedAt:now-60_000};
     else if(url.pathname.endsWith('/markets.json'))value={generatedAt:now-60_000,sections:MARKET_SECTIONS_ORDER.map(id=>({id,title:id,blurb:'market data',source:'source',sourceUrl:'https://example.org',cols:['Name'],rows:[{id:'valid',cells:['Project']}],fetchedAt:now-60_000,stale:false}))};
     else if(url.pathname.endsWith('/sources.json'))value=[{id:'source:1',platform:'telegram',handle:'example',status:'ok',lastOkAt:now-60_000}];
     else if(url.pathname.endsWith('/radar-origin.json'))value={apiBase:'https://web3-radar.naufalmahdi0902.workers.dev'};
@@ -138,5 +139,31 @@ describe('read-only watchdog',()=>{
     const r=await audit(mock(),now);
     expect(r.checks.every(c=>c.sha256&&matches(c.sha256))).toBe(true);
     for(const invalid of ['fixture','a'.repeat(63),'A'.repeat(64),'z'.repeat(64),'a'.repeat(64)+'\n','a'.repeat(65)])expect(matches(invalid)).toBe(false);
+  });
+
+  test('required public feed fields and nested source/link/risk records cannot be missing or malformed',async()=>{
+    for(const bad of [{...good,risk:undefined},{...good,risk:{level:'not-a-level',reasons:[]}},{...good,chains:undefined},{...good,taskTypes:[123]},
+      {...good,links:[{url:'https://example.org',known:'yes'}]},{...good,sources:[{platform:'telegram',handle:'test',postedAt:now-1000}]},
+      {...good,sources:[{platform:'telegram',handle:7,postUrl:'https://example.org',postedAt:now-1000}]}]){
+      const r=await audit(mock(u=>u.pathname.endsWith('/feed.json')?{generatedAt:now-1000,items:[bad]}:undefined),now);
+      expect(r.status).toBe('incomplete');expect(r.checks.filter(c=>c.surface.includes(':feed')).every(c=>c.status==='unavailable')).toBe(true);
+    }
+  });
+  test('missing required airdrop card fields and malformed nested tasks cannot report observed',async()=>{
+    for(const card of [{...goodCard,best:undefined},{...goodCard,best:{n:'test'}},{...goodCard,b:undefined},{...goodCard,g:undefined},
+      {...goodCard,sc:undefined},{...goodCard,url:undefined},{...goodCard,tasks:[{title:'test'}]}]){
+      const r=await audit(mock(u=>u.pathname.endsWith('/airdrops.json')?{cards:[card],tge:[],counts:{active:1,preToken:1},fetchedAt:now-1000}:undefined),now);
+      expect(r.status).toBe('incomplete');expect(r.checks.filter(c=>c.surface.endsWith(':airdrops')).every(c=>c.status==='unavailable')).toBe(true);
+    }
+  });
+  test('down and degraded registry states prompt review even before seven days old',async()=>{
+    const source={id:'source:1',platform:'x',handle:'example',lastOkAt:now-48*3600_000};
+    const r=await audit(mock(u=>u.pathname.endsWith('/sources.json')?[{...source,status:'down'},{...source,id:'source:2',status:'degraded'}]:undefined),now);
+    expect(r.status).toBe('review');expect(r.findings.filter(f=>f.rule==='source_review_required')).toHaveLength(2);
+    expect(r.findings.filter(f=>f.rule==='source_degraded')).toHaveLength(2);
+  });
+  test('observed check schema conditionally requires sha256 while unavailable check can omit it',()=>{
+    const shape=reportSchema.properties.checks.items as unknown as {allOf?:Array<{if:{properties:{status:{const:string}}};then:{required:string[]}}>};
+    expect(shape.allOf?.some(x=>x.if.properties.status.const==='observed'&&x.then.required.includes('sha256'))).toBe(true);
   });
 });
