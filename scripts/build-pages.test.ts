@@ -91,7 +91,7 @@ describe('build-pages snapshot validation', () => {
 
   test('exact duplicate auto-repair is shared by live selection, fallback and emitted Pages JSON', async () => {
     const a = { ...controlItem, id: 'repair-control-a' }, b = { ...controlItem, id: 'repair-control-b' };
-    const duplicate = JSON.parse(JSON.stringify(a)) as FeedItem;
+    const duplicate = structuredClone(a);
     const input = { generatedAt: 123, items: [a, b, duplicate] };
     const live = await selectFeedOutput(input, 1, async () => null);
     const prior = await selectFeedOutput({ generatedAt: 456, items: [] }, 0, async () => input);

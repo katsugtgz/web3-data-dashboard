@@ -23,7 +23,8 @@ export function repairPlan(report: Report) {
   const incidents = new Map<string, RepairIncident>();
   const blocked = new Set<string>();
   const revision = typeof report?.revision === 'string' && /^[0-9a-f]{40}$/.test(report.revision) ? report.revision : null;
-  const base = { schema_version: 1, policy: POLICY, mode: 'plan_only', observed_at: report?.observed_at ?? null, revision,
+  const observedAt = typeof report?.observed_at === 'string' && Number.isFinite(Date.parse(report.observed_at)) ? new Date(report.observed_at).toISOString() : null;
+  const base = { schema_version: 1, policy: POLICY, mode: 'plan_only', observed_at: observedAt, revision,
     status: 'invalid_report', actions: [] as never[], incidents: [] as RepairIncident[],
     limitation: 'Watchdog report is not a raw-row capture. No projection, repair, issue write, or recovery is authorized by this artifact.' };
   if (report?.schema_version !== 1 || report.mode !== 'read_only' ||
@@ -36,7 +37,8 @@ export function repairPlan(report: Report) {
     if (!check || typeof check.surface !== 'string') return base;
     if (SURFACES.has(check.surface)) {
       if (observed.has(check.surface) || blocked.has(check.surface)) return base;
-      if (check.status === 'observed' && typeof check.sha256 === 'string' && /^[a-f0-9]{64}$/.test(check.sha256)) observed.add(check.surface);
+      if (check.status === 'observed' && typeof check.sha256 === 'string' && /^[a-f0-9]{64}$/.test(check.sha256) &&
+          (check.surface === 'snapshot:feed' ? check.complete !== false : check.complete === true)) observed.add(check.surface);
       else blocked.add(check.surface);
     }
   }
@@ -65,6 +67,6 @@ export function repairPlan(report: Report) {
     incidents.set(group,row);
   }
   base.incidents = [...incidents.values()].map(x=>({...x,surfaces:x.surfaces.sort(),fingerprints:x.fingerprints.sort()})).sort((a,b)=>a.incident_id.localeCompare(b.incident_id));
-  base.status = base.incidents.length ? 'blocked' : blocked.size || observed.size !== SURFACES.size ? 'coverage_unavailable' : 'no_candidates';
+  base.status = base.incidents.length ? 'blocked' : !revision || blocked.size || observed.size !== SURFACES.size ? 'coverage_unavailable' : 'no_candidates';
   return base;
 }

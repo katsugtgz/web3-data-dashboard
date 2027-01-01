@@ -8,7 +8,7 @@ function card(id='project'): FeedItem {
 }
 
 test('exact repeated rows are automatically projected once, original and order preserved',()=>{
-  const a=card('a'), b=card('b'), duplicate=JSON.parse(JSON.stringify(a)) as FeedItem;
+  const a=card('a'), b=card('b'), duplicate=structuredClone(a);
   // Object key order differs but the same JSON values are present.
   const reordered=Object.fromEntries(Object.entries(duplicate).reverse()) as unknown as FeedItem;
   const input=[a,b,reordered];

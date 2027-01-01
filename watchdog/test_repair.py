@@ -1,6 +1,6 @@
-import copy, unittest, datetime as dt
+import copy, json, unittest, datetime as dt
 from pathlib import Path
-from repair import *
+from repair import digest, plan, apply_projection, proof, source_urls, rollback, POLICY
 
 NOW=1_798_800_000_000
 def item(id="1", **kw):
@@ -25,6 +25,12 @@ class TestRepair(unittest.TestCase):
         self.assertEqual(r["actions"][0]["rule"],"duplicate_exact")
         self.assertEqual(rollback(r,r["projection"]),[a,a,b]); self.assertEqual(r["original"],[a,a,b])
         with self.assertRaises(ValueError):rollback(r,[b])
+    def test_receipt_values_are_unmodifiable_copies(self):
+        a,b=item(),item("2");r=execute([a,a,b]);out=r["projection"]
+        altered=r.as_dict();altered["original"]=[b];altered["input_rows_sha256"]=digest([b])
+        r["original"][0]["project"]="corrupt"
+        self.assertEqual(rollback(r,out),[a,a,b])
+        with self.assertRaises(ValueError):rollback(altered,out)
     def test_same_id_conflict_not_merged(self):
         a,b=item(),item(project="B")
         r=execute([a,b])

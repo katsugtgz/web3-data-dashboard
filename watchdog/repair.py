@@ -4,6 +4,7 @@ No networking, database, process execution, credentials or model calls.
 from __future__ import annotations
 import copy, datetime as dt, hashlib, json, re
 from collections import defaultdict
+from dataclasses import dataclass
 
 POLICY="radar-repair-v1"
 MAX_ROWS=800
@@ -112,6 +113,19 @@ def plan(c,now,state=None,reviewed=(),advice=None):
     base["actions"]=actions
     return base
 
+@dataclass(frozen=True)
+class ProjectionReceipt:
+    """Opaque local receipt; all public values are copies decoded from immutable bytes.
+    This is not an authentication boundary for arbitrary caller code. Persisted
+    evidence must be loaded from trusted, integrity-checked storage.
+    """
+    _encoded: bytes
+    def as_dict(self): return json.loads(self._encoded)
+    def __getitem__(self,key): return self.as_dict()[key]
+    def get(self,key,default=None): return self.as_dict().get(key,default)
+
+def seal(receipt): return ProjectionReceipt(enc(receipt))
+
 def apply_projection(c,p,now,state=None,reviewed=()):
     """No writes. Recompute authorized plan against exact input and state. Return immutable receipt."""
     state=empty_state() if state is None else state
@@ -120,14 +134,14 @@ def apply_projection(c,p,now,state=None,reviewed=()):
              "capture_sha256":p["capture_sha256"],"actions":p["actions"],"review":p["review"],
              "input_rows_sha256":None,"output_rows_sha256":None,"original":None,"projection":None,
              "state":copy.deepcopy(state),"rollback_available":False}
-    if p["status"]!="observed":return receipt
+    if p["status"]!="observed":return seal(receipt)
     rows=c["rows"]; removed={i for a in p["actions"] for i in a["indices"]}
     output=[copy.deepcopy(x) for i,x in enumerate(rows) if i not in removed]
     receipt["input_rows_sha256"]=digest(rows)
     # Never replace a nonempty feed with empty due to automated repair. Keep last known valid
     # generation at integration layer, not new broken source rows.
     if rows and not output:
-        receipt["status"]="fallback_required";return receipt
+        receipt["status"]="fallback_required";return seal(receipt)
     incidents=receipt["state"]["incidents"]
     current={a["incident_id"] for a in p["actions"]}
     for a in p["actions"]:
@@ -153,14 +167,16 @@ def apply_projection(c,p,now,state=None,reviewed=()):
             active["status"]="observed_single_copy"
             active["verified_ms"]=p["now"]
     if len(incidents)>MAX_STATE:
-        receipt["status"]="state_budget_exceeded";receipt["state"]=copy.deepcopy(state);return receipt
+        receipt["status"]="state_budget_exceeded";receipt["state"]=copy.deepcopy(state);return seal(receipt)
     receipt["original"]=copy.deepcopy(rows);receipt["projection"]=output
     receipt["output_rows_sha256"]=digest(output);receipt["rollback_available"]=bool(p["actions"])
     receipt["status"]="projected" if p["actions"] else "no_change"
-    return receipt
+    return seal(receipt)
 
 def rollback(receipt,current):
     """Return exact original snapshot only with matching output hash. Never blind restore."""
+    if not isinstance(receipt,ProjectionReceipt):raise ValueError("rollback requires opaque local receipt")
+    receipt=receipt.as_dict()
     if not receipt.get("rollback_available") or receipt.get("original") is None:return None
     if digest(current)!=receipt["output_rows_sha256"] or digest(receipt["original"])!=receipt["input_rows_sha256"]:raise ValueError("rollback evidence mismatch")
     return copy.deepcopy(receipt["original"])
