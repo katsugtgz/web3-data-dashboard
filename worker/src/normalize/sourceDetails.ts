@@ -13,11 +13,11 @@ import { isRoundupPost } from './projectName';
 
 export const DETAIL_PATH = /^\/drops\/([a-f0-9]{40})\/sources\.json$/;
 const VALID_ID = /^[a-f0-9]{40}$/;
-const MAX_REFS = 10, MAX_POSTS = 256, MAX_BYTES = 8192, MAX_SCAN = 32768;
+const MAX_REFS = 10, MAX_POSTS = 256, MAX_BYTES = 8192, MAX_SCAN = 32768, MAX_ITEM_SCAN = 65536;
 const enc = new TextEncoder();
 interface SourceRow {
   platform: string; handle: string; post_url: string; posted_at: number;
-  n: number; text: string | null; urls: string | null; is_roundup: number | null;
+  n: number; over_budget: number; text: string | null; urls: string | null; is_roundup: number | null;
 }
 const missing = (ref: FeedSourceRef, reason:string):FeedSourceDetail =>
   ({...ref, status:'unavailable', steps:[], stepsTruncated:false, reason});
@@ -41,6 +41,7 @@ const SENSITIVE = /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:gh[pousr]_[\w]{20,}|sk
 
 function sourceDetail(item:FeedItem,ref:FeedSourceRef,row:SourceRow|undefined):FeedSourceDetail {
   if(!publicReference(ref) || !row || row.n!==1) return missing(ref,'source-unavailable');
+  if(row.over_budget) return missing(ref,'scan-budget-limit');
   if(!row.text?.trim() || !row.urls) return missing(ref,'empty-or-over-limit');
   let urls:string[];
   try {
@@ -109,12 +110,24 @@ export async function loadSourceDetails(db:D1Database,id:string,context:(v:numbe
   });
   let raw:SourceRow[]=[];
   if(refs.length){
-    const result=await db.prepare(`SELECT s.platform,s.handle,p.post_url,p.posted_at,COUNT(*) n,
-      CASE WHEN COUNT(*)=1 AND length(CAST(p.text AS BLOB))<=?2 THEN p.text END text,
-      CASE WHEN COUNT(*)=1 AND length(CAST(p.urls AS BLOB))<=16384 THEN p.urls END urls,
-      p.is_roundup FROM posts p INNER JOIN sources s ON s.id=p.source_id AND s.enabled=1
-      WHERE p.cluster_id=?1 AND (s.platform,s.handle,p.post_url,p.posted_at) IN (VALUES ${refs.map(()=>'(?,?,?,?)').join(',')})
-      GROUP BY s.platform,s.handle,p.post_url,p.posted_at`).bind(id,MAX_SCAN,...refs.flatMap(r=>[r.platform,r.handle,r.postUrl,r.postedAt])).all<SourceRow>();
+    // D1 only returns bodies that fit the aggregate validation budget. SQL
+    // chooses in displayed-source order; a duplicate identity never yields content.
+    const result=await db.prepare(`WITH refs(ord,platform,handle,url,stamp) AS (
+      VALUES ${refs.map((_,i)=>'('+i+',?,?,?,?)').join(',')}
+    ), costs AS (
+      SELECT r.ord,s.platform,s.handle,p.post_url,p.posted_at,COUNT(*) n,MIN(p.id) pid,
+        CASE WHEN COUNT(*)=1 AND length(CAST(p.text AS BLOB))<=? AND length(CAST(p.urls AS BLOB))<=16384
+        THEN length(CAST(p.text AS BLOB))+length(CAST(p.urls AS BLOB)) END cost
+      FROM refs r INNER JOIN posts p ON p.cluster_id=? AND p.post_url=r.url AND p.posted_at=r.stamp
+      INNER JOIN sources s ON s.id=p.source_id AND s.enabled=1 AND s.handle=r.handle AND s.platform=r.platform
+      GROUP BY r.ord,s.platform,s.handle,p.post_url,p.posted_at
+    ), budget AS (SELECT *,SUM(COALESCE(cost,0)) OVER (ORDER BY ord) > ? over_budget FROM costs)
+    SELECT b.platform,b.handle,b.post_url,b.posted_at,b.n,b.over_budget,
+      CASE WHEN b.cost IS NOT NULL AND NOT b.over_budget THEN p.text END text,
+      CASE WHEN b.cost IS NOT NULL AND NOT b.over_budget THEN p.urls END urls, p.is_roundup
+      FROM budget b INNER JOIN posts p ON p.id=b.pid`)
+      .bind(...refs.flatMap(r=>[r.platform,r.handle,r.postUrl,r.postedAt]),MAX_SCAN,id,MAX_ITEM_SCAN)
+      .all<SourceRow>();
     raw=result.results ?? [];
   }
   // No edge cache. Reject captures if a concurrent ingestion, disable, policy

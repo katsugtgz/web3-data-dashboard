@@ -66,6 +66,13 @@ describe('read-only on-demand public source evidence',()=>{
     t.sqlite.query('UPDATE posts SET text=?').run('z'.repeat(32769));
     expect((await (await request()).json() as FeedSourceDetailResponse).sources[0].status).toBe('unavailable');
   });
+  test('aggregate scan budget yields explicit unavailability instead of classifying an unchecked prefix',async()=>{
+    for(let i=0;i<5;i++) seed(first,'Bounded capture '+('a'.repeat(20000)), 'publicchan'+i,31+i,1798790000000-i);
+    const out=await (await request()).json() as FeedSourceDetailResponse;
+    expect(out.sources).toHaveLength(5);
+    expect(out.sources.slice(0,3).every(s=>s.status==='partial' && s.text?.length===8192)).toBe(true);
+    expect(out.sources.slice(3).every(s=>s.status==='unavailable' && s.reason==='scan-budget-limit' && !s.text)).toBe(true);
+  });
   test('hidden public-policy cluster or display-only evidence never leaks raw',async()=>{
     seed();t.sqlite.exec("UPDATE clusters SET domain='polymarket.com'");
     expect((await request()).status).toBe(404);
