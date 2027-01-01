@@ -1,0 +1,18 @@
+.github/workflows/watchdog.yml
+  h_cc1f32aec57e6b 80-81
+watchdog/ai-history.py
+  h_cc1f32aec57e6b 10-12,27-30,41-44,46-48,51,53-54,64-65,68-74,80,82,88-89
+watchdog/ai-history.test.py
+  h_cc1f32aec57e6b 4,17-33,38-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b06d05ef36816398c20b6a2ec8822dcc28214611",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
