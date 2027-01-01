@@ -623,6 +623,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     : campaign ? {isDrop:true, reason:'reviewed-opportunity'} : (() => {
         const classified = classifyDropRelevance({
           text,
+          textOrigin: 'captured-source',
           urls: scopedUrls,
           projectDomain,
           taskTypes,

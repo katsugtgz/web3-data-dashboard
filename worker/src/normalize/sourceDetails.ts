@@ -1,4 +1,4 @@
-import { isPublicDropNoise } from '../../../shared/dropNoise';
+import { isCapturedSourceNoise } from '../../../shared/dropNoise';
 import { isGamblingPost, isGamblingSourceHandle } from '../../../shared/gamblingFilter';
 import { publicDropItems } from '../../../shared/publicDrops';
 import { isReviewedBadgerWebsite } from '../../../shared/reviewedClaimStatus';
@@ -61,7 +61,7 @@ function sourceDetail(item:FeedItem,ref:FeedSourceRef,row:SourceRow|undefined):F
       || row.is_roundup===1 || isRoundupPost(original) || isMultiProjectRoundup(original,urls)
       || isReviewedBadgerWebsite(item) || isReviewedX1LastEpoch(item)
       || isGamblingPost({project:item.project,domain:item.domain,text:original,urls})
-      || isPublicDropNoise({...item,sources:[ref],summary:original,steps:[],links:urls.map(url=>({url,known:false}))})) {
+      || isCapturedSourceNoise({...item,sources:[ref],summary:original,steps:[],links:urls.map(url=>({url,known:false}))})) {
     return missing(ref,'source-policy');
   }
   // No markdown, HTML or source actions are executed. Preserve line boundaries.

@@ -74,7 +74,9 @@ function hasIndependentCampaign(text: string, urls: readonly string[]): boolean 
       (WAITLIST_ACTION.test(prose) || BETA_ACTION.test(prose) || QUEST_ACTION.test(prose)));
 }
 
-function auditedNonWeb3Reason(text: string, urls: readonly string[], summaryComplete: boolean): string | null {
+export type NoiseTextOrigin = 'public-summary' | 'captured-source';
+
+function auditedNonWeb3Reason(text: string, urls: readonly string[], sourceComplete: boolean): string | null {
   let reason: string | null = null;
   // Explicit consumer AI subscription/service-credit promotions, not broad
   // brand/AI matching. Preserve generic offers and actual Web3 campaigns.
@@ -103,9 +105,12 @@ function auditedNonWeb3Reason(text: string, urls: readonly string[], summaryComp
   // Bare seasonal greetings can mention generic "airdrops"/"whitelist"
   // without an offer. Do not suppress linked recaps, or a clear new
   // enrollment/claim announced without a link.
-  if (!reason && summaryComplete && !urls.length &&
+  // A normalized summary may end at a complete sentence even when clipped.
+  // Only evaluate greeting-only from the actual captured post text.
+  if (!reason && sourceComplete && !urls.length &&
       /^\s*[\p{Extended_Pictographic}\uFE0F\s]*happy\s+new\s+year\b/iu.test(text) &&
       !WAITLIST_ACTION.test(text) && !BETA_ACTION.test(text) && !QUEST_ACTION.test(text) &&
+      !/\b(?:apply(?:\s+for)?|sign\s+up(?:\s+for)?|register(?:\s+for)?|join)\s+(?:(?:the|a|our|this)\s+)?(?:airdrop|campaign|quests?|rewards?\s+program|testnet|waitlist|allowlist|whitelist)\b|\b(?:claim|redeem)\s+(?:(?:your|the|our|these)\s+)?(?:points?|tokens?|test\s+tokens?|rewards?|allocation|airdrop|badge|role)\b/i.test(text) &&
       !/\b(?:register|apply|claim)\s+(?:now|here|your\s+(?:reward|allocation|account)|(?:the|a)\s+(?:reward|airdrop))\b/i.test(text))
     reason = 'greeting-only';
   return reason && !hasIndependentCampaign(text, urls) ? reason : null;
@@ -113,8 +118,9 @@ function auditedNonWeb3Reason(text: string, urls: readonly string[], summaryComp
 
 // Narrow exclusions for non-rewards, not a project blacklist. A distinct new
 // incentive may accompany a migration or release; preserve that evidence.
-export function nonOpportunityReason(text: string, urls: readonly string[], steps?: readonly string[]): string | null {
-  const reviewed = auditedNonWeb3Reason(steps?.length ? [text, ...steps].join('\n') : text, urls, !/(?:…|\.{3})\s*$/u.test(text));
+/** The default is summary-only; callers with an actual captured post must opt in. */
+export function nonOpportunityReason(text: string, urls: readonly string[], steps?: readonly string[], origin: NoiseTextOrigin = 'public-summary'): string | null {
+  const reviewed = auditedNonWeb3Reason(steps?.length ? [text, ...steps].join('\n') : text, urls, origin === 'captured-source' && !/(?:…|\.{3})\s*$/u.test(text));
   if (reviewed) return reviewed;
   if (isPersonalWorkflow(steps?.length ? [text, ...steps].join('\n') : text, urls)) return 'personal-workflow';
   // Short Indonesian chat invite, not an announcement or a project task.
@@ -161,21 +167,33 @@ const reviewedNoise = new Set([
   'https://t.me/airdropalphs/2768',
   'https://t.me/infomindao/42169',
 ]);
-export function isPublicDropNoise(item: FeedItem): boolean {
+function isDropNoise(item: FeedItem, origin: NoiseTextOrigin): boolean {
   const sources = item.sources ?? [];
   return (
     isWingfoRecapFeedItem(item) ||
     !!reviewedMixedRecapReason(item) ||
     // Only a public label with no action evidence; leave the raw source intact.
     (!item.links?.length && !item.steps?.length && !item.domain?.trim() &&
-      /^post from @[a-z0-9_]{1,64}:\s*(?:other|quest|social|update|live|new|points|testnet|mint|airdrop|claim)\s*$/i.test(item.summary ?? '')) ||
+      (item.taskTypes ?? []).every(t => t === 'other') &&
+      /^post from @[a-z0-9_]{1,64}:\s*other\s*$/i.test(item.summary ?? '')) ||
     (sources.length > 0 && sources.every((s) => reviewedNoise.has(s.postUrl))) ||
     !!nonOpportunityReason(
       item.summary ?? '',
       (item.links ?? []).map((l) => l.url),
       item.steps,
+      origin,
     )
   );
+}
+
+/** Read-time summaries do not establish the lack of omitted source content. */
+export function isPublicDropNoise(item: FeedItem): boolean {
+  return isDropNoise(item, 'public-summary');
+}
+
+/** Use only for a source's own captured body, not any aggregate summary. */
+export function isCapturedSourceNoise(item: FeedItem): boolean {
+  return isDropNoise(item, 'captured-source');
 }
 
 export const DIGEST_RE =

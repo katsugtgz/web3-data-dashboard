@@ -134,7 +134,7 @@ export function createDecisionShadow(opts: {
     const urls = extractUrls(post.text, [...post.urls]);
     const parsed = parseDropPost(post.text, [...post.urls], {sourceLang:post.lang, postedAt:post.postedAt, postUrl:post.postUrl});
     const recap = post.platform === 'telegram' && !!post.handle && isWingfoRecap(post.text,post.handle);
-    const noise = recap || !!nonOpportunityReason(post.text, urls);
+    const noise = recap || !!nonOpportunityReason(post.text, urls, undefined,'captured-source');
     const baselineVisible = parsed.isRelevantDrop && !noise;
     const base: ShadowDecision = {
       id:post.id, baselineVisible, hypotheticalVisible:baselineVisible,

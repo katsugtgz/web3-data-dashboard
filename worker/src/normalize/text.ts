@@ -1,4 +1,4 @@
-import { nonOpportunityReason, DIGEST_RE } from '../../../shared/dropNoise';
+import { nonOpportunityReason, DIGEST_RE, type NoiseTextOrigin } from '../../../shared/dropNoise';
 import type { TaskType } from '../../../shared/types';
 import { isGamblingPostDigestAware } from '../../../shared/gamblingFilter';
 import { getRegistrableDomain, isNewsDomain, isPlatformDomain, isQuestDomain } from './domains';
@@ -501,6 +501,8 @@ function isLinklessStub(text: string, taskTypes: TaskType[]): boolean {
 }
 
 export interface DropRelevanceInput {
+  /** Explicit provenance; summaries may be clipped at a sentence boundary. */
+  textOrigin?: NoiseTextOrigin;
   text: string;
   urls: string[];
   projectDomain?: string;
@@ -611,7 +613,7 @@ export function classifyDropRelevance(input: DropRelevanceInput): DropRelevanceR
     return { isDrop: false, reason: 'linkless-stub' };
   }
 
-  const excluded = nonOpportunityReason(text,urls);
+  const excluded = nonOpportunityReason(text,urls,undefined,input.textOrigin);
   if (excluded) return { isDrop:false, reason:excluded };
 
   // Positive acceptance: requires at least one genuine drop/participation signal.
