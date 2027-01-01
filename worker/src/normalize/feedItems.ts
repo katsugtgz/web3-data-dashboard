@@ -1,4 +1,5 @@
 import { isPublicDropNoise } from '../../../shared/dropNoise';
+import { isGamblingFeedItem } from '../../../shared/gamblingFilter';
 import { applyDropEvidence } from '../../../shared/publicDrops';
 import type { FeedItem, FeedResponse } from '../../../shared/types';
 import {
@@ -236,7 +237,7 @@ export async function queryFeedItems(db: D1Database, opts: FeedItemsOptions): Pr
       const item = row.fresh === 1 ? (row.item && (JSON.parse(row.item) as FeedItem)) : rendered?.get(row.id);
       // Stored JSON can predate the current publication policy. Filtering
       // before counting the row preserves pagination for eligible siblings.
-      if (!item || (row.fresh === 1 && isPublicDropNoise(item))) continue;
+      if (!item || (row.fresh === 1 && (isGamblingFeedItem(item) || isPublicDropNoise(item)))) continue;
       // Hourly decay moves the score without touching the stored item.
       item.score = row.score;
       items.push(row.fresh === 1 ? applyDropEvidence(item) : item);
