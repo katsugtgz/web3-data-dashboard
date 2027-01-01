@@ -35,7 +35,8 @@ const risk = new Set(['negative','eligibility','cost','uncertain']);
 // A local ambiguity signal, not a conclusion that payment is actually required.
 // Match a fee requirement or an activity explicitly priced per attempt, not a
 // standalone reward amount, funding round, or ordinary date/count.
-const amount=String.raw`(?:[$€£]\s*\d+(?:[.,]\d+)?|(?:\d+(?:[.,]\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|fifty|hundred)\s+(?:dollars?|usd|usdc|usdt|euros?|pounds?|rupiah)\b)`;
+const currency=String.raw`(?:dollars?|usd|usdc|usdt|euros?|eur|pounds?|gbp|rupiah|idr|dai|eth|sol|btc|bnb|ton|sui|matic|arb|op|avax|ftm|near|apt|sei|tia|hype)`;
+const amount=String.raw`(?:[$€£]\s*\d+(?:[.,]\d+)?|(?:\d+(?:[.,]\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|fifty|hundred)\s+${currency}\b)`;
 const attempts=String.raw`(?:draws?|spins?|entries|entry|tickets?|attempts?)`;
 const chargeCondition=new RegExp(String.raw`\b(?:(?:fee|deposit|payment|purchase|biaya)(?:\s+of\s+${amount})?\s+(?:(?:is|are|may be)\s+)?(?:required|mandatory|needed|wajib)\b|(?:must|need to|required to|have to)\s+(?:pay|deposit|spend|purchase)\b|(?:pay|deposit|spend|purchase)\s+${amount}|${attempts}\s+costs?\s+${amount}|${attempts}\s+(?:for|at)\s+${amount}\s*(?:each\b|per\s+${attempts}\b))`,'gi');
 const possibleCharge=(p:string)=>[...p.matchAll(chargeCondition)].some(m=>
@@ -47,7 +48,8 @@ const tagsFor = (p: string):string[] => {
   if(possibleCharge(p)&&!tags.includes('cost'))tags.push('cost');
   return tags;
 };
-const explicitlyFree=(p:string)=>/^(?:free(?:\s*mint)?|no fee|[$€£]?0(?:[.,]0+)?(?:\s*(?:usd|usdc|usdt|eth|eur|idr))?)$/i.test(p);
+const zeroCost=new RegExp(String.raw`^(?:free(?:\s*mint)?|(?:no|zero) fee|[$€£]?0(?:[.,]0+)?(?:\s*${currency})?)$`,'i');
+const explicitlyFree=(p:string)=>zeroCost.test(p);
 type Card = {id:string; title:string; source_summary:string; phrases:string[]; signals:string[][]; feed_terms:FeedTerms; omitted_feed_terms:FeedTermName[]; reviewRequired:boolean; digest:string};
 type Choice = {pick:number; group:Group};
 type Entry = { id:string; title:string; excerpt:string; source_summary:string; feed_terms:FeedTerms; omitted_feed_terms:FeedTermName[]; group:Group; selection:'ai'|'reused_ai'|'deterministic'; pick:number; digest:string };

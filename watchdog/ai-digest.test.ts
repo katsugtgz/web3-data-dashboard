@@ -336,3 +336,18 @@ test('Obvious waived fees and unrelated figures do not force Review, but concret
    expect(d.cards[0]).toMatchObject({source_summary:summary,group:'review'});
  }
 });
+
+test('Supported Web3 denominations in attempt prices trigger review',async()=>{
+ for(const denom of ['ETH','SOL','BTC','BNB','DAI','TON','SUI','MATIC','ARB','OP','AVAX','FTM','NEAR','APT','SEI','TIA','HYPE','USDC','USDT']){
+   const summary='Register for rewards. Complete three draws for 0.1 '+denom+' each.';
+   const d=await runDigest(context([{...row(),summary,cost:'Free'}]),env,never);
+   expect(d.cards[0]).toMatchObject({group:'review',source_summary:summary});expect(d.calls).toBe(0);
+ }
+});
+
+test('Exact zero-cost feed values do not force review',async()=>{
+ for(const cost of ['zero fee','0 ETH','0 SOL','0.00 USDT']){
+   const d=await runDigest(context([{...row(),cost}]),env,ok);
+   expect(d.cards[0]).toMatchObject({group:'opportunities',feed_terms:{cost}});
+ }
+});
