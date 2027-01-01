@@ -11,7 +11,8 @@ export const MAX_MODEL_INPUT_TOKENS = 24_576;
 export const RESERVED_NEURONS = Math.ceil(MAX_MODEL_INPUT_TOKENS * 3_455 / 1_000_000); // 85, conservative estimate.
 const MAX_REPORT_BYTES = 2 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 64 * 1024;
-const MAX_PRIOR_BYTES = 256 * 1024;
+const MAX_PRIOR_DIGESTS = 4_096; // Same bound as ai-history.py.
+const MAX_PRIOR_BYTES = 320 * 1024;
 const MAX_REPORT_AGE_MS = 60 * 60_000;
 const MIN_PROBABILITY = .85;
 const MIN_MARGIN = .20;
@@ -31,8 +32,8 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
 function member<T extends string>(values: readonly T[], value: unknown): value is T {
   return typeof value === 'string' && (values as readonly string[]).includes(value);
 }
-const isId = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
-const isDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const isId = (value: unknown): value is string => typeof value === 'string' && value.length === 40 && /^[a-f0-9]{40}$/.test(value);
+const isDigest = (value: unknown): value is string => typeof value === 'string' && value.length === 64 && /^[a-f0-9]{64}$/.test(value);
 const probability = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 1;
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -130,8 +131,10 @@ function verifiedReport(input: unknown, env: Env, now: number) {
   const ts = typeof r?.observed_at === 'string' ? Date.parse(r.observed_at) : NaN;
   if (!r || r.schema_version !== 1 || r.mode !== 'read_only' || r.revision !== env.GITHUB_SHA ||
       !Number.isFinite(ts) || ts > now + 120_000 || now - ts > MAX_REPORT_AGE_MS ||
-      !member(['pass','review','fail','incomplete'], r.status) ||
-      !Array.isArray(r.findings) || r.findings.length > 20_000 || !Array.isArray(r.checks) || r.checks.length > 100)
+      !member(['pass','review'], r.status) ||
+      !Array.isArray(r.findings) || r.findings.length > 20_000 || !Array.isArray(r.checks) || r.checks.length > 100 ||
+      r.findings.some(f=>['fail','unavailable'].includes(String(record(f)?.severity))) ||
+      r.checks.some(c=>record(c)?.status !== 'observed'))
     return undefined;
   return r as {findings: unknown[]; checks: unknown[]};
 }
@@ -227,12 +230,12 @@ function parseChoice(value: unknown) {
   const runnerUp = Math.max(...LABELS.filter(l=>l!==a.choice).map(l=>probabilities[l]));
   if (top < runnerUp) return undefined;
   return {choice:a.choice, probabilities, confidence:a.confidence,
-    advisory: a.choice !== 'insufficient' && top >= MIN_PROBABILITY && top-runnerUp >= MIN_MARGIN};
+    advisory: a.choice !== 'insufficient' && a.confidence >= MIN_PROBABILITY && top >= MIN_PROBABILITY && top-runnerUp >= MIN_MARGIN};
 }
 
 function priorDigests(input: unknown): Set<string> | undefined {
   if (input === undefined) return new Set();
-  if (!Array.isArray(input) || input.length > 3_000 || !input.every(isDigest)) return undefined;
+  if (!Array.isArray(input) || input.length > MAX_PRIOR_DIGESTS || !input.every(isDigest)) return undefined;
   return new Set(input);
 }
 
@@ -277,12 +280,19 @@ export async function runShadow(input: unknown, env: Env, read: Call = fetch, pr
     r.usage.input_tokens = usage.input_tokens;
   if (typeof usage?.neurons === 'number' && Number.isFinite(usage.neurons) && usage.neurons >= 0)
     r.usage.neurons = usage.neurons;
-  r.run_status = 'reviewed';
+  const parsedAnswers = candidates.map((_,i)=>parseChoice(answers['c'+(i+1)]));
+  // A malformed/partial batch must not authorize more provider calls or
+  // enter the successful history. Valid low-confidence answers still abstain.
+  const complete = Object.keys(answers).length === candidates.length && parsedAnswers.every(x=>x!==undefined);
+  r.run_status = complete ? 'reviewed' : 'invalid_response';
   candidates.forEach((c,i) => {
-    const parsed = parseChoice(answers['c'+(i+1)]);
-    if (parsed?.advisory) r.reviewed_digests.push(c.content_digest);
+    const parsed = parsedAnswers[i];
+    const advisory = complete && parsed?.advisory === true;
+    // A complete valid abstention was also reviewed; don't burn capacity on
+    // unchanged signals. It remains unresolved for human/independent review.
+    if (complete) r.reviewed_digests.push(c.content_digest);
     r.reviews.push({rule:c.rule,item_id:c.item_id,surfaces:c.surfaces,content_digest:c.content_digest,
-      status:parsed?.advisory?'advisory':'abstain',choice:parsed?.choice??null,
+      status:advisory?'advisory':'abstain',choice:parsed?.choice??null,
       probabilities:parsed?.probabilities??null,confidence:parsed?.confidence??null});
   });
   return r;
