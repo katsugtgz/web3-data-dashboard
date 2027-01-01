@@ -351,3 +351,31 @@ test('Exact zero-cost feed values do not force review',async()=>{
    expect(d.cards[0]).toMatchObject({group:'opportunities',feed_terms:{cost}});
  }
 });
+
+test('Equivalent explicit activity-price and fee-label constructions require review',async()=>{
+ for(const condition of [
+   'Price per draw: $5.',
+   'Draws are $5 each.',
+   'Entry fee: $5.',
+   'Participation costs $5.',
+   'A $5 entry fee applies.',
+   'Registration fee is 0.1 ETH.',
+   'The cost per spin is 5 USDT.',
+ ]){
+   const summary='Register for the reward. '+condition;
+   const d=await runDigest(context([{...row(),summary,cost:'Free'}]),env,ok);
+   expect(d.cards[0]).toMatchObject({group:'review',source_summary:summary,excerpt:condition});
+ }
+ for(const condition of [
+   'Reward pool: $500.',
+   'The token price is $5.',
+   'Free entries to win a $5 reward.',
+   'Entry fee: $0.',
+   'Registration fee is 0 ETH.',
+   'The entry fee is waived. A $5 reward is available.',
+ ]){
+   const summary='Register for the reward. '+condition;
+   const d=await runDigest(context([{...row(),summary,cost:'Free'}]),env,ok);
+   expect(d.cards[0]).toMatchObject({group:'opportunities',source_summary:summary});
+ }
+});

@@ -38,18 +38,25 @@ const risk = new Set(['negative','eligibility','cost','uncertain']);
 const currency=String.raw`(?:dollars?|usd|usdc|usdt|euros?|eur|pounds?|gbp|rupiah|idr|dai|eth|sol|btc|bnb|ton|sui|matic|arb|op|avax|ftm|near|apt|sei|tia|hype)`;
 const amount=String.raw`(?:[$€£]\s*\d+(?:[.,]\d+)?|(?:\d+(?:[.,]\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|fifty|hundred)\s+${currency}\b)`;
 const attempts=String.raw`(?:draws?|spins?|entries|entry|tickets?|attempts?)`;
-const chargeCondition=new RegExp(String.raw`\b(?:(?:fee|deposit|payment|purchase|biaya)(?:\s+of\s+${amount})?\s+(?:(?:is|are|may be)\s+)?(?:required|mandatory|needed|wajib)\b|(?:must|need to|required to|have to)\s+(?:pay|deposit|spend|purchase)\b|(?:pay|deposit|spend|purchase)\s+${amount}|${attempts}\s+costs?\s+${amount}|${attempts}\s+(?:for|at)\s+${amount}\s*(?:each\b|per\s+${attempts}\b))`,'gi');
-const possibleCharge=(p:string)=>[...p.matchAll(chargeCondition)].some(m=>
+const activity=String.raw`(?:${attempts}|participation|registration|access|membership)`;
+const fee=String.raw`(?:(?:entry|registration|participation|membership|access|gas|network|service|processing|transaction)\s+)?fee\b`;
+const label=String.raw`(?:${fee}|deposit\b|(?:price|cost)\s+per\s+${attempts}\b|(?:entry|participation|registration|access|membership)\s+(?:price|cost)\b)`;
+const zeroCost=new RegExp(String.raw`^(?:free(?:\s*mint)?|(?:no|zero) fee|[$€£]?0(?:[.,]0+)?(?:\s*${currency})?)$`,'i');
+const explicitlyFree=(p:string)=>zeroCost.test(p);
+const amountPattern=new RegExp(amount,'gi');
+const obligation=new RegExp(String.raw`\b(?:(?:fee|deposit|payment|purchase|biaya)(?:\s+of\s+${amount})?\s+(?:(?:is|are|may be)\s+)?(?:required|mandatory|needed|wajib)\b|(?:must|need to|required to|have to)\s+(?:pay|deposit|spend|purchase)\b)`,'gi');
+const pricedCondition=new RegExp(String.raw`(?:\b(?:pay|deposit|spend|purchase)\s+${amount}|\b${activity}\s+(?:costs?|is|are)\s+${amount}|\b${attempts}\s+(?:for|at)\s+${amount}\s*(?:each\b|per\s+${attempts}\b)|\b${label}\s*(?:(?:is|are|of|:)\s*)?${amount}|(?<!\w)${amount}\s+${fee}(?!\s+(?:rebate|refund|reimbursement|reward)\b))`,'gi');
+const unwaived=(p:string,m:RegExpMatchArray)=>
   // An immediate explicit waiver negates only its own match; another
   // positive obligation in the same sentence still triggers review.
-  !/\b(?:no|zero|without|not(?:\s+a)?)\s+$/i.test(p.slice(0,m.index)));
+  !/\b(?:no|zero|without|not(?:\s+a)?)\s+$/i.test(p.slice(0,m.index));
+const possibleCharge=(p:string)=>[...p.matchAll(obligation)].some(m=>unwaived(p,m))||
+  [...p.matchAll(pricedCondition)].some(m=>unwaived(p,m)&&[...m[0].matchAll(amountPattern)].some(a=>!explicitlyFree(a[0])));
 const tagsFor = (p: string):string[] => {
   const tags:string[]=features.filter(([,re]) => re.test(p)).map(([tag])=>tag);
   if(possibleCharge(p)&&!tags.includes('cost'))tags.push('cost');
   return tags;
 };
-const zeroCost=new RegExp(String.raw`^(?:free(?:\s*mint)?|(?:no|zero) fee|[$€£]?0(?:[.,]0+)?(?:\s*${currency})?)$`,'i');
-const explicitlyFree=(p:string)=>zeroCost.test(p);
 type Card = {id:string; title:string; source_summary:string; phrases:string[]; signals:string[][]; feed_terms:FeedTerms; omitted_feed_terms:FeedTermName[]; reviewRequired:boolean; digest:string};
 type Choice = {pick:number; group:Group};
 type Entry = { id:string; title:string; excerpt:string; source_summary:string; feed_terms:FeedTerms; omitted_feed_terms:FeedTermName[]; group:Group; selection:'ai'|'reused_ai'|'deterministic'; pick:number; digest:string };
