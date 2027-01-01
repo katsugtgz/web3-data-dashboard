@@ -144,6 +144,31 @@ describe('DropsDetailDialog', () => {
     expect(html.match(/drop-step-num/g)).toHaveLength(2);
   });
 
+  test('the drawer preserves all returned summary content and distinct long legacy steps', () => {
+    const prefix = 'Long instruction: ' + 'important condition '.repeat(12);
+    const summary = 'Cluster recap · ' + Array.from({ length: 7 }, (_, i) => 'Condition ' + (i + 1)).join(' · ');
+    const html = renderDropDialog({
+      ...RICH_ITEM, summary, steps: [prefix + 'FIRST END', prefix + 'SECOND END'],
+    });
+    expect(html).toContain('Condition 7');
+    expect(html).toContain('FIRST END');
+    expect(html).toContain('SECOND END');
+    expect(html.match(/drop-step-num/g)).toHaveLength(2);
+    expect(html).toContain('Collected steps');
+    expect(html).toContain('may be incomplete');
+  });
+
+  test('the drawer labels legacy cluster text and preserves long offer terms and full safe link paths', () => {
+    const cost = 'Eligibility: ' + 'prior deposit may be required; '.repeat(3) + 'check original conditions';
+    const url = 'https://app.acme.xyz/quest/' + 'long-path-'.repeat(9) + 'final';
+    const html = renderDropDialog({ ...RICH_ITEM, cost, links: [{ url, known: true }], summary: 'Stored excerpt…' });
+    expect(html).toContain('Stored excerpt…');
+    expect(html).toContain('Cluster summary');
+    expect(html).toContain('check original conditions');
+    expect(html).toContain(url);
+    expect(html).toContain('Source text unavailable');
+  });
+
   test('gives every link a verification badge and a safe external anchor', () => {
     const html = renderDropDialog(RICH_ITEM);
 

@@ -16,6 +16,7 @@ interface Props {
   saved: boolean;
   doneTasks: Set<string>;
   item: FeedItem | null;
+  dropsDetailsLive?: boolean;
   radarIndex: ReadonlyMap<string, Card>;
   profile: AgentProfile;
   logoIndex: import('../lib/visualAssets').ProjectLogoIndex;
@@ -42,6 +43,7 @@ export function DetailDrawers({
   saved,
   doneTasks,
   item,
+  dropsDetailsLive,
   radarIndex,
   profile,
   logoIndex,
@@ -68,6 +70,7 @@ export function DetailDrawers({
           <Suspense fallback={null}>
             <DropsDetailDialog
               item={item}
+              sourceDetailsLive={dropsDetailsLive}
               radarIndex={radarIndex}
               profile={profile}
               logoIndex={logoIndex}

@@ -1917,3 +1917,82 @@ dialog#contribution-dialog::backdrop {
   .recap-context-row { grid-template-columns: minmax(0, 1fr); }
   .recap-context-count { display: block; margin-inline-start: 0; }
 }
+
+/* Details: full text is available in the drawer, not re-clipped like a feed preview. */
+.drop-summary-heading,
+.drop-source-entry h4 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+.drop-source-evidence,
+.drop-source-entry,
+.drop-source-text,
+.drop-source-steps,
+.drop-source-ident {
+  min-width: 0;
+  max-width: 100%;
+}
+.drop-source-evidence,
+.drop-source-text,
+.drop-summary-heading {
+  flex-shrink: 0;
+}
+.drop-source-evidence .note,
+.dlg-summary .note {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.drop-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.drop-source-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element);
+  background: var(--color-background-body);
+}
+.drop-source-ident {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.drop-source-ident time {
+  flex-basis: 100%;
+}
+.drop-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.drop-source-text,
+.drop-source-step-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  unicode-bidi: plaintext;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+}
+.drop-source-text {
+  line-height: 1.6;
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+}
+.drop-source-steps h4 {
+  margin-bottom: 6px;
+}

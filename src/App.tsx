@@ -277,6 +277,7 @@ export default function App() {
         onCloseContribution={handleCloseContribution}
         detail={detail}
         dropsDetail={dropsDetail}
+        dropsDetailsLive={drops.isLiveApi}
         saved={detail ? isCardSaved(saved, detail) : false}
         doneTasks={doneTasks}
         radarIndex={radarIndex}
