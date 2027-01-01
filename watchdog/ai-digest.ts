@@ -77,7 +77,8 @@ function makeCard(row: unknown): Card|null {
   const priorOmitted=v.omitted_feed_terms;
   if(priorOmitted!==undefined&&(!Array.isArray(priorOmitted)||priorOmitted.length>feedTermNames.length||
     priorOmitted.some(name=>!feedTermNames.some(k=>k===name))))return null;
-  const omitted_feed_terms=feedTermNames.filter(name=>localOmitted.includes(name)||priorOmitted?.includes(name));
+  const omitted=new Set([...localOmitted,...(priorOmitted??[])]);
+  const omitted_feed_terms=feedTermNames.filter(name=>omitted.has(name));
   // Preserve the WHOLE bounded summary, not just terms our vocabulary knows.
   // Separately show observed normalized feed terms as claims, never facts.
   // Unusable provided fields, a nonfree/unknown cost field or a potential
