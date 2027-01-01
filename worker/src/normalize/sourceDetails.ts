@@ -64,8 +64,14 @@ function sourceDetail(item:FeedItem,ref:FeedSourceRef,row:SourceRow|undefined):F
   const ellipse=/(?:…|\.{3})\s*$/u.test(text);
   const lost=plain!==original.replace(/\r\n?/g,'\n');
   // Never degrade a cut fragment into a complete task. Preserve valid earlier lines.
-  const end=text.lastIndexOf('\n');
-  const parseable=limited || ellipse ? (end>=0 ? text.slice(0,end) : '') : text;
+  let parseable=text;
+  if(limited || ellipse){
+    // Historical captures may flatten line breaks. An explicit later marker
+    // also delimits the preceding, intact instruction; never fill the final one in.
+    const markers=[...text.matchAll(/(?:^|\s)(?:\d{1,2}[.)]|[•▪])\s+/gu)];
+    const end=Math.max(text.lastIndexOf('\n'),markers.at(-1)?.index??-1);
+    parseable=end>=0 ? text.slice(0,end) : '';
+  }
   const extracted=extractSourceSteps(parseable);
   const partial=limited || ellipse || lost || extracted.stepsTruncated;
   return {...ref,text,status:partial?'partial':'captured',steps:extracted.steps,

@@ -2,7 +2,7 @@
 
 ## Before the fix
 
-Bounded production check, 2027-01-01 ~20:03 WIB: first 800 unique feed IDs per sort (score and newest), not 1,600 independent observations. In the audited 800-card set, 98 previews ended in an ellipsis, 137 listed exactly four normalized actions, and 440 had no normalized actions. The 100-card fallback showed 9, 36 and 33 respectively. These indicators are not counts of confirmed lost original steps: a post may legitimately contain four steps or none.
+Production, 2027-01-01 from ~20:03 WIB: score-order cursor reached its natural end after ten pages: **962 unique public feed IDs**, no duplicate page entries. 118 previews ended in an ellipsis, 158 listed exactly four normalized actions, 537 had no normalized actions, 240 had no action links, and 210 had neither actions nor links. 18 displayed source numbering inconsistent with the structured count and were flagged for follow-up. These are overlapping indicators, not counts of confirmed lost original steps: a post may legitimately contain four steps or none. The 800-record newest-order cross-check is not another 800 independent cards. Pagination was live, not an atomic D1 export. The 100-card static fallback showed 9 ellipses, 36 four-action rows and 33 rows with no normalized actions.
 
 MMIX `c43cdc420e2d18a38623591890d16ec15f870345`: the stored preview enumerated seven actions and ended midword. Its four displayed actions were a cluster-level selection, not the seven source-specific instructions. Opening Details repeated the already shortened summary; removing CSS clamping could not restore the omitted content. [Public source reference](https://t.me/infomindao/42619) returned HTTP 403 from the audit runner; that is not an independent transcription of the original.
 

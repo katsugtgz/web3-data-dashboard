@@ -43,6 +43,29 @@ describe('read-only on-demand public source evidence',()=>{
     expect((await request(other)).status).toBe(404);
     expect((await request('zz')).status).toBe(404);
   });
+  test('partial single-line capture retains completed steps, not the final clipped instruction',async()=>{
+    seed(first,lines.slice(0,-1).join(' ')+' 7. Finish the evalu…');
+    const out=await (await request()).json() as FeedSourceDetailResponse;
+    expect(out.sources[0].status).toBe('partial');expect(out.sources[0].steps).toHaveLength(6);
+    expect(out.sources[0].stepsTruncated).toBe(true);expect(out.sources[0].text).toEndWith('evalu…');
+  });
+  test('withholds source secrets, injected markup, and raw gambling content on eligible cluster',async()=>{
+    seed();
+    for(const text of ['API key: synthetic-test-token-do-not-use', '<script>exampleMarkup()</script>', 'Join our betting casino']){
+      t.sqlite.query('UPDATE posts SET text=?').run(text);
+      const res=await request();expect(res.status).toBe(200);
+      const record=(await res.json() as FeedSourceDetailResponse).sources[0];
+      expect(record.status).toBe('unavailable');expect(record.text).toBeUndefined();
+    }
+  });
+  test('never emits split UTF-8 tails and withholds an unscannably large capture',async()=>{
+    seed(first,'🙂'.repeat(2200));const r=await request();
+    const evidence=(await r.json() as FeedSourceDetailResponse).sources[0];
+    expect(evidence.status).toBe('partial');expect(evidence.text).not.toContain('�');
+    expect(new TextEncoder().encode(evidence.text).length).toBeLessThanOrEqual(8192);
+    t.sqlite.query('UPDATE posts SET text=?').run('z'.repeat(32769));
+    expect((await (await request()).json() as FeedSourceDetailResponse).sources[0].status).toBe('unavailable');
+  });
   test('hidden public-policy cluster or display-only evidence never leaks raw',async()=>{
     seed();t.sqlite.exec("UPDATE clusters SET domain='polymarket.com'");
     expect((await request()).status).toBe(404);
