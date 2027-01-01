@@ -1,0 +1,20 @@
+docs/self-heal.md
+  h_cc1f32aec57e6b 3,8-9,31
+scripts/build-pages.test.ts
+  h_cc1f32aec57e6b 92-111
+shared/publicDrops.test.ts
+  h_cc1f32aec57e6b 1-45
+shared/publicDrops.ts
+  h_cc1f32aec57e6b 50-132,134,136-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c0ceec0926d5ddbedf6692b42b9c1838c81f30d4",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
