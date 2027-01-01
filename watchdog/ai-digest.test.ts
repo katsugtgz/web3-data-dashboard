@@ -7,7 +7,8 @@ import { runDigest,preview,LIMITS,MODEL } from './ai-digest';
 
 const now=Date.now(), revision='a'.repeat(40), token='mock_just_for_offline_fixture_only', account='b'.repeat(32);
 const env={GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'schedule',GITHUB_REF:'refs/heads/master',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:revision,GITHUB_REPOSITORY:'katsugtgz/web3-data-dashboard',RADAR_AI_SHADOW_ENABLED:'yes',RADAR_WORKERS_FREE_VERIFIED:'yes',RADAR_AI_BUDGET_ADMITTED:'yes',RADAR_CF_ACCOUNT_ID:account,RADAR_CF_AI_TOKEN:token};
-const row=(i=0)=>({id:createHash('sha1').update('local-index:'+i).digest('hex'),project:'Project '+i,summary:'The testnet launched. Register to complete tasks.',cost:'Original unverified cost',deadline:'Original deadline',rewardPool:'Original pool'});
+type ContextFixture={id:string;project:string;summary:string;cost?:string;deadline?:string;rewardPool?:string;omitted_feed_terms?:unknown};
+const row=(i=0):ContextFixture=>({id:createHash('sha1').update('local-index:'+i).digest('hex'),project:'Project '+i,summary:'The testnet launched. Register to complete tasks.',cost:'Free',deadline:'Original deadline',rewardPool:'Original pool'});
 const context=(cards=Array.from({length:3},(_,i)=>row(i)))=>({schema_version:1,revision,observed_at:new Date(now).toISOString(),audit_status:'review',cards});
 type Cases = Array<{i:number;groups:string[];picks:number[];phrases:string[][]}>;
 function read(init:RequestInit):Cases{return JSON.parse(JSON.parse(String(init.body)).messages[1].content);}
@@ -162,9 +163,10 @@ test('Local model-output validation cannot introduce facts, promote uncertainty,
    expect(d.status).toBe('invalid_response');expect(d.ai).toBe(0);expect(d.deterministic).toBe(2);
  }
 });
-test('Accepted response cannot omit sole important qualification; unknown usage remains unknown',async()=>{
- const d=await runDigest(context([{...row(),summary:'Register for rewards. A fee is required.'}]),env,ok);
- expect(d.ai).toBe(1);expect(d.cards[0]?.excerpt).toBe('A fee is required.');expect(d.receipts[0]?.neurons).toBeNull();
+test('A sole material fee condition needs no inference and remains visible in full context',async()=>{
+ const summary='Register for rewards. A fee is required.';
+ const d=await runDigest(context([{...row(),summary}]),env,never);
+ expect(d.ai).toBe(0);expect(d.calls).toBe(0);expect(d.cards[0]).toMatchObject({excerpt:'A fee is required.',source_summary:summary,group:'review'});
 });
 test('Quota or provider failure stops remaining calls; no raw error or misleading billing receipt',async()=>{
  const set=context(Array.from({length:100},(_,i)=>row(i)));
@@ -217,4 +219,120 @@ test('CLI creates actual offline human + machine artifacts without a token or fe
    expect(result.exitCode).toBe(0);expect(JSON.parse(await readFile(out,'utf8')).calls).toBe(0);expect(await readFile(p,'utf8')).toBe(source);
    expect(await readFile(join(dir,'digest.html'),'utf8')).toContain('Tanpa AI');
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('Every source-summary condition survives deterministic and every allowed AI excerpt',async()=>{
+ const summary='Only existing members are eligible. A deposit is required. Apply before Friday.';
+ const input=context([{...row(),summary,cost:'Deposit required',deadline:'Friday'}]);
+ const plain=await runDigest(input,{},never);
+ expect(plain.cards[0]).toMatchObject({source_summary:summary,group:'review',feed_terms:{cost:'Deposit required',deadline:'Friday'}});
+ expect(preview(plain)).toContain(summary);
+ for(const pick of [0,1]){
+   const d=await runDigest(input,env,async(_,init)=>{
+     expect(read(init)[0]?.groups).toEqual(['review']);
+     return answer([[0,pick,'review']]);
+   });
+   expect(d.ai).toBe(1);expect(d.cards[0]).toMatchObject({source_summary:summary,pick,group:'review'});
+   expect(preview(d)).toContain(summary);
+ }
+ const promoted=await runDigest(input,env,async()=>answer([[0,0,'opportunities']]));
+ expect(promoted.status).toBe('invalid_response');expect(promoted.ai).toBe(0);
+ expect(promoted.cards[0]).toMatchObject({source_summary:summary,group:'review'});
+});
+
+test('A priced-draw requirement is retained and reviewed even when the feed claims Free',async()=>{
+ const summary='Register for the reward. Complete three draws for ten dollars each.';
+ const input=context([{...row(),summary,cost:'Free',deadline:undefined}]);
+ const plain=await runDigest(input,env,never);
+ expect(plain.calls).toBe(0);expect(plain.cards[0]).toMatchObject({source_summary:summary,excerpt:'Complete three draws for ten dollars each.',group:'review',feed_terms:{cost:'Free'}});
+ const extra='Only existing members qualify. '+summary;
+ const d=await runDigest(context([{...input.cards[0]!,summary:extra}]),env,async(_,init)=>{
+   const c=read(init)[0]!;
+   expect(c.phrases[2]).toContain('cost');
+   expect(c.groups).toEqual(['review']);
+   return answer([[0,0,'review']]);
+ });
+ expect(d.ai).toBe(1);expect(d.cards[0]).toMatchObject({source_summary:extra,group:'review'});
+ expect(preview(d)).toContain(extra);
+});
+
+test('Unrelated rewards and free participation are not automatically cost restrictions',async()=>{
+ for(const summary of [
+   'Register for a free raffle. Win ten dollars for each correct answer.',
+   'Complete three free draws to win ten dollars each.',
+   'Register before Friday. Earn $10 in rewards.',
+   'Join the testnet. The project raised ten million dollars.',
+ ]){
+   const input=context([{...row(),summary,cost:'Free',deadline:undefined}]);
+   const d=await runDigest(input,env,async(_,init)=>{
+     expect(read(init)[0]?.groups).toContain('opportunities');
+     expect(read(init)[0]?.phrases.flat()).not.toContain('cost');
+     return answer(good(init));
+   });
+   expect(d.ai).toBe(1);expect(d.cards[0]).toMatchObject({source_summary:summary,group:'opportunities'});
+ }
+});
+
+test('Nonfree or undisplayable feed terms cannot be promoted and never reach the model as raw text',async()=>{
+ const summary='The testnet launched. Register for access.';
+ for(const [cost,deadline,terms,omitted] of [
+   ['5 USDC','Friday & Saturday',{cost:'5 USDC',deadline:'Friday & Saturday'},[]],
+   ['Free','https://invalid.example?code=bad',{cost:'Free'},['deadline']],
+   ['password blah','Friday',{deadline:'Friday'},['cost']],
+ ] as const){
+   const d=await runDigest(context([{...row(),summary,cost,deadline}]),env,async(_,init)=>{
+     const body=String(init.body);expect(body).not.toContain(cost);expect(body).not.toContain(deadline);
+     expect(read(init)[0]?.groups).toEqual(['review']);
+     return answer(good(init));
+   });
+   expect(d.ai).toBe(1);expect(d.cards[0]).toMatchObject({group:'review',source_summary:summary,feed_terms:terms,omitted_feed_terms:omitted});
+   expect(preview(d)).not.toContain('https://invalid.example');expect(preview(d)).not.toContain('password blah');
+   if(deadline.includes('&'))expect(preview(d)).toContain('Friday &amp; Saturday');
+ }
+});
+
+test('Cached editorial choices never carry stale terms, and v1 history is not reused under the new policy',async()=>{
+ const input=context([{...row(),cost:'Free',deadline:'Friday'}]);
+ const first=await runDigest(input,env,ok);
+ const p=structuredClone(first);
+ p.cards[0]!.source_summary='injected';p.cards[0]!.feed_terms={cost:'injected'};
+ const reused=await runDigest(input,env,never,p);
+ expect(reused.reused).toBe(1);expect(reused.cards[0]).toMatchObject({source_summary:input.cards[0]!.summary,feed_terms:{cost:'Free',deadline:'Friday'}});
+ const changed=await runDigest(context([{...input.cards[0]!,cost:'10 USDC'}]),env,ok,p);
+ expect(changed.reused).toBe(0);expect(changed.cards[0]).toMatchObject({group:'review',feed_terms:{cost:'10 USDC',deadline:'Friday'}});
+ const legacy=await runDigest(input,env,ok,{...p,policy:'extractive-card-editor-v1'});
+ expect(legacy.reused).toBe(0);expect(legacy.ai).toBe(1);
+});
+
+test('Collector omission flags are enforced and malformed flag arrays fail closed',async()=>{
+ const x={...row(),summary:'Register for access. Join before Friday.',cost:undefined,deadline:undefined,omitted_feed_terms:['cost']};
+ const d=await runDigest(context([x]),env,async(_,init)=>{
+   expect(read(init)[0]?.groups).toEqual(['review']);
+   return answer(good(init));
+ });
+ expect(d.ai).toBe(1);expect(d.cards[0]).toMatchObject({omitted_feed_terms:['cost'],feed_terms:{},group:'review'});
+ expect(preview(d)).toContain('tidak dapat ditampilkan');
+ const invalid=await runDigest(context([{...x,omitted_feed_terms:['https://invalid.example']}]),env,never);
+ expect(invalid.excluded).toBe(1);expect(invalid.calls).toBe(0);
+});
+
+test('Obvious waived fees and unrelated figures do not force Review, but concrete monetary requirement does',async()=>{
+ for(const summary of [
+   'Register for access. No deposit is required.',
+   'Register before Friday. No need to pay.',
+   'Apply before Friday. Only existing members qualify.',
+   'Complete free tasks. The reward pool is ten dollars.',
+ ]){
+   const d=await runDigest(context([{...row(),summary}]),env,ok);
+   expect(d.cards[0]).toMatchObject({source_summary:summary,group:'opportunities'});
+ }
+ for(const summary of [
+   'Register for the reward. Each draw costs $4.44.',
+   'A fee of $10 is required. Register before Friday.',
+   'No fee is required but a deposit is required. Apply before Friday.',
+   'Deposit 5 USDC. Apply before Friday.',
+ ]){
+   const d=await runDigest(context([{...row(),summary}]),env,ok);
+   expect(d.cards[0]).toMatchObject({source_summary:summary,group:'review'});
+ }
 });

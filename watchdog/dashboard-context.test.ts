@@ -20,3 +20,16 @@ test('uploaded context rejects rather than retains sensitive data in public sour
  const r=c.finish(report());
  expect(r.cards.map(x=>x.id)).toEqual(['safe']);
 });
+
+test('context carries safe names of omitted provided cost/deadline fields, never rejected raw values',()=>{
+ const c=collectDashboardContext();
+ c.observe({...item('both','Register for access.'),cost:'API token example',deadline:'https://example.test/deadline'});
+ c.observe({...item('one','Join the testnet.'),cost:'Free',deadline:'https://example.test/deadline'});
+ c.observe(item('absent','Learn more.'));
+ const r=c.finish(report());
+ expect(r.cards[0]).toMatchObject({omitted_feed_terms:['cost','deadline']});
+ expect(r.cards[1]).toMatchObject({cost:'Free',omitted_feed_terms:['deadline']});
+ expect(r.cards[2]).not.toHaveProperty('omitted_feed_terms');
+ expect(JSON.stringify(r)).not.toContain('API token example');
+ expect(JSON.stringify(r)).not.toContain('https://example.test');
+});
