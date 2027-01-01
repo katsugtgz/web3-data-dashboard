@@ -8,7 +8,7 @@ import type { FeedItem, FeedSourceDetail, FeedSourceDetailResponse, FeedSourceRe
 import { prepareFeedRender, type ClusterFeedRow, type FeedRenderContext } from './cluster';
 import { isMultiProjectRoundup } from './linkAttribution';
 import { isBlockedHost } from '../safety';
-import { extractSourceSteps } from './parse';
+import { completeStepPrefix, extractSourceSteps } from './parse';
 import { isRoundupPost } from './projectName';
 
 export const DETAIL_PATH = /^\/drops\/([a-f0-9]{40})\/sources\.json$/;
@@ -67,14 +67,7 @@ function sourceDetail(item:FeedItem,ref:FeedSourceRef,row:SourceRow|undefined):F
   const ellipse=/(?:…|\.{3})\s*$/u.test(text);
   const lost=plain!==original.replace(/\r\n?/g,'\n');
   // Never degrade a cut fragment into a complete task. Preserve valid earlier lines.
-  let parseable=text;
-  if(limited || ellipse){
-    // Historical captures may flatten line breaks. An explicit later marker
-    // also delimits the preceding, intact instruction; never fill the final one in.
-    const markers=[...text.matchAll(/(?:^|\s)(?:\d{1,2}[.)]|[•▪])\s+/gu)];
-    const end=Math.max(text.lastIndexOf('\n'),markers.at(-1)?.index??-1);
-    parseable=end>=0 ? text.slice(0,end) : '';
-  }
+  const parseable=limited || ellipse ? completeStepPrefix(text) : text;
   const extracted=extractSourceSteps(parseable);
   const partial=limited || ellipse || lost || extracted.stepsTruncated;
   return {...ref,text,status:partial?'partial':'captured',steps:extracted.steps,
