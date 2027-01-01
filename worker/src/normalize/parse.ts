@@ -832,6 +832,9 @@ const SOURCE_DETAIL_MARKER_RE =
 // Telegram uses colored circles as line-initial bullets, often without a
 // space before the action. Never match a colored icon mid-sentence.
 const SOURCE_DETAIL_CIRCLE_RE = /^[ \t]*[🟢🔵🟡🟠🔴🟣⚪⚫🟤]\uFE0F?[ \t]*/u;
+// Distinguish game marketing narrative from a source-authored build task.
+const SOURCE_DETAIL_BUILD_ACTION_RE = /^(?:please\s+)?build\b/i;
+const SOURCE_DETAIL_BUILD_PROMO_RE = /^(?:build|create|design) your own\b.*\band earn\b.*\bevery day you play[.!]?$/i;
 const SOURCE_DETAIL_RECURRING_ACTION_RE = /^(?:(?:daily|weekly|monthly)\s+)?check[ -]in\b/i;
 const SOURCE_DETAIL_HEADING_RE =
   /^(?:evaluation|evaluasi|reward(?:s|\s+pool)?|deadline|cost|notes?|source|requirements?|eligibility|link(?:s)?|official (?:announcement|link)|disclaimer)\s*:/i;
@@ -839,7 +842,7 @@ const SOURCE_DETAIL_HEADING_RE =
 // Recognize source-authored imperative UI actions and common Indonesian
 // equivalents without altering language, translating text, or inventing steps.
 const SOURCE_DETAIL_EXTRA_ACTION_RE =
-  /^(?:please\s+)?(?:build|click|tap|paste|enter|select|confirm|continue|check|read|navigate|scan|request|switch|type|copy|visit|activate|accept|choose|view|press|buka|klik|ketik|isi|masuk|gabung|ikuti|konek(?:si|sikan)?|hubungkan|sambung(?:kan)?|daftar|registrasi|klaim|cek|salin|tempel|masukkan|selesaikan|kerjakan|konfirmasi|verifikasi|kirim|lengkapi|unggah|pilih|bagikan|undang|kunjungi|jawab|ambil|buat|pakai|gunakan|aç|bağla|katıl|kaydol|tıkla|tamamla|abre|conecta|registra|selecciona|confirma|visita)(?=\s|$|[.,:;!?])/iu;
+  /^(?:please\s+)?(?:click|tap|paste|enter|select|confirm|continue|check|read|navigate|scan|request|switch|type|copy|visit|activate|accept|choose|view|press|buka|klik|ketik|isi|masuk|gabung|ikuti|konek(?:si|sikan)?|hubungkan|sambung(?:kan)?|daftar|registrasi|klaim|cek|salin|tempel|masukkan|selesaikan|kerjakan|konfirmasi|verifikasi|kirim|lengkapi|unggah|pilih|bagikan|undang|kunjungi|jawab|ambil|buat|pakai|gunakan|aç|bağla|katıl|kaydol|tıkla|tamamla|abre|conecta|registra|selecciona|confirma|visita)(?=\s|$|[.,:;!?])/iu;
 // Common CJK action prefixes; source strings themselves remain as authored.
 const SOURCE_DETAIL_CJK_ACTION_RE =
   /^(?:\u6253\u5f00|\u8fde\u63a5|\u9023\u63a5|\u7ed1\u5b9a|\u9ede\u64ca|\u70b9\u51fb|\u52a0\u5165|\u586b\u5199|\u5b8c\u6210|\u63d0\u4ea4|\u9886\u53d6|\u5173\u6ce8|\u8f6c\u53d1|\u6ce8\u518c|\u767b\u5f55|\u767b\u9304|\u8907\u88fd|\u590d\u5236)/u;
@@ -862,12 +865,12 @@ function sourceDetailAction(step: string, explicit: boolean): boolean {
   // Keep safe inline source links and exact wording for the display. The UI
   // must render the text as text, not HTML or executable/agent instructions.
   const action = stripEmoji(step).trim();
-  if (!action || SOURCE_DETAIL_HEADING_RE.test(action) || isDescriptiveActionHeading(action)) return false;
+  if (!action || SOURCE_DETAIL_HEADING_RE.test(action) || isDescriptiveActionHeading(action) || SOURCE_DETAIL_BUILD_PROMO_RE.test(action)) return false;
   if (unsafeSourceDetailStep(step)) return false;
   if (!explicit && SOURCE_DETAIL_GENERIC_RE.test(action)) return false;
   if (explicit && /^(?:done|selesai|finished)[.!]?$/i.test(action)) return true;
   return STEP_VERB_RE.test(action) || SOURCE_DETAIL_EXTRA_ACTION_RE.test(action) || SOURCE_DETAIL_CJK_ACTION_RE.test(action) ||
-    (explicit && SOURCE_DETAIL_RECURRING_ACTION_RE.test(action));
+    (explicit && (SOURCE_DETAIL_RECURRING_ACTION_RE.test(action) || SOURCE_DETAIL_BUILD_ACTION_RE.test(action)));
 }
 
 interface SourceDetailMarker {
@@ -983,25 +986,13 @@ export function extractSourceSteps(text: string): { steps: string[]; stepsTrunca
   const plain: string[] = [];
   let continuation = -1;
   let explicitTaskIntent = false;
-  const lines = text.split(/\r?\n/);
-  // An intact colored-bullet action list is stronger evidence than a lone
-  // promotional arrow line (e.g. a game description). Mixed numbered/bullet
-  // lists and genuine inline arrow sequences still retain their own markers.
-  let consecutiveCircleActions = 0;
-  let hasCircleChecklist = false;
-  let beforeCircleChecklist = true;
-  for (const line of lines) {
-    const circle = SOURCE_DETAIL_CIRCLE_RE.exec(line);
-    if (circle && sourceDetailAction(normalizeSourceDetailStep(line.slice(circle[0].length)), true)) {
-      if (++consecutiveCircleActions >= 2) hasCircleChecklist = true;
-    } else if (line.trim()) consecutiveCircleActions = 0;
-  }
-  for (const line of lines) {
+  for (const line of text.split(/\r?\n/)) {
     const markers = sourceDetailMarkers(line);
-    if (SOURCE_DETAIL_CIRCLE_RE.test(line)) beforeCircleChecklist = false;
-    const arrowIntro = markers.length === 1 && markers[0].arrow && !line.slice(0, markers[0].index).trim() &&
-      /^(?:build|create|design) your own\b.*\band earn\b.*\bevery day you play[.!]?$/i.test(normalizeSourceDetailStep(line.slice(markers[0].end)));
-    if (hasCircleChecklist && beforeCircleChecklist && arrowIntro) {
+    // A single leading arrow can decorate promo prose rather than mark an
+    // action. Reject the observed marketing pattern independently of any
+    // other checklist; genuine explicit build actions remain eligible.
+    if (markers.length === 1 && markers[0].arrow && !line.slice(0, markers[0].index).trim() &&
+        SOURCE_DETAIL_BUILD_PROMO_RE.test(normalizeSourceDetailStep(line.slice(markers[0].end)))) {
       continuation = -1;
       continue;
     }

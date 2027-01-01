@@ -281,3 +281,15 @@ describe('captured Telegram emoji action lists', () => {
     });
   });
 });
+
+test('standalone build marketing narrative is not a checklist, with or without arrow', () => {
+  const promo = 'Build your own hillside retreat, welcome guests and earn hub points every day you play.';
+  expect(extractSourceSteps('➡️' + promo)).toEqual({ steps: [], stepsTruncated: false });
+  expect(extractSourceSteps(promo)).toEqual({ steps: [], stepsTruncated: false });
+  expect(extractSourceSteps('➡️' + promo + '\n1. Connect wallet\n2. Build a dApp on testnet')).toEqual({
+    steps: ['Connect wallet', 'Build a dApp on testnet'], stepsTruncated: false,
+  });
+  expect(extractSourceSteps('🟢Build a dApp on testnet\n🟢Complete quest')).toEqual({
+    steps: ['Build a dApp on testnet', 'Complete quest'], stepsTruncated: false,
+  });
+});
