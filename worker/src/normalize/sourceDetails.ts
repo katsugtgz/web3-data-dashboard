@@ -23,7 +23,7 @@ const missing = (ref: FeedSourceRef, reason:string):FeedSourceDetail =>
   ({...ref, status:'unavailable', steps:[], stepsTruncated:false, reason});
 
 function publicReference(ref: FeedSourceRef): boolean {
-  if (ref.handle.length>256 || ref.postUrl.length>2048 || isGamblingSourceHandle(ref.handle)) return false;
+  if (ref.handle.length>256 || ref.postUrl.length>2048 || isGamblingSourceHandle(ref.handle) || SENSITIVE.test(policyText(ref.handle+' '+ref.postUrl))) return false;
   let u:URL;
   try { u=new URL(ref.postUrl); } catch { return false; }
   if (u.protocol!=='https:' || u.port || u.username || u.password) return false;

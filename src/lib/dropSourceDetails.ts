@@ -12,11 +12,11 @@ const PARTIAL_REASONS = {
   'display-size-limit': 'Captured text exceeds the display size limit.',
   'capture-ends-in-ellipsis': 'The stored capture ends in an ellipsis; no missing text was inferred.',
   'unsafe-controls-removed': 'Unsafe control characters were removed from the capture.',
-  'step-list-limit': 'Some source actions exceed the extraction limits.',
+  'step-list-limit': 'Some marked rows could not be shown as source actions.',
 } as const;
 const UNAVAILABLE_REASONS = {
   'source-unavailable': 'No matching public capture is available.',
-  'scan-budget-limit': 'This source was not captured in the bounded evidence read.',
+  'scan-budget-limit': 'This source was not read because this card reached its evidence size limit.',
   'empty-or-over-limit': 'The capture is empty or exceeds safe size limits.',
   'unverified-source': 'The capture could not be matched to verified source evidence.',
   'source-policy': 'The capture is withheld by publication policy.',
