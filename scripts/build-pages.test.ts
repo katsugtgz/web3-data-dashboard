@@ -89,6 +89,26 @@ describe('build-pages snapshot validation', () => {
     expect(prior.items[0]).toEqual(packPaidDrawItem);
   });
 
+  test('exact duplicate auto-repair is shared by live selection, fallback and emitted Pages JSON', async () => {
+    const a = { ...controlItem, id: 'repair-control-a' }, b = { ...controlItem, id: 'repair-control-b' };
+    const duplicate = structuredClone(a);
+    const input = { generatedAt: 123, items: [a, b, duplicate] };
+    const live = await selectFeedOutput(input, 1, async () => null);
+    const prior = await selectFeedOutput({ generatedAt: 456, items: [] }, 0, async () => input);
+    expect(live.items).toEqual([a,b]);
+    expect(prior.items).toEqual([a,b]);
+    expect(prior.generatedAt).toBe(123);
+    expect(input.items).toHaveLength(3);
+    const src = await makeTempDir(), dest = await makeTempDir();
+    await seedValidSnapshots(src);
+    const raw = JSON.stringify(input);
+    await writeFile(join(src, 'feed.json'), raw);
+    await copyAndValidateSnapshots(src,dest);
+    const emitted = await Bun.file(join(dest,'feed.json')).json() as FeedResponse;
+    expect(emitted.items).toEqual([a,b]);
+    expect(await Bun.file(join(src,'feed.json')).text()).toBe(raw);
+  });
+
   test('a live response containing only paid-draw Pack falls back instead of suppressing safe prior data', async () => {
     const prior: FeedResponse = { generatedAt: 100, items: legitimatePackControls };
     expect(await selectFeedOutput({ generatedAt: 200, items: [packPaidDrawItem] }, 1, async () => prior)).toEqual(prior);
