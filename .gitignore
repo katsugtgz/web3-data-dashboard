@@ -18,3 +18,6 @@ __pycache__/
 
 # Transient scratch produced by Bun standalone compilation
 .*.bun-build
+
+# Local watchdog evidence
+watchdog-output/
