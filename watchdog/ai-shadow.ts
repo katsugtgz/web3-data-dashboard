@@ -3,7 +3,7 @@ import { mkdir, open, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 export const MODEL = '@cf/cloudflare/clef-flash';
-export const POLICY_VERSION = 'radar-watchdog-clef-shadow-v1';
+export const POLICY_VERSION = 'radar-watchdog-clef-shadow-v2';
 export const MAX_CANDIDATES = 10;
 export const MAX_REQUEST_BYTES = 6_000;
 // Official model context: cloud model docs list 24,576 tokens, not rounded 24K.
@@ -88,7 +88,7 @@ type Candidate = {
   content_digest: string;
   // Separate surface projections preserve differences instead of combining an
   // isolated qualifier from one surface with an allegation from another.
-  signals: Signal[][];
+  signals: { surface: Surface; signals: Signal[] }[];
 };
 
 type Question = {
@@ -98,7 +98,7 @@ type Question = {
 };
 type Batch = {
   model: 'clef-flash';
-  state: { cases: Record<string, { rule: Rule; evidence_signals: Signal[][] }> };
+  state: { cases: Record<string, { rule: Rule; evidence_signals: Candidate['signals'] }> };
   questions: Record<string, Question>;
 };
 type Review = {
@@ -144,30 +144,35 @@ function select(report: {findings: unknown[]; checks: unknown[]}, prior: Readonl
     member(FEED_SURFACES, c.surface) && isDigest(c.sha256)).map(c => c?.surface));
   const findings = report.findings.map(record);
   const excludedIds = new Set(findings.filter(f => f?.severity === 'fail' && isId(f.key)).map(f => f?.key));
-  const groups = new Map<string, {rule: Rule; item_id: string; surfaces: Set<Surface>; signals: Map<string, Signal[]>}>();
+  const staleSurfaces = new Set(findings.filter(f=>f?.rule==='stale_data' && member(FEED_SURFACES,f.surface)).map(f=>f?.surface));
+  const groups = new Map<string, {rule: Rule; item_id: string; signals: Map<Surface, Signal[]>; conflict: boolean}>();
   for (const f of findings) {
     if (f?.severity !== 'review' || !member(RULES, f.rule) || !member(FEED_SURFACES, f.surface) ||
-        !observed.has(f.surface) || !isId(f.key) || excludedIds.has(f.key)) continue;
+        !observed.has(f.surface) || staleSurfaces.has(f.surface) || !isId(f.key) || excludedIds.has(f.key)) continue;
     const signals = projectEvidence(f.rule, f.evidence);
     if (!signals) continue;
     const groupKey = f.rule + ':' + f.key;
     let group = groups.get(groupKey);
     if (!group) {
-      group = { rule:f.rule, item_id:f.key, surfaces:new Set(), signals:new Map() };
+      group = { rule:f.rule, item_id:f.key, signals:new Map(), conflict:false };
       groups.set(groupKey, group);
     }
-    group.surfaces.add(f.surface);
-    group.signals.set(JSON.stringify(signals), signals);
+    const priorSurface=group.signals.get(f.surface);
+    if(priorSurface && JSON.stringify(priorSurface)!==JSON.stringify(signals)) group.conflict=true;
+    group.signals.set(f.surface, signals);
   }
   const candidates: Candidate[] = [];
   for (const key of [...groups.keys()].sort()) {
     const group = groups.get(key)!;
-    const signals = [...group.signals.keys()].sort().slice(0, FEED_SURFACES.length)
-      .map(k => group.signals.get(k)!);
-    const content_digest = hash(JSON.stringify([POLICY_VERSION, MODEL, key, signals]));
+    if(group.conflict) continue;
+    const surfaces = FEED_SURFACES.filter(s => group.signals.has(s));
+    const signals = surfaces.map(surface=>({surface,signals:group.signals.get(surface)!}));
+    // Surface names preserve provenance, but identical signal sets are the
+    // same model evidence even when a bounded scan later finds another copy.
+    const contentSignals = [...new Set(signals.map(x=>JSON.stringify(x.signals)))].sort();
+    const content_digest = hash(JSON.stringify([POLICY_VERSION, MODEL, key, contentSignals]));
     if (prior.has(content_digest)) continue;
-    candidates.push({rule:group.rule,item_id:group.item_id,
-      surfaces:FEED_SURFACES.filter(s => group.surfaces.has(s)),signals,content_digest});
+    candidates.push({rule:group.rule,item_id:group.item_id,surfaces,signals,content_digest});
     if (candidates.length >= MAX_CANDIDATES) break;
   }
   return candidates;
@@ -181,7 +186,7 @@ function buildBatch(candidates: Candidate[]): string {
     batch.state.cases[q] = {rule:c.rule,evidence_signals:c.signals};
     batch.questions[q] = {
       type:'choice',
-      instructions:`Assess case ${q} only. Each list is one surface. No cross-surface inference or invented facts.`,
+      instructions:`Assess case ${q} only. Surface labels are provenance only. Each signal list is separate evidence. Do not merge qualifiers between surfaces or invent facts.`,
       criteria:{
         concern_supported: c.rule === 'free_fee_conflict'
           ? 'Current entry requires payment despite a free label.'

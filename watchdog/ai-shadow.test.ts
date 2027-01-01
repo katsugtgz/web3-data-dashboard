@@ -76,7 +76,7 @@ describe('isolated Clef watchdog shadow',()=>{
           expect(body).not.toContain(secret);
         const batch = JSON.parse(body);
         expect(Object.keys(batch.questions)).toEqual(['c1']);
-        expect(batch.state.cases.c1.evidence_signals).toEqual([['explicit_usd_fee_clause','reward_language','published_cost_label_free']]);
+        expect(batch.state.cases.c1.evidence_signals).toEqual(['live:feed:score','live:feed:new','snapshot:feed'].map(surface=>({surface,signals:['explicit_usd_fee_clause','reward_language','published_cost_label_free']})));
         return new Response(payload({c1:answer()},{input_tokens:123}));
       },undefined,now);
     expect(calls).toBe(1);
@@ -110,6 +110,25 @@ describe('isolated Clef watchdog shadow',()=>{
     expect(calls).toBe(0);
   });
 
+  test('stale snapshot findings suppress otherwise qualifying fee candidates on that surface',async()=>{
+    const cases=[finding(id(1),'snapshot:feed'),{rule:'stale_data',surface:'snapshot:feed',severity:'review',key:'drops',evidence:{age_minutes:2000}}];
+    let calls=0;
+    const r=await runShadow(report(cases),gates,async()=>{calls++;return new Response('');},undefined,now);
+    expect(r.run_status).toBe('no_candidates');expect(calls).toBe(0);
+  });
+  test('opposing surface evidence is labeled without merging signals or leaking raw source text',async()=>{
+    const cases=[finding(id(1),'snapshot:feed','free_fee_conflict','Entry fee: $7, but no purchase required.'),
+      finding(id(1),'live:feed:score','free_fee_conflict','Entry fee: $7. This offer includes a reward.')];
+    const r=await runShadow(report(cases),gates,async(_,opts)=>{
+      const state=JSON.parse(String(opts.body)).state.cases.c1;
+      expect(state.evidence_signals.map((x:{surface:string})=>x.surface)).toEqual(['live:feed:score','snapshot:feed']);
+      expect(state.evidence_signals[0].signals).not.toContain('payment_negation_language');
+      expect(state.evidence_signals[1].signals).toContain('payment_negation_language');
+      expect(String(opts.body)).not.toContain('$7');
+      return new Response(payload({c1:answer()}));
+    },undefined,now);
+    expect(r.run_status).toBe('reviewed');
+  });
   test('prior content digests dedup across current surfaces; changed safe evidence may be reconsidered',async()=>{
     const first = await runShadow(report(),gates,read(),undefined,now);
     const prior = first.reviewed_digests;
