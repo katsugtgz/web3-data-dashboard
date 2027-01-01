@@ -93,14 +93,14 @@ for (const storage of ['re-rendered D1','same-revision stored JSON','pre-read-mo
       for (const sort of ['new', 'score']) {
         const first = new URL('https://radar.test/feed.json');
         first.search = new URLSearchParams({sort, limit: '1', risk: 'exclude'}).toString();
-        const res = await worker.fetch(new Request(first), env, ctx);
+        const res = await worker.fetch(new Request(first.href), env, ctx);
         expect(res.status).toBe(200);
         const page = await res.json() as FeedResponse;
         expect(page.items.map(i => i.id)).toEqual([quest.id]);
         expect(page.cursor).toBeTruthy();
 
         first.searchParams.set('cursor', page.cursor!);
-        const next = await worker.fetch(new Request(first), env, ctx);
+        const next = await worker.fetch(new Request(first.href), env, ctx);
         expect(next.status).toBe(200);
         expect((await next.json() as FeedResponse).items.map(i => i.id)).toEqual([raffle.id]);
       }
@@ -134,7 +134,7 @@ test('stale edge body and ETag from the previous publication policy are not reus
     async put(key: Request, value: Response) { store.set(key.url, value); },
   }};
   try {
-    const res = await worker.fetch(new Request(request, {headers: {'If-None-Match': oldEtag}}), {DB: db}, ctx);
+    const res = await worker.fetch(new Request(request.href, {headers: {'If-None-Match': oldEtag}}), {DB: db}, ctx);
     await Promise.all(pending.splice(0));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({generatedAt: 0, items: []});
