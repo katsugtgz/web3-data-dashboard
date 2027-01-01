@@ -167,3 +167,66 @@ describe('read-only watchdog',()=>{
     expect(shape.allOf?.some(x=>x.if.properties.status.const==='observed'&&x.then.required.includes('sha256'))).toBe(true);
   });
 });
+
+test('MMIX legacy truncation and explicit visible step count are review candidates, not a source completeness claim',async()=>{
+  const mmix=(await import('./fixtures/mmix-2027-01-01.json')).default;
+  const observed={...mmix,firstSeen:now-2000,lastSeen:now-1000};
+  const r=await audit(mock(u=>u.pathname.endsWith('/feed.json')?{generatedAt:now-1,items:[observed]}:undefined),now);
+  expect(r.findings.filter(f=>f.rule==='feed_fidelity_review')).toHaveLength(3);
+  expect(r.findings.find(f=>f.rule==='feed_fidelity_review')?.evidence).toMatchObject({visible_ordered_steps:7,extracted_steps:4,source_coverage:'unknown',issues:['summary_tail_ellipsis','summary_ordered_step_gap']});
+  expect(r.metrics['live:feed:score']).toMatchObject({source_detail_unknown:1,legacy_four_step_rows:1,visible_step_gap_rows:1,summary_ellipsis_rows:1});
+  expect(r.status).toBe('review');
+  expect(r.checks).toHaveLength(12);
+});
+test('same ID differing material terms across sorts is review-only and excluded from shadow context',async()=>{
+  const {collectDashboardContext}=await import('./dashboard-context');
+  for(const inverted of [false,true]){
+    const ctx=collectDashboardContext();
+    const r=await audit(mock(u=>{
+      if(!u.pathname.endsWith('/feed.json'))return undefined;
+      const isNew=u.searchParams.get('sort')==='new';
+      const row=(isNew!==inverted)?{...good,cost:'Required deposit $5'}:good;
+      return {generatedAt:now-1,items:[row,{...good,id:'unaffected',score:isNew?0.2:0.8}]};
+    }),now,'test',ctx.observe);
+    const conflicts=r.findings.filter(f=>f.rule==='cross_sort_material_conflict');
+    expect(conflicts).toEqual([expect.objectContaining({surface:'live:feed:cross-sort',key:'good',severity:'review',evidence:expect.objectContaining({fields:['cost']})})]);
+    expect(JSON.stringify(conflicts)).not.toContain('Required deposit $5');
+    expect(ctx.finish(r).cards.map(x=>x.id)).toEqual(['unaffected']);
+    expect(r.metrics['live:feed:cross-sort']).toMatchObject({score_unique:2,new_unique:2,overlap:2,agree:1,material_conflicts:1,comparison_coverage:'complete'});
+    expect(r.status).toBe('review');
+  }
+});
+test('when one sort is unavailable, unpaired rows are explicitly unknown rather than discrepant or agreed',async()=>{
+  const r=await audit(mock(u=>{
+    if(u.searchParams.get('sort')==='new')throw new Error('timeout');
+    return undefined;
+  }),now);
+  expect(r.status).toBe('incomplete');
+  expect(r.metrics['live:feed:cross-sort']).toMatchObject({overlap:0,agree:0,material_conflicts:0,score_only:1,new_only:0,comparison_coverage:'unavailable'});
+  expect(r.findings.some(f=>f.rule==='cross_sort_material_conflict')).toBe(false);
+});
+test('known public-drop noise predicate recurrence is a review candidate, not an automated data action',async()=>{
+  const noise={...good,id:'noise',project:'Fixture',summary:'Unrelated, reviewed chatter',links:[],sources:[{platform:'telegram',handle:'airdropfind',postUrl:'https://t.me/airdropfind/130117',postedAt:now-1}],sourceCount:1};
+  const r=await audit(mock(u=>u.pathname.endsWith('/feed.json')?{generatedAt:now-1,items:[good,noise]}:undefined),now);
+  expect(r.findings.filter(f=>f.rule==='public_drop_noise_candidate')).toHaveLength(3);
+  expect(r.findings.filter(f=>f.rule==='public_drop_noise_candidate').every(f=>f.key==='noise'&&f.severity==='review')).toBe(true);
+});
+
+test('optional exact displayed-source evidence is audited without new requests, raw source exposure or source actions',async()=>{
+  const ref={platform:'telegram',handle:'fixture',postUrl:'https://t.me/fixture/7',postedAt:now-1000};
+  const candidate={...good,id:'detail-gap',summary:'A testnet registration is open.',sources:[ref],sourceCount:1,steps:['Open Website','Connect your X']};
+  const details={schemaVersion:1,id:candidate.id,scope:'displayed-public-references',sources:[{
+    ...ref,status:'captured',text:'1. Open Website\n2. Connect your X\n3. Complete the survey\n4. Submit an address',steps:['Open Website','Connect your X'],stepsTruncated:false,
+  }]};
+  const priorRead=mock(u=>u.pathname.endsWith('/feed.json')?{generatedAt:now-1,items:[candidate]}:undefined);
+  const paths:string[]=[];
+  const r=await audit((url,format)=>{paths.push(url.pathname);return priorRead(url,format);},now,'test',undefined,new Map([[candidate.id,details]]));
+  expect(paths).toHaveLength(12);
+  expect(paths.some(path=>path.includes('/drops/'))).toBe(false);
+  expect(r.findings.filter(f=>f.rule==='feed_fidelity_review')).toHaveLength(3);
+  const f=r.findings.find(f=>f.rule==='feed_fidelity_review');
+  expect(f?.evidence).toMatchObject({source_coverage:'captured_displayed_refs',issues:['captured_ordered_step_gap'],
+    source_counts:[expect.objectContaining({ordered_steps:4,extracted_steps:2})]});
+  expect(JSON.stringify(f)).not.toContain('Submit an address');
+  expect(JSON.stringify(f)).not.toContain(ref.postUrl);
+});

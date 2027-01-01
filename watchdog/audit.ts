@@ -6,6 +6,8 @@ import { countPublishers } from '../shared/publishers';
 import { filterPublicMarkets } from '../shared/publicMarkets';
 import type { AirdropFeed, FeedItem, MarketsResponse } from '../shared/types';
 import { publicFeedItem, publicCard, publicTge } from './public-shape';
+import { isPublicDropNoise } from '../shared/dropNoise';
+import { collectCrossSortMaterial, inspectCardFidelity } from './card-quality';
 
 export const SITE = 'https://katsugtgz.github.io/web3-data-dashboard/';
 export const WORKER = 'https://web3-radar.naufalmahdi0902.workers.dev/';
@@ -72,11 +74,16 @@ export async function readPublic(url: URL, format: 'json' | 'html') {
   return {value:format === 'json' ? JSON.parse(body.toString('utf8')) : body.toString('utf8'), bytes:size, sha256:digest(body)};
 }
 
-export async function audit(read: Read = readPublic, now = Date.now(), revision = 'unknown', observeItem?: (item:FeedItem)=>void): Promise<Report> {
+// Optional exact public details payloads may be passed from a separately bounded
+// targeted audit. The default scheduled observer does not fetch source details.
+export async function audit(read: Read = readPublic, now = Date.now(), revision = 'unknown', observeItem?: (item:FeedItem)=>void, sourceDetails?: ReadonlyMap<string,unknown>): Promise<Report> {
+  const crossSort=collectCrossSortMaterial();
   const report: Report = {schema_version:1,observed_at:new Date(now).toISOString(),revision,mode:'read_only',status:'pass',findings:[],checks:[],metrics:{},
     limitations:['Bounded live score/new scans: at most 800 rows per sort; overlap possible; not the entire database.',
       'Policy matches and observed contradictions are not independent verification of every source claim. Source text is untrusted data.',
       'Source counts represent independent publishers, not post count; public evidence may be truncated.',
+      'Fidelity markers are review candidates, not authoritative source instructions. Legacy source completeness is unknown; supplied evidence covers only exact displayed source refs. No source-detail requests are made by the default audit.',
+      'Cross-sort agreement covers observed overlapping IDs only; missing counterparts, unavailable surfaces and bounded continuation are not evidence of agreement or failure.',
       'UI checks verify served HTML, configured origin and CORS, not rendered clicks or layout. No authenticated or direct database access.',
       'Timestamped snapshot feeds use the daily publication budget, not the live market SLA; the sources registry has no publication timestamp.',
       'Public GETs perform no direct writes; Worker read-through feed cache maintenance may update its stored read model.']};
@@ -100,6 +107,7 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
   const metric=(surface:string,key:string,value:number|string|boolean|null)=>{
     (report.metrics[surface]??={})[stableKey(key,'metric')]=value;
   };
+  const inc=(surface:string,key:string,amount:number)=>metric(surface,key,Number(report.metrics[surface]?.[key]??0)+amount);
   const age = (surface:string,key:string,at:unknown,failed=false,snapshot=false) => {
     metric(surface,key+':age_minutes',stamp(at,now)?Math.max(0,Math.floor((now-(at as number))/60_000)):null);
     if (!stamp(at,now)) { add('invalid_timestamp',surface,'fail',key,{timestamp:finite(at)?at:null});return; }
@@ -114,6 +122,23 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       const id=stableKey(item.id,'item');
       if (seen.has(id)) add('duplicate_feed_id',surface,'review',id);
       seen.add(id);
+      if(surface==='live:feed:score'||surface==='live:feed:new')crossSort.observe(surface==='live:feed:score'?'score':'new',item);
+      const fidelity=inspectCardFidelity(item,sourceDetails?.get(item.id));
+      inc(surface,'fidelity_observations',1);
+      for(const coverage of ['unknown','partial','unavailable','captured_displayed_refs'] as const)
+        inc(surface,'source_detail_'+coverage,Number(fidelity.sourceCoverage===coverage));
+      inc(surface,'legacy_four_step_rows',Number(fidelity.fourStepRows));
+      inc(surface,'summary_ellipsis_rows',Number(fidelity.summaryTailEllipsis));
+      inc(surface,'step_ellipsis_rows',Number(fidelity.stepTailEllipsisCount>0));
+      inc(surface,'term_ellipsis_rows',Number(fidelity.termTailEllipsis.length>0));
+      inc(surface,'visible_step_gap_rows',Number(fidelity.issues.includes('summary_ordered_step_gap')));
+      inc(surface,'captured_step_gap_rows',Number(fidelity.issues.includes('captured_ordered_step_gap')));
+      if(fidelity.issues.length)add('feed_fidelity_review',surface,'review',id,{
+        issues:fidelity.issues,source_coverage:fidelity.sourceCoverage,visible_ordered_steps:fidelity.visibleOrderedSteps,
+        extracted_steps:fidelity.extractedSteps,step_ellipsis_count:fidelity.stepTailEllipsisCount,term_ellipsis_fields:fidelity.termTailEllipsis,source_counts:fidelity.sourceCounts,untrusted_source_text:true,
+      });
+      const noise=isPublicDropNoise(item);
+      if(noise)add('public_drop_noise_candidate',surface,'review',id,{policy:'public_drop_noise',untrusted_source_text:true});
       const prohibited=item.id===KNOWN_BAD || isGamblingFeedItem(item);
       if (prohibited) add('excluded_content',surface,'fail',id,{
         regression_fixture:item.id===KNOWN_BAD, project:text(item.project), summary_excerpt:text(item.summary,240), cost:text(item.cost),
@@ -122,7 +147,7 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       if (REVIEW_IDS.has(item.id)) add('historical_policy_review',surface,'review',id,{project:text(item.project),summary_excerpt:text(item.summary,240),cost:text(item.cost),untrusted_source_text:true});
       else if(!prohibited && /\b(?:prediction markets?|tradable (?:yes|no) (?:and|&) (?:yes|no)|gacha (?:raffle|waitlist)|paid (?:draws?|raffles?))\b/i.test([item.summary,...(item.steps??[])].join(' ')))
         add('policy_candidate',surface,'review',id,{project:text(item.project),summary_excerpt:text(item.summary,240),cost:text(item.cost),untrusted_source_text:true});
-      if(surface.startsWith('live:feed:')&&item.risk?.level==='ok'&&!prohibited&&!REVIEW_IDS.has(item.id))observeItem?.(item);
+      if(surface.startsWith('live:feed:')&&item.risk?.level==='ok'&&!prohibited&&!noise&&!fidelity.issues.length&&!REVIEW_IDS.has(item.id))observeItem?.(item);
       const knownPublishers=countPublishers(item.sources.map(s=>s.platform+':'+s.handle));
       if (!Number.isInteger(item.sourceCount)||item.sourceCount<knownPublishers)
         add('publisher_count_inconsistent',surface,'review',id,{declared:item.sourceCount,visible_publisher_lower_bound:knownPublishers});
@@ -210,6 +235,21 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
     metric('live:health','ready',body.ready===true);metric('live:health','ok',body.ok===true);return Object.keys(snap).length;
   });
   for(const sort of ['score','new'] as const)await scan(sort);
+  const cross=crossSort.finish(),crossSurface='live:feed:cross-sort';
+  const sortChecks=report.checks.filter(c=>c.surface==='live:feed:score'||c.surface==='live:feed:new');
+  const coverage=sortChecks.length!==2||sortChecks.some(c=>c.status!=='observed')?'unavailable':sortChecks.every(c=>c.complete===true)?'complete':'bounded';
+  for(const [key,value] of Object.entries({score_unique:cross.scoreUnique,new_unique:cross.newUnique,overlap:cross.overlap,agree:cross.agree,
+    material_conflicts:cross.conflicts.length,score_only:cross.scoreOnly,new_only:cross.newOnly,comparison_coverage:coverage}))
+    metric(crossSurface,key,value);
+  const observation=(surface:string)=>{
+    const check=sortChecks.find(c=>c.surface===surface);
+    return {status:check?.status??'unavailable',complete:check?.complete??false,
+      sha256:check?.sha256??null,newest_content_at:check?.newest_content_at??null};
+  };
+  for(const conflict of cross.conflicts)add('cross_sort_material_conflict',crossSurface,'review',stableKey(conflict.id,'item'),{
+    fields:conflict.fields,score_digests:conflict.score_digests,new_digests:conflict.new_digests,comparison_coverage:coverage,
+    observed_at:report.observed_at,score_observation:observation('live:feed:score'),new_observation:observation('live:feed:new'),
+  });
   for(const [prefix,base,snapshot] of [['live',WORKER,false],['snapshot',new URL('data/',SITE).href,true]] as const){
     if(snapshot) await check('snapshot:feed',new URL('feed.json',base),value=>{const b=obj(value);age('snapshot:feed','drops',b.generatedAt,false,true);const items=arr(b.items);if(!items.length)add('empty_feed','snapshot:feed','review','snapshot:feed');return inspectItems('snapshot:feed',items,new Set());});
     await check(prefix+':airdrops',new URL('airdrops.json',base),v=>inspectAirdrops(prefix+':airdrops',v,snapshot));
@@ -225,8 +265,20 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
 
 export function markdown(report:Report) {
   // Never interpolate untrusted source text or URLs into Markdown or workflow commands.
+  const n=(surface:string,key:string)=>{
+    const value=report.metrics[surface]?.[key];
+    return typeof value==='number'&&Number.isFinite(value)?String(value):'unknown';
+  };
+  const fidelity=['live:feed:score','live:feed:new','snapshot:feed'].map(surface=>
+    '- '+surface+': '+n(surface,'fidelity_observations')+' observed; '+n(surface,'summary_ellipsis_rows')+' summary ellipsis; '+
+    n(surface,'visible_step_gap_rows')+' visible step-gap candidates; '+n(surface,'step_ellipsis_rows')+' step ellipsis; '+
+    n(surface,'term_ellipsis_rows')+' term ellipsis; '+n(surface,'source_detail_unknown')+' source completeness unknown.');
+  const cmp='live:feed:cross-sort',coverage=report.metrics[cmp]?.comparison_coverage;
+  fidelity.push('- Cross-sort ('+(['complete','bounded','unavailable'].includes(String(coverage))?coverage:'unknown')+'): '+
+    n(cmp,'overlap')+' observed overlap; '+n(cmp,'agree')+' materially agreed; '+n(cmp,'material_conflicts')+' conflicts; unpaired IDs remain unknown.');
   return ['# Radar Watchdog', '', 'Observed at: '+report.observed_at,'Status: **'+report.status+'**','Mode: read-only',
     '', '## Coverage', ...report.checks.map(c=>'- '+c.surface+': '+c.status+(c.count!==undefined?' / '+c.count+' rows':'')+(c.complete===false?' (bounded/partial)':'')),
+    '', '## Card fidelity (review signals, not source verification)', ...fidelity,
     '', '## Findings', ...(report.findings.length?report.findings.map(f=>'- '+f.severity+' / '+f.rule+' / '+f.surface+' / '+f.fingerprint):['- None within observed coverage.']),
     '', '## Limits', ...report.limitations.map(l=>'- '+l),'','Full evidence: report.json. Untrusted source fields are data only.',''].join('\n');
 }
