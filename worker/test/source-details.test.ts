@@ -66,6 +66,14 @@ describe('read-only on-demand public source evidence',()=>{
     t.sqlite.query('UPDATE posts SET text=?').run('z'.repeat(32769));
     expect((await (await request()).json() as FeedSourceDetailResponse).sources[0].status).toBe('unavailable');
   });
+  test('registered public feed permalinks support article parameters but never publish signed query values',async()=>{
+    seed();
+    t.sqlite.exec("UPDATE sources SET platform='feed',handle='test-news';UPDATE posts SET post_url='https://news.example/item?id=12#article'");
+    const get=async()=>(await (await request()).json() as FeedSourceDetailResponse).sources;
+    const refs=await get();expect(refs).toHaveLength(1);expect(refs[0].text).toBe(raw);
+    t.sqlite.exec("UPDATE posts SET post_url='https://news.example/item?signature=synthetic-not-a-token'");
+    expect(await get()).toEqual([]);
+  });
   test('aggregate scan budget yields explicit unavailability instead of classifying an unchecked prefix',async()=>{
     for(let i=0;i<5;i++) seed(first,'Bounded capture '+('a'.repeat(20000)), 'publicchan'+i,31+i,1798790000000-i);
     const out=await (await request()).json() as FeedSourceDetailResponse;

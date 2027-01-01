@@ -33,7 +33,14 @@ function publicReference(ref: FeedSourceRef): boolean {
     return Boolean(m && m[1].toLowerCase()===ref.handle.replace(/^@/,'').toLowerCase());
   }
   // Other sources are registered public feeds; do not follow or discover new URLs.
-  return ref.platform==='feed' && !u.search && !u.hash && u.hostname.includes('.') && !isBlockedHost(u.hostname) && !/^(?:\d+\.){3}\d+$/.test(u.hostname) && !/\.(?:local|internal|localhost)$/i.test(u.hostname);
+  // Permit conventional article IDs, language/tracking parameters and section
+  // fragments. Do not echo signed or opaque credential-bearing feed URLs.
+  const query=[...u.searchParams];
+  const safeQuery=query.length<=8 && query.every(([key,value])=>
+    /^(?:id|p|post|post_id|article|article_id|slug|page|lang|ref|utm_(?:source|medium|campaign|content|term))$/i.test(key)
+    && /^[a-z0-9_. -]{0,96}$/i.test(value));
+  const safeFragment=!u.hash || /^#[a-z][a-z0-9_-]{0,95}$/i.test(u.hash);
+  return ref.platform==='feed' && safeQuery && safeFragment && u.hostname.includes('.') && !isBlockedHost(u.hostname) && !/^(?:\d+\.){3}\d+$/.test(u.hostname) && !/\.(?:local|internal|localhost)$/i.test(u.hostname);
 }
 // Examine a normalized policy-only copy; never log candidate content.
 const policyText = (s:string) => s.normalize('NFKC').replace(/[\p{Cf}\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/gu,'');
