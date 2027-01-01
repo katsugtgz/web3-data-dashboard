@@ -47,10 +47,95 @@ export function applyDropEvidence(item: FeedItem): FeedItem {
   return applyReviewedX1LastEpoch(applyReviewedClaimStatus(repairLegacyRewardPool(item)));
 }
 
+// Exact JSON equality only. Work is bounded and never follows links, normalizes
+// identifiers, sorts evidence arrays or ignores optional/unknown fields. A
+// non-JSON value is ambiguous, not equivalent to a JSON serialization of it.
+const MAX_CANONICAL_CHARS = 128_000;
+const MAX_CANONICAL_NODES = 8_000;
+const MAX_DUPLICATE_GROUP = 32;
+const MAX_DUPLICATE_SCAN = 10_000;
+const MAX_COMPARE_ROWS = 1_024;
+function canonicalDropJson(value: unknown): string | null {
+  let nodes = 0, chars = 0;
+  const chunks: string[] = [];
+  const ancestor = new Set<object>();
+  const append = (part: string) => {
+    chars += part.length;
+    if (chars > MAX_CANONICAL_CHARS) return false;
+    chunks.push(part);
+    return true;
+  };
+  const walk = (v: unknown, depth: number): boolean => {
+    if (++nodes > MAX_CANONICAL_NODES || depth > 32) return false;
+    if (v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) {
+      return append(JSON.stringify(v));
+    }
+    if (typeof v === 'string') return v.length <= MAX_CANONICAL_CHARS && append(JSON.stringify(v));
+    if (typeof v !== 'object' || v === null || ancestor.has(v)) return false;
+    const proto = Object.getPrototypeOf(v);
+    if ((!Array.isArray(v) && proto !== Object.prototype && proto !== null) ||
+        (Array.isArray(v) && proto !== Array.prototype)) return false;
+    ancestor.add(v);
+    const keys = Reflect.ownKeys(v);
+    if (keys.length > MAX_CANONICAL_NODES || keys.some(k => typeof k !== 'string')) return false;
+    if (Array.isArray(v)) {
+      // Reject sparse arrays and any additional/non-enumerable properties.
+      if (keys.length !== v.length + 1 || !append('[')) return false;
+      for (let i=0;i<v.length;i++) {
+        const d = Object.getOwnPropertyDescriptor(v, String(i));
+        if (!d?.enumerable || !('value' in d) || (i > 0 && !append(',')) || !walk(d.value, depth+1)) return false;
+      }
+      if (!append(']')) return false;
+    } else {
+      if (!append('{')) return false;
+      const sorted = (keys as string[]).sort();
+      for (let i=0;i<sorted.length;i++) {
+        const k = sorted[i]!;
+        const d = Object.getOwnPropertyDescriptor(v, k);
+        if (!d?.enumerable || !('value' in d) || k.length > MAX_CANONICAL_CHARS ||
+            (i > 0 && !append(',')) || !append(JSON.stringify(k)) || !append(':') || !walk(d.value, depth+1)) return false;
+      }
+      if (!append('}')) return false;
+    }
+    ancestor.delete(v);
+    return true;
+  };
+  try { return walk(value, 0) ? chunks.join('') : null; }
+  catch { return null; }
+}
+
+/** Remove only identical, repeated-ID JSON rows; a single conflicting variant
+ * keeps the entire group. The receipt count has no public API schema impact.
+ * Retain the first original row and its ordering, never mutate input. */
+export function projectExactDuplicateDrops(items: FeedItem[]): { items: FeedItem[]; removed: number } {
+  if (items.length > MAX_DUPLICATE_SCAN) return { items, removed: 0 };
+  const indices = new Map<string, number[]>();
+  for (let i=0;i<items.length;i++) {
+    const id = items[i]?.id;
+    if (typeof id !== 'string' || !id.length || id.length > 160 || id !== id.trim()) continue;
+    const group = indices.get(id);
+    if (group) {
+      // Record only a sentinel overflow; oversized groups stay unchanged.
+      if (group.length <= MAX_DUPLICATE_GROUP) group.push(i);
+    } else indices.set(id, [i]);
+  }
+  const groups = [...indices.values()].filter(group => group.length >= 2 && group.length <= MAX_DUPLICATE_GROUP);
+  if (groups.reduce((n,group)=>n+group.length,0)>MAX_COMPARE_ROWS) return { items, removed: 0 };
+  const removed = new Set<number>();
+  for (const group of groups) {
+    const first = canonicalDropJson(items[group[0]!]);
+    if (first === null || group.slice(1).some(i => canonicalDropJson(items[i]) !== first)) continue;
+    for (const i of group.slice(1)) removed.add(i);
+  }
+  return { items: removed.size ? items.filter((_,i) => !removed.has(i)) : items, removed: removed.size };
+}
+
 export function publicDropItems(items: FeedItem[]): FeedItem[] {
+  const exact = projectExactDuplicateDrops(items);
   const result: FeedItem[] = [];
-  let changed = false;
-  for (const original of items) {
+  let changed = exact.removed > 0;
+  // Check exact raw identity before normalization can erase a difference.
+  for (const original of exact.items) {
     if (isGamblingFeedItem(original) || isPublicDropNoise(original)) {
       changed = true;
       continue;
