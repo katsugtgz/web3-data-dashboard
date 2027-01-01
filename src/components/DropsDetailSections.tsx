@@ -18,7 +18,7 @@ export function DropsDetailSteps({ steps }: { steps: readonly string[] }) {
           {steps.length} collected
         </span>
       </div>
-      <p className="note">Combined steps may be incomplete or from different posts. Check captured source steps above.</p>
+      <p className="note">Combined steps may be incomplete or from different posts. Compare with captured source content when available.</p>
       <ol className="drop-step-list">
         {steps.map((step, index) => (
           <li key={step} className="drop-step">

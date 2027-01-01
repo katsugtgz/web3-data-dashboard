@@ -78,7 +78,7 @@ function CapturedPost({ source, evidence, loading }: { source: FeedSourceRef; ev
             {label} <ExternalLinkIcon size={12} />
             <span className="sr"> original post (opens in a new tab)</span>
           </a>
-        ) : <span>{label}</span>}
+        ) : <span className="drop-source-name">{label}</span>}
         <SourceDate postedAt={source.postedAt} />
       </div>
       {evidence && evidence.status !== 'unavailable'

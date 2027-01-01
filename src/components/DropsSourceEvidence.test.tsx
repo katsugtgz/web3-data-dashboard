@@ -29,6 +29,26 @@ describe('DropsSourceEvidence', () => {
     expect(html).toContain('Source text unavailable');
   });
 
+  test('retains exact step order and associates actions only with their original cited post', () => {
+    const siblingSteps = ['Sibling last', 'Sibling first'];
+    const html = renderToStaticMarkup(<DropsSourceEvidence state={{ status: 'ready', refs: [tg, other], response: {
+      schemaVersion: 1, scope: 'displayed-public-references', id: 'a'.repeat(40),
+      sources: [
+        { ...other, status: 'captured', text: 'Sibling post body', steps: siblingSteps, stepsTruncated: false },
+        { ...tg, status: 'captured', text, steps: seven, stepsTruncated: false },
+      ],
+    } }} />);
+    const entries = html.split('class="drop-source-entry"').slice(1);
+    const stepsIn = (entry: string) => [...entry.matchAll(/<span class="drop-step-text drop-source-step-text" dir="auto">([^<]*)<\/span>/g)].map(match => match[1]);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toContain(tg.postUrl);
+    expect(entries[0]).not.toContain(other.postUrl);
+    expect(entries[1]).toContain(other.postUrl);
+    expect(entries[1]).not.toContain(tg.postUrl);
+    expect(stepsIn(entries[0])).toEqual(seven);
+    expect(stepsIn(entries[1])).toEqual(siblingSteps);
+  });
+
   test('partial capture, incomplete steps and withheld evidence are explicit', () => {
     const html = renderToStaticMarkup(<DropsSourceEvidence state={{ status: 'ready', refs: [tg, other], response: {
       schemaVersion: 1, scope: 'displayed-public-references', id: 'a'.repeat(40),
@@ -51,6 +71,10 @@ describe('DropsSourceEvidence', () => {
     const unavailable = renderToStaticMarkup(<DropsSourceEvidence state={{ status: 'unavailable', refs: [{ ...tg, postUrl: 'javascript:alert(1)' }] }} />);
     expect(unavailable).toContain('may be incomplete');
     expect(unavailable).not.toContain('javascript:');
+    expect(unavailable).toContain('class="drop-source-name"');
+    const longHandle = 'publisher_'.repeat(18);
+    const longUnlinked = renderToStaticMarkup(<DropsSourceEvidence state={{ status: 'unavailable', refs: [{...tg, handle: longHandle, postUrl: 'invalid'}] }} />);
+    expect(longUnlinked).toContain(`class="drop-source-name">@${longHandle}</span>`);
     expect(unavailable).not.toContain('extracted source actions');
   });
 });

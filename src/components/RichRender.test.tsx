@@ -165,7 +165,7 @@ describe('DropsDetailDialog', () => {
     expect(html).toContain('Stored excerpt…');
     expect(html).toContain('Cluster summary');
     expect(html).toContain('check original conditions');
-    expect(html).toContain(url);
+    expect(html).toContain(`class="link-matrix-path">${url}</span>`);
     expect(html).toContain('Source text unavailable');
   });
 

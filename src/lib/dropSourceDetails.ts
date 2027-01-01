@@ -133,7 +133,7 @@ export async function fetchDropSourceDetails(
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
   deadline.throwIfAborted();
   const res = await fetchImpl(`${prefix}/drops/${identity.id}/sources.json`, {
-    signal: deadline, credentials: 'omit', redirect: 'error',
+    method: 'GET', signal: deadline, credentials: 'omit', redirect: 'error',
     headers: { Accept: 'application/json' },
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);

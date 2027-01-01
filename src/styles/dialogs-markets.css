@@ -1969,6 +1969,11 @@ dialog#contribution-dialog::backdrop {
 .drop-source-ident time {
   flex-basis: 100%;
 }
+.drop-source-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .drop-source-link {
   display: inline-flex;
   align-items: center;

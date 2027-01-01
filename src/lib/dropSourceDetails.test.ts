@@ -66,6 +66,7 @@ describe('source-details response and fetch', () => {
     expect(await fetchDropSourceDetails(identity, signal, 'same-origin', fetchMock)).toEqual(payload);
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(`/drops/${ID}/sources.json`);
+    expect(calls[0].init?.method).toBe('GET');
     expect(calls[0].init?.credentials).toBe('omit');
     expect(calls[0].init?.redirect).toBe('error');
   });
