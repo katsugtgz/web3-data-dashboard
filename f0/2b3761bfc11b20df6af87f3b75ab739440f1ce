@@ -1,0 +1,30 @@
+docs/NUMERIC-TITLE-AUDIT-2027-01-01.md
+  h_cc1f32aec57e6b 1-37
+shared/numericProjectTitle.ts
+  h_cc1f32aec57e6b 1-38
+shared/publicDrops.ts
+  h_cc1f32aec57e6b 2,48
+shared/test-fixtures/variational-numeric-title-2027-01-01.json
+  h_cc1f32aec57e6b 1-62
+watchdog/audit.ts
+  h_cc1f32aec57e6b 5-6,112-116,133-145,240-247
+watchdog/numeric-title-review.test.ts
+  h_cc1f32aec57e6b 1-35
+worker/src/normalize/parse.ts
+  h_cc1f32aec57e6b 2,474,478-487,506-515
+worker/src/normalize/projectName.ts
+  h_cc1f32aec57e6b 47,52
+worker/test/numeric-project-title.test.ts
+  h_cc1f32aec57e6b 1-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f02b3761bfc11b20df6af87f3b75ab739440f1ce",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
