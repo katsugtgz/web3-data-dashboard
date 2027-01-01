@@ -1,0 +1,16 @@
+data/snapshot/feed.json
+  h_cc1f32aec57e6b 1
+scripts/build-pages.test.ts
+  h_cc1f32aec57e6b 7-9,36-69,71-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f5b7133da8d6ce23dcce4d56fe7a9261858f8b89",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
