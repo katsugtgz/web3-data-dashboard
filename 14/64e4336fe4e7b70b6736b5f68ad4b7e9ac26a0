@@ -1,0 +1,16 @@
+watchdog/ai-digest.test.ts
+  h_cc1f32aec57e6b 382-399
+watchdog/ai-digest.ts
+  h_cc1f32aec57e6b 53-55,57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1464e4336fe4e7b70b6736b5f68ad4b7e9ac26a0",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
