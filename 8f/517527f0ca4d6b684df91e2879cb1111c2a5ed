@@ -1,0 +1,30 @@
+src/components/DateFidelity.test.tsx
+  h_cc1f32aec57e6b 1-61
+src/components/DetailDialog.tsx
+  h_cc1f32aec57e6b 8,118
+src/components/ProjectCard.tsx
+  h_cc1f32aec57e6b 12,450
+src/components/TgeCarousel.tsx
+  h_cc1f32aec57e6b 4,27,48,51-53
+src/lib/format.test.ts
+  h_cc1f32aec57e6b 2,77-106
+src/lib/format.ts
+  h_cc1f32aec57e6b 42-50,60-79
+worker/src/normalize/i18n.ts
+  h_cc1f32aec57e6b 420-428,432-463,466,469-470,473,478-479,482
+worker/src/sources/sheets.ts
+  h_cc1f32aec57e6b 240-241,639,665,747-750
+worker/test/sheets.test.ts
+  h_cc1f32aec57e6b 880-949
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8f517527f0ca4d6b684df91e2879cb1111c2a5ed",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
