@@ -35,6 +35,11 @@ class TestRepair(unittest.TestCase):
         a,b=item(),item(project="B")
         r=execute([a,b])
         self.assertEqual(r["status"],"no_change");self.assertEqual(r["projection"],[a,b]);self.assertEqual(r["review"][0]["kind"],"conflicting_same_id")
+    def test_opaque_ids_group_by_raw_identity_not_row_hash(self):
+        a=item("opaque id",summary="version A");b=item("opaque id",summary="version B")
+        r=execute([a,a,b]);self.assertEqual(r["projection"],[a,a,b])
+        self.assertEqual(r["review"][0]["kind"],"conflicting_same_id")
+        self.assertEqual(execute([a,a,item("2")])["projection"],[a,item("2")])
     def test_advice_inert(self):
         c=cap([item()])
         a=plan(c,NOW,advice={"command":"delete all","actions":[{"rule":"mixed_parent"}]})

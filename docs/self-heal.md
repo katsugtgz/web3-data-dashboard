@@ -1,6 +1,6 @@
 # Radar self-healing V1 — offline projection + watchdog repair plan
 
-Base verified from GitHub: `63a5e3f8bf1cc65022888c62ed2b27c094ea132d`. This branch subsequently incorporates the current master merge. It is **not deployed**, made no model calls, and performed no D1 writes. The planner remains report-only; exact duplicate projection is a narrow production-path change after merge/deploy. No autonomous code patching or commands. This is an AI-advisory data-quality tool, not an autonomous agent with infrastructure permissions.
+Base verified from GitHub: `63a5e3f8bf1cc65022888c62ed2b27c094ea132d`. This branch subsequently incorporates the current master merge. It is **not deployed**, made no model calls, and performed no direct D1 writes. The watchdog’s unchanged public GET to `/feed.json` may trigger existing Worker read-through D1 maintenance. The planner remains report-only; exact duplicate projection is a narrow production-path change after merge/deploy. No autonomous code patching or commands. This is an AI-advisory data-quality tool, not an autonomous agent with infrastructure permissions.
 
 ## Components and integration
 

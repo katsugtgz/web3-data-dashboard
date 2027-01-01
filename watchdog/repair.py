@@ -27,7 +27,12 @@ def digest(x): return hashlib.sha256(enc(x)).hexdigest()
 def whole(x): return type(x) is int
 def epoch(x): return whole(x) and x>0
 def identity(x): return isinstance(x,str) and bool(x.strip())
-def entity(item): return item["id"] if isinstance(item,dict) and isinstance(item.get("id"),str) and KEY.fullmatch(item["id"]) else "row:"+digest(item)[:24]
+def entity(item):
+    # Group by the same nonempty raw ID accepted by proof. Hash all IDs
+    # into one namespace, avoiding collisions with generated ledger keys.
+    if isinstance(item,dict) and identity(item.get("id")):
+        return "id:"+digest(item["id"])
+    return "row:"+digest(item)[:24]
 def source_urls(item):
     sources=item.get("sources")
     if not isinstance(sources,list) or not sources or not all(isinstance(s,dict) and identity(s.get("postUrl")) for s in sources): return None
