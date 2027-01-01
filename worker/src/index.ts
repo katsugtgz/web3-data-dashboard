@@ -1,3 +1,4 @@
+import { DETAIL_PATH, loadSourceDetails } from './normalize/sourceDetails';
 import { freshness } from '../../shared/freshness';
 import { filterGamblingAirdropFeed, isGamblingSourceHandle } from '../../shared/gamblingFilter';
 import { readPublicCampaignObservations } from './sources/opportunities';
@@ -1070,6 +1071,20 @@ export default {
       return stripBodyIfHead(
         await handleCachedJson(request, ctx, cacheControl, () => buildMarketsPayload(env.DB, Date.now())),
       );
+    }
+
+    const detailId = DETAIL_PATH.exec(url.pathname)?.[1];
+    if (detailId) {
+      const policy = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+      try {
+        const detail = await loadSourceDetails(env.DB, detailId, version => loadFeedContext(env.DB, version));
+        if (!detail) return stripBodyIfHead(jsonResponse(JSON.stringify({error:'Not found'}), 404, policy));
+        const body = JSON.stringify(detail), etag = await bodyEtag(body);
+        if (etagMatches(request.headers.get('If-None-Match'),etag)) return notModified(etag,'no-store');
+        return stripBodyIfHead(jsonResponse(body,200,{...policy,ETag:etag}));
+      } catch {
+        return stripBodyIfHead(jsonResponse(JSON.stringify({error:'Source evidence unavailable'}),503,policy));
+      }
     }
 
     if (url.pathname === '/feed.json') {

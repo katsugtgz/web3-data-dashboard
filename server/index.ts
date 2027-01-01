@@ -1,3 +1,4 @@
+import { DETAIL_PATH } from '../worker/src/normalize/sourceDetails';
 import { publicAirdrops } from '../shared/publicAirdrops';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -169,7 +170,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const pathname = new URL(request.url).pathname;
     try {
       if (pathname === '/health') return await health(request);
-      if (API_ROUTES.has(pathname) || request.method === 'OPTIONS') return await api(request);
+      if (API_ROUTES.has(pathname) || DETAIL_PATH.test(pathname) || request.method === 'OPTIONS') return await api(request);
       return await serveStatic(pathname, request.method);
     } catch (err) {
       console.error(`request-error:${request.method} ${pathname}`, err);

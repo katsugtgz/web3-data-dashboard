@@ -1,0 +1,60 @@
+import { afterEach,beforeEach,describe,expect,test } from 'bun:test';
+import worker from '../src/index';
+import {createTestD1} from './helpers';
+import type {FeedSourceDetailResponse} from '../../shared/types';
+
+const first='a'.repeat(40), other='b'.repeat(40);
+const ctx={waitUntil(){},passThroughOnException(){}} as unknown as ExecutionContext;
+const lines=['Open the website','Connect your X account','Follow the account','Retweet the project post','Complete the survey','Submit the test address','Finish the evaluation'].map((s,i)=>`${i+1}. ${s}`);
+const raw=['Synthetic MMIX practice announcement',...lines,'Check the source for the terms.'].join('\n');
+describe('read-only on-demand public source evidence',()=>{
+  let t:ReturnType<typeof createTestD1>;
+  beforeEach(()=>{t=createTestD1();});
+  afterEach(()=>{t.sqlite.close();});
+  function seed(id=first,body=raw,handle='publicchan',post=11,stamp=1798790000000){
+    const src='telegram:'+handle,url='https://t.me/'+handle+'/'+post;
+    t.sqlite.query("INSERT OR IGNORE INTO sources(id,platform,handle,trust,enabled) VALUES(?,'telegram',?,0.8,1)").run(src,handle);
+    t.sqlite.query("INSERT OR IGNORE INTO clusters(id,project,domain,chains,task_types,summary,summary_source,risk_level,risk_reasons,score,source_count,first_seen,last_seen,is_drop,steps) VALUES(?, 'MMIX','mmix.io','[]','[]','MMIX pre-token steps: 1. Open 2. Connect…','rule','ok','[]',80,1,?,?,1,'[\"Cluster-only action\"]')").run(id,stamp,stamp);
+    t.sqlite.query("INSERT INTO posts(id,source_id,post_url,posted_at,text,urls,cluster_id,created_at,is_roundup) VALUES(?,?,?,?,?,'[\"https://mmix.io\"]',?,?,0)").run(src+post,src,url,stamp,body,id,stamp);
+  }
+  const request=(id=first,opts?:RequestInit)=>worker.fetch(new Request('https://radar.test/drops/'+id+'/sources.json',opts),{DB:t.db},ctx);
+  test('separate captured sources and all seven ordered actions, not truncated preview or merged actions',async()=>{
+    seed();seed(first,'Other publisher, no numbered steps.','otherchan',12,1798780000000);
+    const res=await request();expect(res.status).toBe(200);
+    const out=await res.json() as FeedSourceDetailResponse;
+    expect(out.id).toBe(first);expect(out.sources).toHaveLength(2);
+    expect(out.sources[0].status).toBe('captured');expect(out.sources[0].text).toBe(raw);
+    expect(out.sources[0].steps).toHaveLength(7);
+    expect(out.sources[0].steps.join(' ')).toContain('Finish the evaluation');
+    expect(out.sources[1].steps).toEqual([]);expect(out.sources[1].text).not.toContain('evaluation');
+    expect(t.queries.some(q=>/^\s*(UPDATE|INSERT|DELETE)/i.test(q))).toBe(false);
+  });
+  test('public policy checked before conditional GET; etags cannot cross ids; HEAD without body',async()=>{
+    seed();seed(other,'Another source post','otherchan',12);
+    const res=await request();const etag=res.headers.get('etag')!;
+    expect(res.headers.get('cache-control')).toBe('no-store');expect(etag).toBeTruthy();
+    const headers={'If-None-Match':etag};
+    expect((await request(first,{headers})).status).toBe(304);
+    expect((await request(other,{headers})).status).toBe(200);
+    expect(await (await request(first,{method:'HEAD'})).text()).toBe('');
+    t.sqlite.exec("UPDATE sources SET enabled=0 WHERE handle='publicchan'");
+    expect((await request(first,{headers})).status).toBe(404);
+    t.sqlite.exec("UPDATE clusters SET is_drop=0");
+    expect((await request(other)).status).toBe(404);
+    expect((await request('zz')).status).toBe(404);
+  });
+  test('hidden public-policy cluster or display-only evidence never leaks raw',async()=>{
+    seed();t.sqlite.exec("UPDATE clusters SET domain='polymarket.com'");
+    expect((await request()).status).toBe(404);
+  });
+  test('marked roundups and duplicate post identities are withheld, bounded without silent clipping',async()=>{
+    seed();t.sqlite.exec('UPDATE posts SET is_roundup=1');
+    const get=async()=>(await (await request()).json() as FeedSourceDetailResponse).sources[0];
+    expect((await get()).text).toBeUndefined();
+    t.sqlite.exec('UPDATE posts SET is_roundup=0');
+    t.sqlite.query('UPDATE posts SET text=?').run('a'.repeat(8250));
+    const cut=await get();expect(cut.status).toBe('partial');expect(cut.text!.length).toBeLessThanOrEqual(8192);
+    t.sqlite.exec("INSERT INTO posts SELECT 'duplicate',source_id,post_url,posted_at,'PRIVATE MARKER',urls,forwarded_from,cluster_id,created_at,is_roundup FROM posts LIMIT 1");
+    const dup=await get();expect(dup.status).toBe('unavailable');expect(dup.text).toBeUndefined();expect(dup.steps).toEqual([]);
+  });
+});

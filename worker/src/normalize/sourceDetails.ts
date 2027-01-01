@@ -1,0 +1,120 @@
+import { isPublicDropNoise } from '../../../shared/dropNoise';
+import { isGamblingPost, isGamblingSourceHandle } from '../../../shared/gamblingFilter';
+import { publicDropItems } from '../../../shared/publicDrops';
+import { isReviewedBadgerWebsite } from '../../../shared/reviewedClaimStatus';
+import { isReviewedX1LastEpoch } from '../../../shared/reviewedX1Status';
+import { telegramMessageReference } from '../../../shared/telegramRecap';
+import type { FeedItem, FeedSourceDetail, FeedSourceDetailResponse, FeedSourceRef } from '../../../shared/types';
+import { prepareFeedRender, type ClusterFeedRow, type FeedRenderContext } from './cluster';
+import { isMultiProjectRoundup } from './linkAttribution';
+import { isBlockedHost } from '../safety';
+import { extractSourceSteps } from './parse';
+import { isRoundupPost } from './projectName';
+
+export const DETAIL_PATH = /^\/drops\/([a-f0-9]{40})\/sources\.json$/;
+const VALID_ID = /^[a-f0-9]{40}$/;
+const MAX_REFS = 10, MAX_POSTS = 256, MAX_BYTES = 8192, MAX_SCAN = 32768;
+const enc = new TextEncoder();
+interface SourceRow {
+  platform: string; handle: string; post_url: string; posted_at: number;
+  n: number; text: string | null; urls: string | null; is_roundup: number | null;
+}
+const missing = (ref: FeedSourceRef, reason:string):FeedSourceDetail =>
+  ({...ref, status:'unavailable', steps:[], stepsTruncated:false, reason});
+
+function publicReference(ref: FeedSourceRef): boolean {
+  if (ref.handle.length>256 || ref.postUrl.length>2048 || isGamblingSourceHandle(ref.handle)) return false;
+  let u:URL;
+  try { u=new URL(ref.postUrl); } catch { return false; }
+  if (u.protocol!=='https:' || u.port || u.username || u.password) return false;
+  if (ref.platform==='telegram') return telegramMessageReference(ref.postUrl)?.handle===ref.handle.toLowerCase();
+  if (ref.platform==='x') {
+    const m=/^https:\/\/(?:www\.)?(?:twitter|x)\.com\/([a-z0-9_]+)\/status\/[1-9]\d{4,24}\/?$/i.exec(ref.postUrl);
+    return Boolean(m && m[1].toLowerCase()===ref.handle.replace(/^@/,'').toLowerCase());
+  }
+  // Other sources are registered public feeds; do not follow or discover new URLs.
+  return ref.platform==='feed' && !u.search && !u.hash && u.hostname.includes('.') && !isBlockedHost(u.hostname) && !/^(?:\d+\.){3}\d+$/.test(u.hostname) && !/\.(?:local|internal|localhost)$/i.test(u.hostname);
+}
+const SENSITIVE = /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:gh[pousr]_[\w]{20,}|sk-(?:proj-)?[\w-]{24,})|\b(?:private[_ -]?key|seed[_ -]?phrase|mnemonic|access[_ -]?token|api[_ -]?key|password|authorization)\s*[:=]\s*\S{6,}/i;
+
+function sourceDetail(item:FeedItem,ref:FeedSourceRef,row:SourceRow|undefined):FeedSourceDetail {
+  if(!publicReference(ref) || !row || row.n!==1) return missing(ref,'source-unavailable');
+  if(!row.text?.trim() || !row.urls) return missing(ref,'empty-or-over-limit');
+  let urls:string[];
+  try {
+    const x:unknown=JSON.parse(row.urls);
+    if(!Array.isArray(x) || x.length>256 || !x.every(v=>typeof v==='string' && v.length<=2048)) return missing(ref,'unverified-source');
+    urls=x;
+  } catch { return missing(ref,'unverified-source'); }
+  const original=row.text;
+  if (SENSITIVE.test(original) || /<\/?(?:script|iframe|html|body|style)(?:\s|>)/i.test(original)
+      || row.is_roundup===1 || isRoundupPost(original) || isMultiProjectRoundup(original,urls)
+      || isReviewedBadgerWebsite(item) || isReviewedX1LastEpoch(item)
+      || isGamblingPost({project:item.project,domain:item.domain,text:original,urls})
+      || isPublicDropNoise({...item,sources:[ref],summary:original,steps:[],links:urls.map(url=>({url,known:false}))})) {
+    return missing(ref,'source-policy');
+  }
+  // No markdown, HTML or source actions are executed. Preserve line boundaries.
+  const plain=original.replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,'');
+  if(!plain.trim()) return missing(ref,'empty-capture');
+  const bytes=enc.encode(plain);
+  // TextDecoder(stream) drops only an unfinished multibyte tail.
+  const limited=bytes.length>MAX_BYTES;
+  const text=limited ? new TextDecoder().decode(bytes.subarray(0,MAX_BYTES),{stream:true}) : plain;
+  const ellipse=/(?:…|\.{3})\s*$/u.test(text);
+  const lost=plain!==original.replace(/\r\n?/g,'\n');
+  // Never degrade a cut fragment into a complete task. Preserve valid earlier lines.
+  const end=text.lastIndexOf('\n');
+  const parseable=limited || ellipse ? (end>=0 ? text.slice(0,end) : '') : text;
+  const extracted=extractSourceSteps(parseable);
+  const partial=limited || ellipse || lost || extracted.stepsTruncated;
+  return {...ref,text,status:partial?'partial':'captured',steps:extracted.steps,
+    stepsTruncated:extracted.stepsTruncated || limited || ellipse,
+    ...(partial?{reason:limited?'display-size-limit':ellipse?'capture-ends-in-ellipsis':lost?'unsafe-controls-removed':'step-list-limit'}:{})};
+}
+
+/** Public item eligibility is recomputed, not inferred from possession of a hash, stale cache, or source URL. */
+export async function loadSourceDetails(db:D1Database,id:string,context:(v:number|null)=>Promise<FeedRenderContext>):Promise<FeedSourceDetailResponse|null> {
+  if(!VALID_ID.test(id)) return null;
+  const row=await db.prepare(`SELECT c.id,c.project,c.ticker,c.domain,c.chains,c.task_types,c.summary,c.summary_source,
+    c.risk_level,c.risk_reasons,c.score,c.source_count,c.surf_tier,c.surf_rank,c.first_seen,
+    c.feed_last_seen AS last_seen,c.is_drop,f.gen,(SELECT last_run_at FROM cron_state WHERE key='feed_context') AS ctx_version
+    FROM clusters c INNER JOIN feed_items f ON f.cluster_id=c.id WHERE c.id=?1 AND c.feed_last_seen IS NOT NULL AND COALESCE(c.is_drop,1)=1`).bind(id).first<ClusterFeedRow & {ctx_version:number|null;gen:number}>();
+  if (!row) return null;
+  // Refuse unusually large legacy clusters rather than feeding unbounded data into a public read.
+  const cap=await db.prepare(`SELECT COUNT(*) n,MAX(oversized) oversized,SUM(size) size FROM (
+    SELECT CASE WHEN length(CAST(urls AS BLOB))>16384 OR (?2=1 AND length(CAST(text AS BLOB))>?3) THEN 1 ELSE 0 END oversized, length(CAST(urls AS BLOB)) + CASE WHEN ?2=1 THEN length(CAST(text AS BLOB)) ELSE 0 END size
+    FROM posts WHERE cluster_id=?1 LIMIT ?4)`).bind(id,row.is_drop==null?1:0,MAX_SCAN,MAX_POSTS+1).first<{n:number;oversized:number|null;size:number|null}>();
+  if(!cap || cap.n===0 || cap.n>MAX_POSTS || cap.oversized || (cap.size??0)>262144) return null;
+  let degraded=false;
+  const render=await prepareFeedRender(db,[row],{...await context(row.ctx_version),onDegraded(){degraded=true;}});
+  if(degraded) throw new Error('Cannot verify current public policy');
+  const rendered=render(row).item;
+  if(!rendered) return null;
+  const item=publicDropItems([rendered])[0];
+  if(!item) return null;
+  const seen=new Set<string>();
+  const refs=item.sources.slice(0,MAX_REFS).filter(ref=>{
+    const key=JSON.stringify([ref.platform,ref.handle,ref.postUrl,ref.postedAt]);
+    if(!publicReference(ref) || seen.has(key)) return false;
+    seen.add(key); return true;
+  });
+  let raw:SourceRow[]=[];
+  if(refs.length){
+    const result=await db.prepare(`SELECT s.platform,s.handle,p.post_url,p.posted_at,COUNT(*) n,
+      CASE WHEN COUNT(*)=1 AND length(CAST(p.text AS BLOB))<=?2 THEN p.text END text,
+      CASE WHEN COUNT(*)=1 AND length(CAST(p.urls AS BLOB))<=16384 THEN p.urls END urls,
+      p.is_roundup FROM posts p INNER JOIN sources s ON s.id=p.source_id AND s.enabled=1
+      WHERE p.cluster_id=?1 AND (s.platform,s.handle,p.post_url,p.posted_at) IN (VALUES ${refs.map(()=>'(?,?,?,?)').join(',')})
+      GROUP BY s.platform,s.handle,p.post_url,p.posted_at`).bind(id,MAX_SCAN,...refs.flatMap(r=>[r.platform,r.handle,r.postUrl,r.postedAt])).all<SourceRow>();
+    raw=result.results ?? [];
+  }
+  // No edge cache. Reject captures if a concurrent ingestion, disable, policy
+  // update or moderation changed this projection between the independent reads.
+  const unchanged=await db.prepare(`SELECT 1 FROM clusters c JOIN feed_items f ON f.cluster_id=c.id
+    WHERE c.id=?1 AND c.feed_last_seen IS NOT NULL AND COALESCE(c.is_drop,1)=1 AND f.gen=?2
+    AND (SELECT last_run_at FROM cron_state WHERE key='feed_context') IS ?3`).bind(id,row.gen,row.ctx_version).first();
+  if(!unchanged) return null;
+  return {schemaVersion:1,id,scope:'displayed-public-references',sources:refs.map(ref=>sourceDetail(item, ref,
+    raw.find(r=>r.post_url===ref.postUrl && r.posted_at===ref.postedAt && r.platform===ref.platform && r.handle===ref.handle)))};
+}
