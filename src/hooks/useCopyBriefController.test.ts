@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import mmixCompact from '../../watchdog/fixtures/mmix-2027-01-01.json';
 import { withOpportunities } from '../../shared/opportunities';
 import type { AgentProfile, Card, FeedItem } from '../../shared/types';
 import { buildBrief } from '../lib/agentBrief';
@@ -151,6 +152,13 @@ describe('getRefBaseUrl', () => {
       const md = buildBrief(boundItem, profile, { refBaseUrl })!;
       expect(md).toContain('http://192.168.1.10:3000/data/tasks/flop-testnet-voucher.v1.json');
       expect(buildPageBrief(boundItem, profile)).toBe(md);
+      // Copy, Preview and Download use this same page builder. Unverified
+      // notes cannot pick up a source request or a different reference base.
+      const compact = mmixCompact as FeedItem;
+      const notes = buildBrief(compact, profile)!;
+      expect(buildPageBrief(compact, profile)).toBe(notes);
+      expect(notes).toContain('Collected feed steps may be incomplete');
+
     } finally {
       scope.window = previous;
     }
