@@ -1,0 +1,19 @@
+shared/test-fixtures/pack-paid-draw-2026-12-31.json
+  s_70f8c2a90f97f3::t_3c1df11b350500 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2609f39c0b1cc507cad0acb3bf277247d95886db",
+  "prompts": {},
+  "sessions": {
+    "s_70f8c2a90f97f3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d025-0dcf-7f33-9c47-8f344b049e9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
