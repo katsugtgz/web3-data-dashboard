@@ -27,7 +27,7 @@ export function telegramMessageReference(raw: string): { handle: string; msgId: 
 
 /** Explicit directory titles only. A title alone is not enough to suppress a post. */
 export function isLinkedRecapHeading(line: string): boolean {
-  return /^\s*(?:[\p{Extended_Pictographic}\p{Emoji_Presentation}]\uFE0F?\s*)*(?:(?:(?:daily|weekly|monthly|today['’]s|latest)\s+(?:web3\s+)?(?:airdrops?\s+)?(?:recap|roundup|round-up|digest|rollup))|(?:airdrops?\s+(?:today|recap|roundup|round-up|digest|rollup))|(?:(?:list|recap|roundup|summary)\s+airdrops?(?:\s+pegasus ecosystem)?))(?:\s*[:!]|\s*$)/iu.test(line);
+  return /^\s*(?:[\p{Extended_Pictographic}\p{Emoji_Presentation}]\uFE0F?\s*)*(?:(?:(?:daily|weekly|monthly|today['’]s|latest)\s+(?:web3\s+)?(?:airdrops?\s+)?(?:recap|roundup|round-up|digest|rollup))|(?:airdrops?\s+(?:today|recap|roundup|round-up|digest|rollup))|(?:(?:list|recap|roundup|summary)\s+airdrops?(?:\s+pegasus ecosystem)?))\s*[:!]?\s*$/iu.test(line);
 }
 
 // Reviewed public snapshot evidence (2026-12-31; retained as an offline fixture).

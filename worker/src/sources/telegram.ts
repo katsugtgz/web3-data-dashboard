@@ -180,7 +180,7 @@ function addRecapChild(children: Map<string, TelegramRecapChild>, child: Telegra
     if (children.size < MAX_RECAP_CHILDREN) children.set(child.msgId, child);
     return;
   }
-  if (recapName(existing.label) !== recapName(child.label))
+  if (recapName(existing.label) !== recapName(child.label) || existing.section !== child.section)
     children.set(child.msgId, { ...existing, conflicting: true });
 }
 
@@ -259,6 +259,7 @@ export async function parseTelegramHtml(
 ): Promise<ParsedTelegramPost[]> {
   const posts: DraftPost[] = [];
   let current: DraftPost | null = null;
+  let widgetDepth = 0;
   let textDepth = 0;
   let replyDepth = 0;
   const activeLinks: ActiveLink[] = [];
@@ -266,6 +267,20 @@ export async function parseTelegramHtml(
   const rewriter = new HTMLRewriter()
     .on('div.tgme_widget_message', {
       element(el) {
+        widgetDepth++;
+        let ownerDraft: DraftPost | null = null;
+        el.onEndTag(() => {
+          widgetDepth = Math.max(0,widgetDepth-1);
+          if (ownerDraft && current === ownerDraft) {
+            current = null;
+            textDepth = 0;
+            replyDepth = 0;
+            activeLinks.length = 0;
+          }
+        });
+        // Nested widgets can be embeds/quoted previews. They are neither
+        // independent native posts nor part of the enclosing original body.
+        if (widgetDepth !== 1) return;
         const cls = el.getAttribute('class') ?? '';
         if (/\bservice_message\b/.test(cls)) return;
         const dataPost = el.getAttribute('data-post');
@@ -287,19 +302,12 @@ export async function parseTelegramHtml(
           anchors: [],
         };
         posts.push(draft);
+        ownerDraft = draft;
         current = draft;
         textDepth = 0;
         replyDepth = 0;
         activeLinks.length = 0;
 
-        el.onEndTag(() => {
-          if (current === draft) {
-            current = null;
-            textDepth = 0;
-            replyDepth = 0;
-            activeLinks.length = 0;
-          }
-        });
       },
     })
     // Exclude Telegram's quoted reply preview (`a.tgme_widget_message_reply` and
@@ -308,7 +316,7 @@ export async function parseTelegramHtml(
     // `pixelateids.comthe/`), duplicated posts, and leaked stale URLs.
     .on('a.tgme_widget_message_reply, div.js-message_reply_text', {
       element(el) {
-        if (!current) return;
+        if (!current || widgetDepth !== 1) return;
         const owner = current;
         replyDepth++;
         el.onEndTag(() => {
@@ -318,7 +326,7 @@ export async function parseTelegramHtml(
     })
     .on('div.tgme_widget_message_text', {
       element(el) {
-        if (!current || replyDepth > 0) return;
+        if (!current || widgetDepth !== 1 || replyDepth > 0) return;
         const cls = el.getAttribute('class') ?? '';
         if (cls.includes('js-message_reply_text')) return;
         const owner = current;
@@ -331,7 +339,7 @@ export async function parseTelegramHtml(
         });
       },
       text(chunk) {
-        if (!current || textDepth <= 0 || replyDepth > 0) return;
+        if (!current || widgetDepth !== 1 || textDepth <= 0 || replyDepth > 0) return;
         if (chunk.text) current.textParts.push(chunk.text);
       },
     })
@@ -339,7 +347,7 @@ export async function parseTelegramHtml(
       'div.tgme_widget_message_text blockquote, div.tgme_widget_message_text p, div.tgme_widget_message_text pre, div.tgme_widget_message_text li, div.tgme_widget_message_text div',
       {
         element(el) {
-          if (!current || textDepth <= 0 || replyDepth > 0) return;
+          if (!current || widgetDepth !== 1 || textDepth <= 0 || replyDepth > 0) return;
           const cls = el.getAttribute('class') ?? '';
           if (cls.includes('js-message_reply_text')) return;
           const owner = current;
@@ -354,12 +362,12 @@ export async function parseTelegramHtml(
     )
     .on('div.tgme_widget_message_text br', {
       element() {
-        if (current && textDepth > 0 && replyDepth === 0) current.textParts.push('\n');
+        if (current && widgetDepth === 1 && textDepth > 0 && replyDepth === 0) current.textParts.push('\n');
       },
     })
     .on('div.tgme_widget_message_text a', {
       element(el) {
-        if (!current || textDepth <= 0 || replyDepth > 0) return;
+        if (!current || widgetDepth !== 1 || textDepth <= 0 || replyDepth > 0) return;
         const rawHref = el.getAttribute('href');
         const decodedHref = rawHref ? decodeHtmlEntities(rawHref).trim() : '';
         const href = /^https?:\/\//i.test(decodedHref) ? decodedHref : null;
@@ -376,7 +384,9 @@ export async function parseTelegramHtml(
             if (normalized) {
               owner.urls.push(normalized);
               if (owner.anchors && owner.anchors.length < MAX_RECAP_ANCHORS) owner.anchors.push({
-                url: normalized,
+                // Keep original decoded spelling for evidence; the generic
+                // URL normalizer may upgrade HTTP or resolve dot segments.
+                url: linkState.href,
                 label: anchorText,
                 start: linkState.start,
                 end: owner.textParts.length,
@@ -393,13 +403,13 @@ export async function parseTelegramHtml(
         });
       },
       text(chunk) {
-        if (!current || textDepth <= 0 || replyDepth > 0 || activeLinks.length === 0) return;
+        if (!current || widgetDepth !== 1 || textDepth <= 0 || replyDepth > 0 || activeLinks.length === 0) return;
         if (chunk.text) activeLinks[activeLinks.length - 1].textParts.push(chunk.text);
       },
     })
     .on('a.tgme_widget_message_date time', {
       element(el) {
-        if (!current) return;
+        if (!current || widgetDepth !== 1) return;
         const dt = el.getAttribute('datetime');
         if (dt) {
           const parsed = Date.parse(dt);
@@ -409,7 +419,7 @@ export async function parseTelegramHtml(
     })
     .on('a.tgme_widget_message_forwarded_from_name', {
       element(el) {
-        if (!current) return;
+        if (!current || widgetDepth !== 1) return;
         const fwd = extractTelegramHandleFromUrl(el.getAttribute('href'));
         if (fwd) current.forwardedFrom = fwd;
       },

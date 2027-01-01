@@ -118,3 +118,17 @@ test('new native original is ingested once with original time; repeated index ca
     expect(sqlite.query('SELECT first_seen,last_seen FROM clusters').all()).toEqual(before);
   }finally{sqlite.close();}
 });
+
+test('upgraded HTTP paths and deceptive heading prose do not manufacture recap evidence',async()=>{
+  const rows=[ref('Nova','https://t.me/alpha_feed/10'),ref('Quasar','https://t.me/alpha_feed/20'),ref('Wrong','http://t.me/alpha_feed/../alpha_feed/12')].join('<br/>');
+  const posts=await parseTelegramHtml(widget(30,'Daily Recap<br/>'+rows)+widget(31,'Daily Recap: Join the new Cedar testnet now<br/>'+rows),CHANNEL,NOW);
+  expect(posts[0]?.recap?.children.map(c=>c.msgId)).toEqual(['10','20']);
+  expect(posts[1]?.recap).toBeUndefined();
+});
+
+test('nested widgets cannot impersonate a native original or inject its body into the parent',async()=>{
+  const html=widget(30,'native '+widget(20,'foreign nested',DATE,'other_chan')+' outer')+widget(31,'standalone');
+  const posts=await parseTelegramHtml(html,CHANNEL,NOW);
+  expect(posts.map(p=>p.msgId)).toEqual(['30','31']);
+  expect(posts[0]?.text).not.toContain('foreign nested');
+});
