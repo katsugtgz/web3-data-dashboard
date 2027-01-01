@@ -16,11 +16,59 @@ function SourceDate({ postedAt }: { postedAt: number }) {
   );
 }
 
+function SourceActions({ evidence }: { evidence: FeedSourceDetail }) {
+  if (evidence.steps.length === 0) {
+    return <p className="note">{evidence.stepsTruncated ? 'Partial step capture; no step text available.' : 'No source actions extracted. The original may still contain steps.'}</p>;
+  }
+  return (
+    <div className="drop-source-steps">
+      <h4>{evidence.steps.length} extracted source {evidence.steps.length === 1 ? 'action' : 'actions'}</h4>
+      <p className="note">May not include every original step.</p>
+      {evidence.stepsTruncated && <p className="note">Partial step list — extraction was limited.</p>}
+      <ol className="drop-step-list" aria-label="Captured source steps">
+        {evidence.steps.map((step, index) => (
+          <li key={`${index}:${step}`} className="drop-step">
+            <span className="drop-step-num mono" aria-hidden="true">{index + 1}</span>
+            <span className="drop-step-text drop-source-step-text" dir="auto">{step}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function CapturedSourceBody({ evidence }: { evidence: FeedSourceDetail }) {
+  const reason = sourceDetailReasonText(evidence.status, evidence.reason);
+  return (
+    <>
+      <p className="note drop-source-status">
+        {evidence.status === 'partial' ? 'Partial capture — some original content may be missing.' : 'As captured — not independently verified.'}
+      </p>
+      {reason && <p className="note drop-source-status">{reason}</p>}
+      {evidence.text?.trim() ? (
+        <p className="drop-source-text" dir="auto">{evidence.text}</p>
+      ) : <p className="note">Source text unavailable.</p>}
+      <SourceActions evidence={evidence} />
+    </>
+  );
+}
+
+function UnavailableSourceBody({ loading, hasLink, evidence }: { loading: boolean; hasLink: boolean; evidence?: FeedSourceDetail }) {
+  if (loading) return <p className="note drop-source-status">Waiting for captured source content…</p>;
+  const reason = evidence ? sourceDetailReasonText(evidence.status, evidence.reason) : undefined;
+  return (
+    <>
+      <p className="note drop-source-status">
+        {hasLink ? 'Source text unavailable. Open the cited post to read its original content.' : 'Source text unavailable. No usable original-post link.'}
+      </p>
+      {reason && <p className="note drop-source-status">{reason}</p>}
+    </>
+  );
+}
+
 function CapturedPost({ source, evidence, loading }: { source: FeedSourceRef; evidence?: FeedSourceDetail; loading: boolean }) {
   const href = normalizeExternalUrl(source.postUrl);
   const label = formatSourceHandle(source.platform, source.handle) || source.platform;
-  const available = evidence && evidence.status !== 'unavailable';
-  const reasonText = evidence ? sourceDetailReasonText(evidence.status, evidence.reason) : undefined;
   return (
     <li className="drop-source-entry">
       <div className="drop-source-ident">
@@ -33,37 +81,9 @@ function CapturedPost({ source, evidence, loading }: { source: FeedSourceRef; ev
         ) : <span>{label}</span>}
         <SourceDate postedAt={source.postedAt} />
       </div>
-      {available ? (
-        <>
-          <p className="note drop-source-status">
-            {evidence.status === 'partial' ? 'Partial capture — some original content may be missing.' : 'As captured — not independently verified.'}
-          </p>
-          {reasonText && <p className="note drop-source-status">{reasonText}</p>}
-          {evidence.text?.trim() ? (
-            <p className="drop-source-text" dir="auto">{evidence.text}</p>
-          ) : <p className="note">Source text unavailable.</p>}
-          {evidence.steps.length > 0 ? (
-            <div className="drop-source-steps">
-              <h4>{evidence.steps.length} extracted source {evidence.steps.length === 1 ? 'action' : 'actions'}</h4>
-              <p className="note">May not include every original step.</p>
-              {evidence.stepsTruncated && <p className="note">Partial step list — extraction was limited.</p>}
-              <ol className="drop-step-list" aria-label="Captured source steps">
-                {evidence.steps.map((step, index) => (
-                  <li key={`${index}:${step}`} className="drop-step">
-                    <span className="drop-step-num mono" aria-hidden="true">{index + 1}</span>
-                    <span className="drop-step-text drop-source-step-text" dir="auto">{step}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ) : <p className="note">{evidence.stepsTruncated ? 'Partial step capture; no step text available.' : 'No source actions extracted. The original may still contain steps.'}</p>}
-        </>
-      ) : (
-        <>
-          <p className="note drop-source-status">{loading ? 'Waiting for captured source content…' : href ? 'Source text unavailable. Open the cited post to read its original content.' : 'Source text unavailable. No usable original-post link.'}</p>
-          {!loading && reasonText && <p className="note drop-source-status">{reasonText}</p>}
-        </>
-      )}
+      {evidence && evidence.status !== 'unavailable'
+        ? <CapturedSourceBody evidence={evidence} />
+        : <UnavailableSourceBody loading={loading} hasLink={Boolean(href)} evidence={evidence} />}
     </li>
   );
 }
