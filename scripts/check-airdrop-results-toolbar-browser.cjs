@@ -27,14 +27,22 @@ const airdrops = {
         const ctx = await browser.newContext({ viewport: { width, height: 820 } });
         const page = await ctx.newPage();
         const errors = [];
+        const feedRequests = { api: 0, snapshot: 0 };
         page.on('pageerror', err => errors.push(err.message));
         await page.clock.setFixedTime(new Date(now));
         await page.route('**/*', route => {
           const url = new URL(route.request().url());
           if (url.hostname !== 'radar.test') return route.abort();
           const file = url.pathname.replace(/^\/web3-data-dashboard\//, '/').replace(/^\//,'') || 'index.html';
-          if (file === 'airdrops.json') return mode === 'fallback' ? route.fulfill({ status: 503 }) : route.fulfill({ json: airdrops });
-          if (file === 'data/airdrops.json') return route.fulfill({ json: airdrops });
+          if (url.pathname === '/airdrops.json') {
+            feedRequests.api++;
+            return mode === 'fallback' ? route.fulfill({ status: 503 }) : route.fulfill({ json: airdrops });
+          }
+          if (url.pathname === '/web3-data-dashboard/data/airdrops.json') {
+            feedRequests.snapshot++;
+            return route.fulfill({ json: airdrops });
+          }
+          if (file === 'airdrops.json' || file === 'data/airdrops.json') return route.fulfill({ status: 404 });
           if (file === 'feed.json' || file === 'data/feed.json') return route.fulfill({ json: { items: [], generatedAt: now, cursor: null } });
           if (file === 'sources.json' || file === 'data/sources.json') return route.fulfill({ json: [] });
           const local = path.resolve('dist', file);
@@ -42,6 +50,10 @@ const airdrops = {
         });
         await page.goto('http://radar.test/web3-data-dashboard/#airdrops');
         await page.getByRole('button', { name: 'Details for Arc', exact: true }).waitFor({ timeout: 12000 });
+        const activeStatus = page.locator('.kpi-strip .kpi-card').filter({ hasText: 'Active Tracked' }).locator('.kpi-sub');
+        await activeStatus.getByText(mode === 'live' ? 'Live API feed' : 'Last available data', { exact: true }).waitFor();
+        assert.ok(feedRequests.api >= 1, 'attempted the live API');
+        assert.equal(feedRequests.snapshot > 0, mode === 'fallback', 'snapshot only after the simulated API failure');
         const measure = async (phase) => {
           const result = await page.locator('.airdrop-results-bar').evaluate(el => {
             const buttons = [...el.querySelectorAll('button')].map(btn => {
@@ -85,7 +97,7 @@ const airdrops = {
         await page.getByRole('button', {name:'Details for Other fixture',exact:true}).waitFor();
         const resetCompact = await measure('compact');
         assert.deepEqual(errors,[]);
-        console.log(JSON.stringify({mode,width,base,filtered,compact,resetCompact,kpiHint,errors}));
+        console.log(JSON.stringify({mode,width,feedRequests,base,filtered,compact,resetCompact,kpiHint,errors}));
         await ctx.close();
       }
     }
