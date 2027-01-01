@@ -3,6 +3,12 @@ on:
   schedule:
     - cron: '17 */3 * * *'
   workflow_dispatch:
+    inputs:
+      run_ai_smoke:
+        description: Execute one explicitly authorized free-only AI smoke using the existing shared daily budget
+        type: boolean
+        required: false
+        default: false
   pull_request:
     branches: [master]
     paths:
@@ -47,9 +53,9 @@ jobs:
           if-no-files-found: error
 
   ai-shadow:
-    # Never run secret-bearing jobs on PRs, manual dispatches or reruns.
+    # PRs, ordinary manual dispatches, non-master refs and reruns cannot get secrets.
     needs: audit
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && needs.audit.result == 'success'
+    if: github.repository == 'katsugtgz/web3-data-dashboard' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && needs.audit.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_ai_smoke == true))
     runs-on: ubuntu-latest
     timeout-minutes: 6
     environment: radar-ai
@@ -69,6 +75,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RADAR_WORKERS_FREE_VERIFIED: ${{ vars.RADAR_WORKERS_FREE_VERIFIED }}
           RADAR_AI_SHADOW_ENABLED: ${{ vars.RADAR_AI_SHADOW_ENABLED }}
+          RADAR_AI_MANUAL_SMOKE: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ai_smoke == true && 'yes' || 'no' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -77,14 +84,17 @@ jobs:
             exit 0
           fi
           mkdir -p watchdog-output watchdog-ai-output
-          # At most 8 scheduled observations per UTC billing day; no reruns, no manual runs.
-          # Delayed previous-day starts and the final 10 minutes of the day are denied.
-          # This is a conservative workload gate, not provider billing telemetry.
+          # At most 8 scheduled + manual observations per UTC billing day, and at
+          # most one manual dispatch. Count all manual dispatches conservatively.
+          # Delayed previous-day starts and the final 10 minutes are denied.
+          # Both API lists must be complete (no missing pages); no PRs are queried.
           since="$(date -u -d '48 hours ago' +'%Y-%m-%dT%H:%M:%SZ')"
-          if ! gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/watchdog.yml/runs" -f branch=master -f event=schedule -f created=">=$since" -F per_page=100 > watchdog-output/run-metadata.json; then
-            echo "admitted=no" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          python3 watchdog/ai-history.py admit watchdog-output/run-metadata.json >> "$GITHUB_OUTPUT"
+          for event in schedule workflow_dispatch; do
+            if ! gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/watchdog.yml/runs" -f branch=master -f event="$event" -f created=">=$since" -F per_page=100 > "watchdog-output/run-metadata-$event.json"; then
+              echo "admitted=no" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          done
+          python3 watchdog/ai-history.py admit watchdog-output/run-metadata-schedule.json watchdog-output/run-metadata-workflow_dispatch.json >> "$GITHUB_OUTPUT"
       - name: Load this run's report and recent successful review history
         if: steps.budget.outputs.admitted == 'yes'
         env:
@@ -99,7 +109,7 @@ jobs:
             IFS=, read -ra runs <<< "$PREVIOUS_RUNS"
             for rid in "${runs[@]}"; do
               [[ "$rid" =~ ^[0-9]+$ ]] || exit 1
-              # Only artifact from an exact verified scheduled master run; no execution of its contents.
+              # Only artifact from an exact verified scheduled/manual master run; no execution of its contents.
               names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts" --jq '.artifacts[] | select(.expired==false) | .name')"
               if grep -Fxq radar-watchdog-ai <<< "$names"; then
                 gh run download "$rid" --repo "$GITHUB_REPOSITORY" --name radar-watchdog-ai --dir prior-ai
@@ -115,6 +125,7 @@ jobs:
           RADAR_CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           RADAR_WORKERS_FREE_VERIFIED: ${{ vars.RADAR_WORKERS_FREE_VERIFIED }}
           RADAR_AI_SHADOW_ENABLED: ${{ vars.RADAR_AI_SHADOW_ENABLED }}
+          RADAR_AI_MANUAL_SMOKE: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ai_smoke == true && 'yes' || 'no' }}
           RADAR_AI_BUDGET_ADMITTED: "yes"
         shell: bash
         run: |
