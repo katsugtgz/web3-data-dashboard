@@ -3,14 +3,15 @@
 The list/feed is not the original message. A brief preview can legitimately omit
 text; it must not masquerade as a complete source. The scheduled watcher still
 reads at most eight pages of each live sort (100 cards per page) plus existing
-snapshot/health endpoints. No added source fetch, database action, AI call,
-credential, schedule, or publication behavior.
+snapshot/health endpoints. No added source fetch, direct D1 write, AI call,
+credential, schedule, or publication behavior. Existing Worker read-through
+maintenance may update the stored read model after a public GET.
 
 ## Review-only rules
 
 - `feed_fidelity_review`: inspect literal tail ellipses in summary/steps/material
   terms and a conservative consecutive explicit action list starting at 1. Count
-  only clearly imperative English/Indonesian markers; an explicitly labeled final
+  only clearly imperative markers using the source-step action vocabulary; an explicitly labeled final
   evaluation/note is not an action. The visible list count is a lower bound;
   ambiguous numbering, decimals, and unrelated numbers do not prove missing steps.
   A four-step row alone is a saturation metric, never a finding.
@@ -24,6 +25,7 @@ credential, schedule, or publication behavior.
   observations. No automatic winner. Different material content may reflect
   normal cache/time skew and requires review. Record both surface digests and
   coverage; unpaired IDs are unknown, not proof of equality or absence.
+  Report score-only/new-only counts only if both scans completed; otherwise null.
 
 All three rules are review-only. Affected rows are withheld from the shadow
 editor context, not removed from a published feed or changed in D1.
@@ -40,7 +42,8 @@ capture, `audit(read, now, revision, observeItem, sourceDetails)` accepts a
 `schemaVersion:1`, matching `id`, `scope:"displayed-public-references"` and exact
 public source refs (platform, handle, URL, postedAt). It never follows those URLs.
 Each source row has captured/partial/unavailable status, optional text, ordered
-steps, and `stepsTruncated`. Missing, malformed, mismatched or partial evidence
+steps, and `stepsTruncated`. A claimed captured row ending in literal ellipsis is also partial.
+Missing, malformed, mismatched or partial evidence
 cannot claim complete source coverage. A captured response covers only displayed
 refs, not necessarily all cluster posts. Any mismatch is review, not a verdict
 on the author's true instructions. Source evidence output contains only counts,

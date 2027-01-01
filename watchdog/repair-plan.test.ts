@@ -46,3 +46,10 @@ test('material disagreement and fidelity reviews only request source review; bou
  expect(bounded.incidents.find(x=>x.rule==='cross_sort_material_conflict')?.status).toBe('blocked_unknown_or_stale');
  expect(bounded.actions).toEqual([]);
 });
+
+test('schema-valid unavailable cross-sort finding cannot claim complete review evidence even when both sort checks observed',()=>{
+  const checks=[{surface:'live:feed:score',status:'observed',complete:true,sha256:'a'.repeat(64)},{surface:'live:feed:new',status:'observed',complete:true,sha256:'b'.repeat(64)}] as Report['checks'];
+  const p=repairPlan(report([{...f('cross_sort_material_conflict','live:feed:cross-sort','same'),severity:'unavailable'}],checks));
+  expect(p.incidents[0]?.status).toBe('blocked_unknown_or_stale');
+  expect(p.actions).toEqual([]);
+});

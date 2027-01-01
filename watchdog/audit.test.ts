@@ -202,7 +202,7 @@ test('when one sort is unavailable, unpaired rows are explicitly unknown rather 
     return undefined;
   }),now);
   expect(r.status).toBe('incomplete');
-  expect(r.metrics['live:feed:cross-sort']).toMatchObject({overlap:0,agree:0,material_conflicts:0,score_only:1,new_only:0,comparison_coverage:'unavailable'});
+  expect(r.metrics['live:feed:cross-sort']).toMatchObject({overlap:0,agree:0,material_conflicts:0,score_only:null,new_only:null,comparison_coverage:'unavailable'});
   expect(r.findings.some(f=>f.rule==='cross_sort_material_conflict')).toBe(false);
 });
 test('known public-drop noise predicate recurrence is a review candidate, not an automated data action',async()=>{
@@ -229,4 +229,33 @@ test('optional exact displayed-source evidence is audited without new requests, 
     source_counts:[expect.objectContaining({ordered_steps:4,extracted_steps:2})]});
   expect(JSON.stringify(f)).not.toContain('Submit an address');
   expect(JSON.stringify(f)).not.toContain(ref.postUrl);
+});
+
+test('fidelity counters accumulate across rows and cursor pages and render their stable underscore keys',async()=>{
+  const one={...good,id:'one',summary:'Join this testnet…'};
+  const two={...good,id:'two',summary:'Claim this testnet quest…'};
+  const three={...good,id:'three'};
+  const r=await audit(mock(u=>{
+    if(!u.pathname.endsWith('/feed.json'))return undefined;
+    if(u.hostname.endsWith('workers.dev'))return u.searchParams.has('cursor')?{items:[three],generatedAt:now-1}:{items:[one,two],generatedAt:now-1,cursor:'next'};
+    return {items:[one,two,three],generatedAt:now-1};
+  }),now);
+  for(const s of ['live:feed:score','live:feed:new','snapshot:feed'])
+    expect(r.metrics[s]).toMatchObject({fidelity_observations:3,summary_ellipsis_rows:2,source_detail_unknown:3,visible_step_gap_rows:0});
+  const md=markdown(r);
+  expect(md).toContain('live:feed:score: 3 observed; 2 summary ellipsis');
+  expect(md).toContain('3 source completeness unknown.');
+  expect(md).toContain('Cross-sort (complete): 3 observed overlap; 3 materially agreed; 0 conflicts');
+});
+
+test('bounded sort scans report unmatched counterpart counts as unknown, not proof of absence',async()=>{
+  const r=await audit(mock(u=>{
+    if(!u.pathname.endsWith('/feed.json')||!u.hostname.endsWith('workers.dev'))return undefined;
+    const id=u.searchParams.get('sort')==='new'?'new':'score';
+    const i=Number(u.searchParams.get('cursor')??'0');
+    return {items:[{...good,id:id+i}],generatedAt:now-1,cursor:String(i+1)};
+  }),now);
+  expect(r.metrics['live:feed:cross-sort']).toMatchObject({score_unique:MAX_PAGES,new_unique:MAX_PAGES,overlap:0,
+    agree:0,material_conflicts:0,score_only:null,new_only:null,comparison_coverage:'bounded'});
+  expect(r.findings.some(f=>f.rule==='cross_sort_material_conflict')).toBe(false);
 });

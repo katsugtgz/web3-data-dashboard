@@ -56,7 +56,7 @@ export function repairPlan(report: Report) {
     if (!evidenceSurfaces.length || !(REPAIR_CANDIDATES.has(f.rule)||REVIEW_CANDIDATES.has(f.rule))) continue;
     const entity = hash(f.key);
     const group = hash(JSON.stringify([POLICY, f.rule, entity]));
-    const nextStatus = !revision || evidenceSurfaces.some(surface=>!observed.has(surface)||blocked.has(surface))
+    const nextStatus = !revision || f.severity==='unavailable' || evidenceSurfaces.some(surface=>!observed.has(surface)||blocked.has(surface))
       ? 'blocked_unknown_or_stale' : REPAIR_CANDIDATES.has(f.rule) && KEY.test(f.key)
       ? 'blocked_missing_evidence' : 'requires_source_review';
     const existing = incidents.get(group);

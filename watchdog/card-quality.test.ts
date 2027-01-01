@@ -95,3 +95,18 @@ test('RedSeal explicit fifth action is distinct from its trailing evaluation lab
   expect(r.extractedSteps).toBe(4);
   expect(r.issues).toEqual(['summary_ordered_step_gap']);
 });
+
+test('a claimed complete detail response whose text ends in ellipsis is still partial evidence',()=>{
+  const r=inspectCardFidelity(item(),sourceDetails({text:sourceText+'…',status:'captured',stepsTruncated:false}));
+  expect(r.sourceCoverage).toBe('partial');
+  expect(r.issues).toContain('source_text_tail_ellipsis');
+  expect(r.issues).toContain('source_details_incomplete');
+  expect(r.issues).not.toContain('captured_ordered_step_gap');
+  expect(r.sourceCounts[0]?.ordered_steps).toBeNull();
+});
+test('ordered gap checks recognize source-detail parser action verbs but not descriptive headings',()=>{
+  expect(orderedStepCount('1. Stake test tokens\n2. Confirm the amount\n3. Continue')).toBe(3);
+  expect(orderedStepCount('1. Delegate tokens\n2. Restake the rewards\n3. Copy the identifier')).toBe(3);
+  expect(orderedStepCount('1. Koneksikan akun\n2. Konfirmasi pilihan\n3. Pilih jaringan')).toBe(3);
+  expect(orderedStepCount('1. Stake is a protocol concept\n2. Rewards: unknown\n3. Metrics')).toBeNull();
+});

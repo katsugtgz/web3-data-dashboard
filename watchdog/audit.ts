@@ -46,6 +46,7 @@ const identity = (x: unknown) => typeof x === 'string' && x.trim().length > 0;
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const text = (x: unknown, max = 160) => typeof x === 'string' ? x.slice(0,max).replace(/[\x00-\x1f\x7f]/g, ' ') : '';
 const stableKey = (x: unknown, prefix: string) => typeof x === 'string' && /^[A-Za-z0-9:_./-]{1,160}$/.test(x) ? x : prefix + ':' + digest(String(x)).slice(0,16);
+const metricKey=(key:string)=>stableKey(key,'metric');
 const stamp = (x: unknown, now: number) => finite(x) && x > 0 && x <= now + 120_000;
 
 export async function readPublic(url: URL, format: 'json' | 'html') {
@@ -105,9 +106,9 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
     }
   };
   const metric=(surface:string,key:string,value:number|string|boolean|null)=>{
-    (report.metrics[surface]??={})[stableKey(key,'metric')]=value;
+    (report.metrics[surface]??={})[metricKey(key)]=value;
   };
-  const inc=(surface:string,key:string,amount:number)=>metric(surface,key,Number(report.metrics[surface]?.[key]??0)+amount);
+  const inc=(surface:string,key:string,amount:number)=>metric(surface,key,Number(report.metrics[surface]?.[metricKey(key)]??0)+amount);
   const age = (surface:string,key:string,at:unknown,failed=false,snapshot=false) => {
     metric(surface,key+':age_minutes',stamp(at,now)?Math.max(0,Math.floor((now-(at as number))/60_000)):null);
     if (!stamp(at,now)) { add('invalid_timestamp',surface,'fail',key,{timestamp:finite(at)?at:null});return; }
@@ -239,7 +240,7 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
   const sortChecks=report.checks.filter(c=>c.surface==='live:feed:score'||c.surface==='live:feed:new');
   const coverage=sortChecks.length!==2||sortChecks.some(c=>c.status!=='observed')?'unavailable':sortChecks.every(c=>c.complete===true)?'complete':'bounded';
   for(const [key,value] of Object.entries({score_unique:cross.scoreUnique,new_unique:cross.newUnique,overlap:cross.overlap,agree:cross.agree,
-    material_conflicts:cross.conflicts.length,score_only:cross.scoreOnly,new_only:cross.newOnly,comparison_coverage:coverage}))
+    material_conflicts:cross.conflicts.length,score_only:coverage==='complete'?cross.scoreOnly:null,new_only:coverage==='complete'?cross.newOnly:null,comparison_coverage:coverage}))
     metric(crossSurface,key,value);
   const observation=(surface:string)=>{
     const check=sortChecks.find(c=>c.surface===surface);
@@ -266,14 +267,14 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
 export function markdown(report:Report) {
   // Never interpolate untrusted source text or URLs into Markdown or workflow commands.
   const n=(surface:string,key:string)=>{
-    const value=report.metrics[surface]?.[key];
+    const value=report.metrics[surface]?.[metricKey(key)];
     return typeof value==='number'&&Number.isFinite(value)?String(value):'unknown';
   };
   const fidelity=['live:feed:score','live:feed:new','snapshot:feed'].map(surface=>
     '- '+surface+': '+n(surface,'fidelity_observations')+' observed; '+n(surface,'summary_ellipsis_rows')+' summary ellipsis; '+
     n(surface,'visible_step_gap_rows')+' visible step-gap candidates; '+n(surface,'step_ellipsis_rows')+' step ellipsis; '+
     n(surface,'term_ellipsis_rows')+' term ellipsis; '+n(surface,'source_detail_unknown')+' source completeness unknown.');
-  const cmp='live:feed:cross-sort',coverage=report.metrics[cmp]?.comparison_coverage;
+  const cmp='live:feed:cross-sort',coverage=report.metrics[cmp]?.[metricKey('comparison_coverage')];
   fidelity.push('- Cross-sort ('+(['complete','bounded','unavailable'].includes(String(coverage))?coverage:'unknown')+'): '+
     n(cmp,'overlap')+' observed overlap; '+n(cmp,'agree')+' materially agreed; '+n(cmp,'material_conflicts')+' conflicts; unpaired IDs remain unknown.');
   return ['# Radar Watchdog', '', 'Observed at: '+report.observed_at,'Status: **'+report.status+'**','Mode: read-only',

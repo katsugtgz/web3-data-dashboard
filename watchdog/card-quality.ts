@@ -5,8 +5,12 @@ import type { FeedItem, FeedSourceRef } from '../shared/types';
 // what the author intended. Do not parse arbitrary numerals, infer missing
 // steps, or treat the old four-step cap itself as evidence of loss.
 const LIST_MARKER = /(?:^|\s)(?:step\s+)?([1-9]\d?)\s*[.):]\s+(?=[\p{L}\p{Extended_Pictographic}])/giu;
-const ACTION = /^(?:please\s+)?(?:add|answer|apply|bind|boost|bridge|browse|buy|check|claim|click|collect|comment|complete|connect|create|deposit|download|earn|enter|explore|fill|follow|get|go|hold|install|invite|join|like|link|log\s*in|login|mint|open|opt\s+in|participate|paste|play|post|provide|redeem|refer|register|retweet|run|set\s+up|share|sign\s+(?:up|in)|start|submit|swap|tag|test|trade|transfer|try|upload|verify|vote|watch|daftar|buka|ikut|gabung|klaim|hubungkan|isi|selesaikan|kirim|masuk|ikuti)\b/iu;
-const TRAILING_META = /^(?:evaluation|notes?|eligibility|reward(?:s)?|deadline|cost|status|requirements?)\s*:/iu;
+// Keep the action-token vocabulary consistent with worker/source-detail
+// extraction. The watchdog only counts consecutive explicit ordinals, and
+// deliberately does not claim an omitted unsafe instruction should be restored.
+const ACTION = /^(?:please\s+)?(?:add|answer|apply|bind|boost|bridge|browse|buy|check|claim|click|collect|comment|complete|connect|confirm|continue|copy|create|delegate|deposit|download|earn|enter|explore|fill|finish|follow|get|go|grab|hold|install|invite|join|learn|like|link|lock|log\s*in|login|mint|navigate|open|opt\s+in|participate|paste|play|post|press|provide|read|redeem|refer|register|request|restake|retweet|run|scan|select|set\s+up|share|sign\s+(?:up|in)|spin|stake|start|submit|swap|switch|tag|tap|test|trade|transfer|try|type|upload|verify|view|visit|vote|watch|win|activate|accept|choose|buka|klik|ketik|isi|masuk|gabung|ikut|ikuti|konek(?:si|sikan)?|hubungkan|sambung(?:kan)?|daftar|registrasi|klaim|cek|salin|tempel|masukkan|selesaikan|kerjakan|konfirmasi|verifikasi|kirim|lengkapi|unggah|pilih|bagikan|undang|kunjungi|jawab|ambil|buat|pakai|gunakan|aç|bağla|katıl|kaydol|tıkla|tamamla|abre|conecta|registra|selecciona|confirma|visita)(?=\s|$|[.,:;!?])/iu;
+const CJK_ACTION = /^(?:\u6253\u5f00|\u8fde\u63a5|\u9023\u63a5|\u7ed1\u5b9a|\u9ede\u64ca|\u70b9\u51fb|\u52a0\u5165|\u586b\u5199|\u5b8c\u6210|\u63d0\u4ea4|\u9886\u53d6|\u5173\u6ce8|\u8f6c\u53d1|\u6ce8\u518c|\u767b\u5f55|\u767b\u9304|\u8907\u88fd|\u590d\u5236)/u;
+const TRAILING_META = /^(?:evaluation|evaluasi|notes?|eligibility|reward(?:s|\s+pool)?|deadline|cost|status|requirements?|source|links?|official (?:announcement|link)|disclaimer)\s*:/iu;
 const TAIL_ELLIPSIS = /(?:…|\.{3,})\s*$/u;
 const MAX_TEXT = 32_000;
 const MAX_LIST_MARKERS = 64;
@@ -23,7 +27,7 @@ export function orderedStepCount(text: string): number | null {
     if(Number(m[1])!==i+1) return null;
     const start=m.index!+m[0].length;
     const body=text.slice(start,markers[i+1]?.index??text.length).replace(/^[\s\p{Extended_Pictographic}\uFE0F\u200D]+/u,'').trim();
-    if(!ACTION.test(body)){
+    if((!ACTION.test(body)&&!CJK_ACTION.test(body))||/^open\s+interest\b/i.test(body)){
       // A trailing explicitly labeled note is not a task. The preceding
       // consecutive actions remain a conservative lower bound.
       if(i===markers.length-1&&i>=2&&TRAILING_META.test(body))return i;
@@ -34,7 +38,7 @@ export function orderedStepCount(text: string): number | null {
 }
 
 type Coverage='unknown'|'partial'|'unavailable'|'captured_displayed_refs';
-type Issue='summary_tail_ellipsis'|'step_tail_ellipsis'|'term_tail_ellipsis'|'summary_ordered_step_gap'|'captured_ordered_step_gap'|'source_details_incomplete'|'source_steps_truncated';
+type Issue='summary_tail_ellipsis'|'step_tail_ellipsis'|'term_tail_ellipsis'|'summary_ordered_step_gap'|'captured_ordered_step_gap'|'source_details_incomplete'|'source_steps_truncated'|'source_text_tail_ellipsis';
 type SourceCount={source_ref_digest:string;ordered_steps:number|null;extracted_steps:number;steps_truncated:boolean};
 export type CardFidelity = {summaryTailEllipsis:boolean;stepTailEllipsisCount:number;termTailEllipsis:string[];visibleOrderedSteps:number|null;extractedSteps:number;
   fourStepRows:boolean;sourceCoverage:Coverage;sourceCounts:SourceCount[];issues:Issue[]};
@@ -84,9 +88,11 @@ export function inspectCardFidelity(item:FeedItem, details?:unknown):CardFidelit
   for(const [key,row] of matching){
     if(row.status==='unavailable'){unavailable++;continue;}
     const text=typeof row.text==='string'&&row.text.trim()&&row.text.length<=MAX_TEXT?row.text:undefined;
-    const fullyCaptured=row.status==='captured'&&Boolean(text)&&row.stepsTruncated===false;
+    const tailEllipsis=Boolean(text&&TAIL_ELLIPSIS.test(text));
+    const fullyCaptured=row.status==='captured'&&Boolean(text)&&row.stepsTruncated===false&&!tailEllipsis;
     if(fullyCaptured)captured++;else partial++;
     if(row.stepsTruncated)add('source_steps_truncated');
+    if(tailEllipsis)add('source_text_tail_ellipsis');
     const ordered=fullyCaptured?orderedStepCount(text!):null, count=(row.steps as string[]).length;
     if(ordered!==null&&ordered>count)add('captured_ordered_step_gap');
     out.sourceCounts.push({source_ref_digest:digest(key),ordered_steps:ordered,extracted_steps:count,steps_truncated:row.stepsTruncated===true});
