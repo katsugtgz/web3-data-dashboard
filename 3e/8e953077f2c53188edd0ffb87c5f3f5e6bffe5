@@ -1,0 +1,39 @@
+shared/dropNoise.ts
+  s_7fbce7192e86c2::t_e37c017bab63cf 2,119
+shared/telegramRecap.ts
+  s_7fbce7192e86c2::t_c257935649d30c 16-89
+src/components/DropsDetailDialog.tsx
+  s_7fbce7192e86c2::t_2c76737e285242 29,37-38,58,73,157,168,188
+src/components/RecapContext.test.tsx
+  s_7fbce7192e86c2::t_e4452a3b6f63a3 1-92
+src/components/RecapContext.tsx
+  s_7fbce7192e86c2::t_00976fe7f7de7d 1-137
+src/styles/dialogs-markets.css
+  s_7fbce7192e86c2::t_9ee8c9efbd0b67 1810-1919
+worker/src/index.ts
+  s_7fbce7192e86c2::t_45ec6c162d3902 920
+worker/src/sources/telegram.ts
+  s_7fbce7192e86c2::t_4bc68f693467f0 22,33,36,39-40,124,135-136,166-167,169,171,176-245,274-278,287,378,384,420-422,427,430-433,441-445,448
+worker/test/fixtures/reviewed-mixed-recap-20261231.json
+  s_7fbce7192e86c2::t_2416bc6fa6c752 1-167
+worker/test/reviewed-mixed-recap.test.ts
+  s_7fbce7192e86c2::t_f820b9bcfe6738 1-57
+worker/test/telegram-recap-index.test.ts
+  s_7fbce7192e86c2::t_c4b586853d6304 1-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3e8e953077f2c53188edd0ffb87c5f3f5e6bffe5",
+  "prompts": {},
+  "sessions": {
+    "s_7fbce7192e86c2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2d07a-ec6a-72a6-b458-c2ea5f700687",
+        "model": "deepseek-v4.1-flash-1214"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
