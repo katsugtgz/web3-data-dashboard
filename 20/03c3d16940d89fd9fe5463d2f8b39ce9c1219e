@@ -1,0 +1,18 @@
+shared/telegramRecap.ts
+  h_cc1f32aec57e6b 30
+worker/src/sources/telegram.ts
+  h_cc1f32aec57e6b 183,262,270-283,305,319,329,342,350,365,370,387-389,406,412,422
+worker/test/telegram-recap-index.test.ts
+  h_cc1f32aec57e6b 121-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2003c3d16940d89fd9fe5463d2f8b39ce9c1219e",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
