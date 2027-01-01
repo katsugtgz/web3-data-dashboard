@@ -48,6 +48,22 @@ const text = (x: unknown, max = 160) => typeof x === 'string' ? x.slice(0,max).r
 const stableKey = (x: unknown, prefix: string) => typeof x === 'string' && /^[A-Za-z0-9:_./-]{1,160}$/.test(x) ? x : prefix + ':' + digest(String(x)).slice(0,16);
 const metricKey=(key:string)=>stableKey(key,'metric');
 const stamp = (x: unknown, now: number) => finite(x) && x > 0 && x <= now + 120_000;
+// Card.updatedTs is explicitly Unix seconds; reject unknown units, malformed
+// values and impossible calendar range as unknown, not future-date proof.
+function historicalUpdateMs(value:unknown):number|null {
+  if(typeof value!=='number'||!Number.isSafeInteger(value)||value<=0||value>=Date.UTC(10000,0,1)/1000)return null;
+  return value*1000;
+}
+// TGE dates are date-only or month-only ISO. Never guess a year, timezone,
+// locale-specific text, invalid calendar day or an actual day in the month.
+function specifiedDateStart(value:string):number|null {
+  const m=/^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(value.trim());
+  if(!m)return null;
+  const y=Number(m[1]),month=Number(m[2]),day=m[3]===undefined?1:Number(m[3]);
+  if(y<1000||month<1||month>12||day<1||day>31)return null;
+  const at=Date.UTC(y,month-1,day),d=new Date(at);
+  return d.getUTCFullYear()===y&&d.getUTCMonth()===month-1&&d.getUTCDate()===day?at:null;
+}
 
 export async function readPublic(url: URL, format: 'json' | 'html') {
   // Exact origin/path allowlist. No third-party links from the feed, redirects, auth, or writes.
@@ -187,10 +203,32 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
     }
   };
   const inspectAirdrops=(surface:string,value:unknown,snapshot:boolean)=>{
-    const body=obj(value),cards=arr(body.cards).map(publicCard);arr(body.tge).forEach(publicTge);age(surface,'airdrops',body.fetchedAt,body.refreshFailed===true,snapshot);
+    const body=obj(value),cards=arr(body.cards).map(publicCard),tge=arr(body.tge).map(publicTge);age(surface,'airdrops',body.fetchedAt,body.refreshFailed===true,snapshot);
     if(!cards.length) add('empty_airdrops',surface,'review',surface);
     const ids=new Set<string>();
-    for(const card of cards){if(str(card.id)){const key=stableKey(card.id,'card');if(ids.has(key))add('duplicate_airdrop_id',surface,'review',key);ids.add(key);}}
+    let futureUpdates=0,unknownUpdates=0,futureLaunches=0,unknownLaunches=0;
+    for(const card of cards){
+      const key=str(card.id)?stableKey(card.id,'card'):'card:'+digest(JSON.stringify([card.n,card.t,card.source])).slice(0,24);
+      if(str(card.id)){if(ids.has(key))add('duplicate_airdrop_id',surface,'review',key);ids.add(key);}
+      const updated=historicalUpdateMs(card.updatedTs);
+      if(updated===null)unknownUpdates++;
+      else if(updated>now+120_000){
+        futureUpdates++;
+        add('future_historical_update',surface,'review',key,{project:text(card.n),updated_ts_seconds:card.updatedTs,observed_at:report.observed_at,untrusted_source_text:true});
+      }
+    }
+    for(const entry of tge){
+      if(!/^token live$/i.test(entry.s.trim()))continue;
+      const start=specifiedDateStart(entry.d);
+      if(start===null)unknownLaunches++;
+      else if(start>now){
+        futureLaunches++;
+        const key='tge:'+digest(JSON.stringify([entry.n,entry.t,entry.source])).slice(0,24);
+        add('future_token_live_date',surface,'review',key,{project:text(entry.n),ticker:text(entry.t),reported_date:text(entry.d,24),observed_at:report.observed_at,untrusted_source_text:true});
+      }
+    }
+    metric(surface,'future_historical_updates',futureUpdates);metric(surface,'historical_update_unknown',unknownUpdates);
+    metric(surface,'future_token_live_dates',futureLaunches);metric(surface,'token_live_date_unknown',unknownLaunches);
     const issues=findGamblingAirdropViolations(body as unknown as AirdropFeed);
     for(const v of issues) add('excluded_airdrop_content',surface,'fail',digest(v).slice(0,16),{excerpt:text(v,240),untrusted_source_text:true});
     const counts=obj(body.counts);if(!finite(counts.active)||!finite(counts.preToken))throw new Error('invalid airdrop counts');if(counts.active!==cards.length) add('airdrop_count_mismatch',surface,'review',surface,{declared:counts.active,actual:cards.length});
@@ -277,9 +315,14 @@ export function markdown(report:Report) {
   const cmp='live:feed:cross-sort',coverage=report.metrics[cmp]?.[metricKey('comparison_coverage')];
   fidelity.push('- Cross-sort ('+(['complete','bounded','unavailable'].includes(String(coverage))?coverage:'unknown')+'): '+
     n(cmp,'overlap')+' observed overlap; '+n(cmp,'agree')+' materially agreed; '+n(cmp,'material_conflicts')+' conflicts; unpaired IDs remain unknown.');
+  const dates=['live:airdrops','snapshot:airdrops'].map(surface=>
+    '- '+surface+': '+n(surface,'future_historical_updates')+' future historical updates; '+
+    n(surface,'future_token_live_dates')+' future Token live dates; '+n(surface,'historical_update_unknown')+
+    ' update dates unknown; '+n(surface,'token_live_date_unknown')+' Token live dates unknown.');
   return ['# Radar Watchdog', '', 'Observed at: '+report.observed_at,'Status: **'+report.status+'**','Mode: read-only',
     '', '## Coverage', ...report.checks.map(c=>'- '+c.surface+': '+c.status+(c.count!==undefined?' / '+c.count+' rows':'')+(c.complete===false?' (bounded/partial)':'')),
     '', '## Card fidelity (review signals, not source verification)', ...fidelity,
+    '', '## Historical date review (never rewrites dates)', ...dates,
     '', '## Findings', ...(report.findings.length?report.findings.map(f=>'- '+f.severity+' / '+f.rule+' / '+f.surface+' / '+f.fingerprint):['- None within observed coverage.']),
     '', '## Limits', ...report.limitations.map(l=>'- '+l),'','Full evidence: report.json. Untrusted source fields are data only.',''].join('\n');
 }
