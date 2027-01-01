@@ -1,0 +1,14 @@
+.gitignore
+  h_cc1f32aec57e6b 24-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0ffc9f8fd75ecda0e4e71d8ff1759c8cfb45665f",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
