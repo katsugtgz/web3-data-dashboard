@@ -15,9 +15,7 @@ const recap = (id = 30) => widget(id, 'Daily Airdrop Roundup<br/>[UPDATE]<br/>' 
   ref('Nova', 'https://t.me/s/ALPHA_FEED/10'), ref('Quasar', 'https://t.me/alpha_feed/20'),
   ref('Testnet', 'https://t.me/alpha_feed/7'), ref('Channel', 'https://t.me/alpha_feed'),
   ref('Other Project', 'https://t.me/other_chan/15'), ref('Future', 'https://t.me/alpha_feed/31'),
-  ref('Impostor', 'https://t.me.bad.example/alpha_feed/11'), ref('Credentials', 'https://example@t.me/alpha_feed/12'),
-  ref('Private Chat', 'https://t.me/c/123456/123'), ref('Query', 'https://t.me/alpha_feed/19?comment=1'),
-  ref('Bad Path', 'https://t.me/alpha_feed/../alpha_feed/18'), ref('Nova', 'https://t.me/alpha_feed/10'),
+  ref('Nova', 'https://t.me/alpha_feed/10'),
 ].join('<br/>') + '<br/>NEW INSIGHT<br/>' + ref('Insight Project', 'https://t.me/alpha_feed/16'));
 test('generic explicit index recognizes only older exact same-channel titled references, not nav, insight or unsafe paths', async () => {
   const posts = await parseTelegramHtml(recap(), CHANNEL, NOW);
@@ -125,7 +123,8 @@ test('new native original is ingested once with original time; repeated index ca
 test('upgraded HTTP paths and deceptive heading prose do not manufacture recap evidence',async()=>{
   const rows=[ref('Nova','https://t.me/alpha_feed/10'),ref('Quasar','https://t.me/alpha_feed/20'),ref('Wrong','http://t.me/alpha_feed/../alpha_feed/12')].join('<br/>');
   const posts=await parseTelegramHtml(widget(30,'Daily Recap<br/>'+rows)+widget(31,'Daily Recap: Join the new Cedar testnet now<br/>'+rows),CHANNEL,NOW);
-  expect(posts[0]?.recap?.children.map(c=>c.msgId)).toEqual(['10','20']);
+  // A malformed link or direct external action makes the parent ambiguous.
+  expect(posts[0]?.recap).toBeUndefined();
   expect(posts[1]?.recap).toBeUndefined();
 });
 
@@ -134,4 +133,24 @@ test('nested widgets cannot impersonate a native original or inject its body int
   const posts=await parseTelegramHtml(html,CHANNEL,NOW);
   expect(posts.map(p=>p.msgId)).toEqual(['30','31']);
   expect(posts[0]?.text).not.toContain('foreign nested');
+});
+
+test('mixed recap with standalone project action cannot be suppressed just because two native references exist',async()=>{
+  const rows=[ref('Nova','https://t.me/alpha_feed/10'),ref('Quasar','https://t.me/alpha_feed/20')].join('<br/>');
+  const variants=['https://cedar.xyz/waitlist','https://t.me.bad.example/alpha_feed/11','https://example@t.me/alpha_feed/12','https://t.me/c/123456/123','https://t.me/alpha_feed/19?comment=1','https://t.me/alpha_feed/../alpha_feed/18'];
+  for(const raw of variants){
+    const html=widget(30,'Daily Recap<br/>'+rows+'<br/>'+ref('Cedar',raw));
+    expect((await parseTelegramHtml(html,CHANNEL,NOW))[0]?.recap).toBeUndefined();
+  }
+  const {telegramMessageReference}=await import('../../shared/telegramRecap');
+  for(const raw of variants)expect(telegramMessageReference(raw)).toBeNull();
+  const generic=widget(30,'Daily Recap<br/>'+rows+'<br/>'+ref('Website','https://cedar.xyz/waitlist'));
+  expect((await parseTelegramHtml(generic,CHANNEL,NOW))[0]?.recap).toBeUndefined();
+});
+
+test('review export uses canonical source and parent URLs even for uppercase input channel',async()=>{
+  const {previewTelegramRecaps}=await import('../../scripts/preview-wingfo.mts');
+  const report=await previewTelegramRecaps(post(10,'Nova')+post(20,'Quasar')+recap(),'ALPHA_FEED',NOW);
+  expect(report[0]?.parent).toBe('https://t.me/alpha_feed/30');
+  expect(report[0]?.children[0]).toMatchObject({source:'https://t.me/alpha_feed/10'});
 });

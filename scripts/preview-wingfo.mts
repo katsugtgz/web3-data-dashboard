@@ -19,8 +19,9 @@ function matchesRecapChild(label: string, parsed: ReturnType<typeof parseDropPos
 
 export async function previewTelegramRecaps(html: string, handle: string, asOfMs: number) {
   if (!Number.isFinite(asOfMs)) throw new Error('A valid capture timestamp is required.');
-  if (!/^[a-z0-9_]{4,32}$/i.test(handle)) throw new Error('A public Telegram channel is required.');
-  const posts = await parseTelegramHtml(html, handle, asOfMs);
+  if (!/^[a-z][a-z0-9_]{3,31}$/i.test(handle)) throw new Error('A public Telegram channel is required.');
+  const channel = handle.toLowerCase();
+  const posts = await parseTelegramHtml(html, channel, asOfMs);
   const originals = new Map(posts.map(post => [post.msgId, post]));
   const cutoff = asOfMs - 14 * 86_400_000;
   return posts.filter(p => p.recap && p.postedAt >= cutoff && p.postedAt <= asOfMs).map(recap => ({
@@ -35,7 +36,7 @@ export async function previewTelegramRecaps(html: string, handle: string, asOfMs
       const ref = telegramMessageReference(src.postUrl);
       // This widget cannot be a valid earlier original. Do not attach its
       // conflicting date/identity to the review context for other children.
-      if (!ref || ref.handle !== handle.toLowerCase() || ref.msgId !== row.msgId ||
+      if (!ref || ref.handle !== channel || ref.msgId !== row.msgId ||
           src.postedAt > recap.postedAt || src.postedAt > asOfMs)
         return { ...row, status: 'not_supported' as const, reason: 'invalid_source_lineage' as const };
       if (src.recap || src.postedAt < cutoff) return { ...source, status: 'not_supported' as const };

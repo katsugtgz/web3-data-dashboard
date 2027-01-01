@@ -7,14 +7,14 @@ Telegram roundups can combine project names, tasks, amounts and dates belonging 
 ### Native index detection
 
 - Exact WINGFO structure remains supported (actual captured 2026-11-30 fixture: 16 named project references, 8 originals present, 4 actionable preview candidates).
-- Explicit generic recap headings plus at least two differently named, standalone list rows with exact same-channel, older message links. Supports canonical `https://t.me/channel/123` and public preview `https://t.me/s/channel/123`. Match raw path before URL parsing; reject userinfo, port, invite/private paths, extra segments, query/fragment, unsafe IDs, foreign channel, self/future IDs, navigation/category labels, insight section. Ambiguous mixed direct narrative remains on normal native parsing instead of guessing.
+- Explicit generic recap headings plus at least two differently named, standalone list rows with exact same-channel, older message links. Supports canonical `https://t.me/channel/123` and public preview `https://t.me/s/channel/123`. Match raw path before URL parsing; reject userinfo, port, invite/private paths, extra segments, query/fragment, unsafe IDs, foreign channel, self/future IDs, navigation/category labels, insight section. Ambiguous mixed direct narrative or standalone external action remains on normal native parsing instead of guessing.
 - Capture bounds: at most 128 anchor records and 20 child references per recap. Normalize duplicate spellings by canonical message ID; conflicting labels hold for review. No arbitrary link fetching or recursion.
 - Require every native Telegram widget's exact `data-post` channel and positive safe decimal message ID; reject contradictory same-ID bodies/timestamps and missing dates rather than stamping current time. Exact repeats deduplicate.
 - In a normal poll a recognized index advances the parent cursor but never inserts the parent or replays native messages below the cursor. The static fallback omits that index parent and uses independent originals already in the capture.
 
 ### Reversible legacy read projection
 
-The committed Dec31 public snapshot at master `63a5e3f8bf1cc65022888c62ed2b27c094ea132d` (generatedAt `1798719306000`) contains four aggregate records with no attributable action links:
+The reviewed fixture (worker/test/fixtures/reviewed-mixed-recap-20261231.json), copied verbatim from the committed Dec31 public snapshot at master `63a5e3f8bf1cc65022888c62ed2b27c094ea132d` (generatedAt `1798719306000`) contains four aggregate records with no attributable action links:
 
 | public ID | Evidence in captured card alone | Why hold |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Defaults to infomindao for compatibility. The offline output is a list of `{pare
 - `not_supported`: present but stale, after parent/capture timestamp, nested/index, missing a relevant action, identity mismatch, or invalid/expired explicit deadline.
 - `conflicting_evidence`: conflicting row labels or incomplete bounded anchor capture.
 
-Where source evidence exists the row includes source permalink and original postedAt. The parent is not a source timestamp for any child. Reports are non-authoritative review inputs only, not a public feed producer. The optional RecapContext UI now accepts an explicit review report only on an existing independently sourced card with the same canonical URL and timestamp. It rejects incomplete/future/invalid reports and defaults collapsed. **No live producer or feed API wiring is enabled**; normal UI is unchanged without a report. It never creates a new opportunity. Synthetic browser QA passed at 320/390/768px, light and dark.
+Where source evidence exists the row includes source permalink and original postedAt. The parent is not a source timestamp for any child. Reports are non-authoritative review inputs only, not a public feed producer. The optional RecapContext UI now accepts an explicit review report only on an existing independently sourced card with the same canonical URL and timestamp. It rejects incomplete or invalid reports, refuses child timestamps after the parent, and defaults collapsed. **No live producer or feed API wiring is enabled**; normal UI is unchanged without a report. It never creates a new opportunity. Synthetic browser QA passed at 320/390/768px, light and dark.
 
 ## Optional AI shadow (future, never publication authority)
 

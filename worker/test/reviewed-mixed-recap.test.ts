@@ -36,10 +36,11 @@ for (const mode of ['fresh stored','cold render']) test(mode+' read model applie
   const {default:worker}=await import('../src/index');
   const {db,sqlite}=createTestD1();
   const good={...items[0],id:'independent-control',project:'Nova',summary:'Nova testnet waitlist opens today'};
+  const risky:FeedItem={...good,id:'risk-control',risk:{level:'risk',reasons:['Unverified domain']}};
   try {
-    for (const it of [...items,good]){
+    for (const it of [...items,good,risky]){
       sqlite.query(`INSERT INTO clusters (id,project,chains,task_types,summary,summary_source,risk_level,risk_reasons,score,source_count,first_seen,last_seen,is_drop)
-         VALUES (?,?,?,?,?,'rule','ok','[]',75,?,?,?,1)`).run(it.id,it.project,JSON.stringify(it.chains),JSON.stringify(it.taskTypes),it.summary,it.sourceCount,it.firstSeen,it.lastSeen);
+         VALUES (?,?,?,?,?,'rule',?,?,75,?,?,?,1)`).run(it.id,it.project,JSON.stringify(it.chains),JSON.stringify(it.taskTypes),it.summary,it.risk.level,JSON.stringify(it.risk.reasons),it.sourceCount,it.firstSeen,it.lastSeen);
       for(const [index,src] of it.sources.entries()){
         const sourceId=src.platform+':'+src.handle;
         sqlite.query("INSERT OR IGNORE INTO sources(id,platform,handle,lang,trust,enabled) VALUES(?,?,?,'en',.8,1)").run(sourceId,src.platform,src.handle);
@@ -50,8 +51,8 @@ for (const mode of ['fresh stored','cold render']) test(mode+' read model applie
     for(const sort of ['new','score']) for(const risk of ['include','exclude']){
       const r=await worker.fetch(new Request(`https://radar.test/feed.json?sort=${sort}&risk=${risk}`),{DB:db,CF_VERSION_METADATA:{id:'known-rev'}},{waitUntil(){}} as unknown as ExecutionContext);
       expect(r.status).toBe(200);
-      expect((await r.json() as {items:FeedItem[]}).items.map(i=>i.id)).toEqual([good.id]);
+      expect((await r.json() as {items:FeedItem[]}).items.map(i=>i.id).sort()).toEqual(risk==='include'?[good.id,risky.id].sort():[good.id]);
     }
-    expect((sqlite.query('SELECT COUNT(*) as n FROM clusters').get() as {n:number}).n).toBe(5);
+    expect((sqlite.query('SELECT COUNT(*) as n FROM clusters').get() as {n:number}).n).toBe(6);
   } finally {sqlite.close();}
 });

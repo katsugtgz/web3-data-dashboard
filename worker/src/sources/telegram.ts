@@ -225,9 +225,12 @@ function linkedRecapChildren(post: DraftPost, rawText: string, handle: string): 
     const prefix = decodeHtmlEntities(rawText.slice(lineStart, start)).trim();
     if (!recapBullet.test(prefix)) continue;
     if (decodeHtmlEntities(rawText.slice(end, lineEnd < 0 ? undefined : lineEnd)).trim()) continue;
-    structuralRows.add(lineStart);
     const ref = telegramMessageReference(anchor.url);
-    if (!ref || ref.handle !== nativeHandle || Number(ref.msgId) >= post.msgNum) continue;
+    // A standalone external action is not evidence of a Telegram directory.
+    // Preserve a mixed post for normal parsing rather than removing its action.
+    if (!ref) return null;
+    structuralRows.add(lineStart);
+    if (ref.handle !== nativeHandle || Number(ref.msgId) >= post.msgNum) continue;
     const label = anchor.label.replace(/\s+/g,' ').trim();
     if (!/^[\p{L}\p{N}][\p{L}\p{N} .&'_-]{1,63}$/u.test(label) || WINGFO_INDEX_LABEL.test(label) || genericNav.test(label)) continue;
     addRecapChild(children,{msgId:ref.msgId,label,section:group});
