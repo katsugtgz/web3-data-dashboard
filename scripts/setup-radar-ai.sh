@@ -14,8 +14,18 @@ command -v gh >/dev/null || { echo 'GitHub CLI is required.' >&2; exit 1; }
 [[ "$(gh api "repos/$repo" --jq .default_branch)" == master ]] || { echo 'Unexpected default branch; stopped.' >&2; exit 1; }
 
 # Reuse the existing deployment account ID only, never the deployment token.
-gh secret list --repo "$repo" --json name --jq 'map(.name)|index("CLOUDFLARE_ACCOUNT_ID") != null' | grep -qx true ||
+repo_secret_names="$(gh secret list --repo "$repo" --json name --jq '.[]|.name')"
+grep -Fxq CLOUDFLARE_ACCOUNT_ID <<< "$repo_secret_names" ||
   { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret; stopped. Do not paste the deployment key.' >&2; exit 1; }
+# GitHub resolves a missing environment secret/variable from repository scope.
+# Prevent silent fallback to a broadly scoped token or enable flag.
+if grep -Fxq "$secret" <<< "$repo_secret_names"; then
+  echo 'A repository-scope AI token exists; stopped. Keep it environment-only.' >&2; exit 1
+fi
+repo_var_names="$(gh variable list --repo "$repo" --json name --jq '.[]|.name')"
+if grep -Eq '^(RADAR_WORKERS_FREE_VERIFIED|RADAR_AI_SHADOW_ENABLED)$' <<< "$repo_var_names"; then
+  echo 'Repository-scope AI enable flags exist; stopped. Keep them environment-only.' >&2; exit 1
+fi
 
 echo 'Cloudflare: create a NEW token using only Workers AI Read + Edit, restricted to the account used by Radar.'
 echo 'https://dash.cloudflare.com/profile/api-tokens'
