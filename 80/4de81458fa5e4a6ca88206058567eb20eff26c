@@ -1,0 +1,14 @@
+docs/recap-intelligence-v2.md
+  h_cc1f32aec57e6b 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "804de81458fa5e4a6ca88206058567eb20eff26c",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
