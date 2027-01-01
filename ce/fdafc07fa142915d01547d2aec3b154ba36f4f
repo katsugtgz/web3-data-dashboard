@@ -1,0 +1,20 @@
+docs/SOURCE-FIDELITY-AUDIT-2027-01-01.md
+  h_cc1f32aec57e6b 12,14,17-27
+package.json
+  h_cc1f32aec57e6b 11
+worker/src/normalize/sourceDetails.ts
+  h_cc1f32aec57e6b 36-43
+worker/test/source-details.test.ts
+  h_cc1f32aec57e6b 69-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cefdafc07fa142915d01547d2aec3b154ba36f4f",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
