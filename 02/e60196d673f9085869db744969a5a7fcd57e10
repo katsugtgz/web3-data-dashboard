@@ -1,0 +1,26 @@
+.github/workflows/watchdog.yml
+  h_cc1f32aec57e6b 36
+docs/self-heal.md
+  h_cc1f32aec57e6b 1-42
+watchdog/repair-plan.test.ts
+  h_cc1f32aec57e6b 1-31
+watchdog/repair-plan.ts
+  h_cc1f32aec57e6b 1-70
+watchdog/repair.py
+  h_cc1f32aec57e6b 1-166
+watchdog/run.ts
+  h_cc1f32aec57e6b 5,13
+watchdog/test_repair.py
+  h_cc1f32aec57e6b 1-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "02e60196d673f9085869db744969a5a7fcd57e10",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
