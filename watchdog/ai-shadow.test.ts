@@ -44,6 +44,17 @@ describe('isolated Clef watchdog shadow',()=>{
     expect(calls).toBe(0);
   });
 
+  test('explicit first-attempt master manual smoke uses same bounded provider path',async()=>{
+    const manual={...gates,GITHUB_EVENT_NAME:'workflow_dispatch',RADAR_AI_MANUAL_SMOKE:'yes'};
+    let calls=0;
+    const readMock=async()=>{calls++;return new Response(payload({c1:answer()}));};
+    expect((await runShadow(report(),manual,readMock,undefined,now)).run_status).toBe('reviewed');
+    for(const e of [{...manual,RADAR_AI_MANUAL_SMOKE:'no'},{...manual,GITHUB_REF:'refs/heads/feature'},{...manual,GITHUB_RUN_ATTEMPT:'2'},
+                    {...manual,GITHUB_EVENT_NAME:'pull_request'},{...manual,RADAR_AI_BUDGET_ADMITTED:'no'}]){
+      expect((await runShadow(report(),e,readMock,undefined,now)).attempted).toBe(false);
+    }
+    expect(calls).toBe(1);
+  });
   test('failed or incomplete audit cannot request AI even with every environment gate enabled',async()=>{
     let calls=0;
     for(const status of ['fail','incomplete']){

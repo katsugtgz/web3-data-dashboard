@@ -1,4 +1,4 @@
-"""Read only same-workflow schedule metadata. No model calls or credential access."""
+"""Read only same-workflow schedule and manual dispatch metadata. No model calls or credential access."""
 import datetime as dt
 import json
 import os
@@ -20,17 +20,21 @@ def iso(x):
         raise ValueError("missing timezone")
     return v
 
-def admit(payload, run_id, now):
-    rows = payload["workflow_runs"]
-    if not isinstance(rows, list) or payload["total_count"] != len(rows) or len(rows)>100:
+def complete_rows(payload, event):
+    rows=payload["workflow_runs"]
+    if not isinstance(rows,list) or payload["total_count"]!=len(rows) or len(rows)>100:
         raise ValueError("incomplete run history")
+    if any(r.get("event")!=event or r.get("head_branch")!="master" for r in rows):
+        raise ValueError("mixed run history")
+    return rows
+
+def admit(payload, run_id, now, *, manual_payload, event="schedule", manual_smoke=False):
+    rows=complete_rows(payload,"schedule")+complete_rows(manual_payload,"workflow_dispatch")
     now=now.astimezone(dt.timezone.utc)
     day_start=now.replace(hour=0,minute=0,second=0,microsecond=0)
     day_end=day_start+dt.timedelta(days=1)
-    ids=set(); recent=[]; previous=[]; current_start=None; current_attempt=None
+    ids=set(); recent=[]; previous=[]; manual_recent=0; current_start=None; current_attempt=None; current_event=None
     for r in rows:
-        if r.get("event")!="schedule" or r.get("head_branch")!="master":
-            raise ValueError("mixed run history")
         rid=r["id"]
         if not isinstance(rid,int) or isinstance(rid,bool) or rid<=0 or rid in ids:
             raise ValueError("invalid run id")
@@ -43,14 +47,20 @@ def admit(payload, run_id, now):
         # Count unfinished old runs conservatively in case they remain queued.
         if day_start<=start<day_end or r.get("status")!="completed":
             recent.append(rid)
+            if r["event"]=="workflow_dispatch":
+                # REST metadata does not prove which inputs a historical run
+                # used. Count every manual dispatch, including audit-only.
+                manual_recent+=1
         if rid==run_id:
             current_start=start
             current_attempt=r.get("run_attempt")
+            current_event=r["event"]
         if rid!=run_id and r.get("status")=="completed" and r.get("conclusion")=="success" and r.get("run_attempt")==1 and start<=now:
             previous.append((start,rid))
     if current_start is None:
         raise ValueError("current run missing")
-    eligible=day_start<=current_start<=now and current_attempt==1 and now<day_end-MIDNIGHT_GUARD
+    event_allowed=event=="schedule" or (event=="workflow_dispatch" and manual_smoke is True and manual_recent==1)
+    eligible=day_start<=current_start<=now and current_attempt==1 and current_event==event and event_allowed and now<day_end-MIDNIGHT_GUARD
     return eligible and len(recent)<=MAX_RECENT_RUNS, len(recent), [rid for _,rid in sorted(previous,reverse=True)[:8]]
 
 def digests(value):
@@ -78,8 +88,10 @@ def main():
         now=dt.datetime.now(dt.timezone.utc)
         try:
             v=bounded_json(sys.argv[2],MAX_INPUT_BYTES)
-            ok,count,previous=admit(v,int(os.environ["GITHUB_RUN_ID"]),now)
-        except (ValueError,KeyError,TypeError,OSError):
+            manual=bounded_json(sys.argv[3],MAX_INPUT_BYTES)
+            ok,count,previous=admit(v,int(os.environ["GITHUB_RUN_ID"]),now,manual_payload=manual,
+                event=os.environ["GITHUB_EVENT_NAME"],manual_smoke=os.environ.get("RADAR_AI_MANUAL_SMOKE")=="yes")
+        except (ValueError,KeyError,TypeError,OSError,IndexError,AttributeError):
             ok,count,previous=False,0,[]
         print(f"admitted={'yes' if ok else 'no'}")
         print(f"recent_runs={count}")

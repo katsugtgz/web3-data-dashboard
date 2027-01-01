@@ -250,7 +250,7 @@ export async function runShadow(input: unknown, env: Env, read: Call = fetch, pr
     usage:{input_tokens:null,neurons:null},reviewed_digests:[],reviews:[]};
   if (env.RADAR_AI_SHADOW_ENABLED !== 'yes' || env.RADAR_WORKERS_FREE_VERIFIED !== 'yes') return r;
   if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_REPOSITORY !== REPOSITORY ||
-      env.GITHUB_EVENT_NAME !== 'schedule' || env.GITHUB_REF !== 'refs/heads/master' || env.GITHUB_RUN_ATTEMPT !== '1' ||
+      !(env.GITHUB_EVENT_NAME === 'schedule' || (env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.RADAR_AI_MANUAL_SMOKE === 'yes')) || env.GITHUB_REF !== 'refs/heads/master' || env.GITHUB_RUN_ATTEMPT !== '1' ||
       !isId(env.GITHUB_SHA)) return {...r,run_status:'untrusted_run'};
   if (env.RADAR_AI_BUDGET_ADMITTED !== 'yes') return {...r,run_status:'budget_not_admitted'};
   const account = env.RADAR_CF_ACCOUNT_ID, token = env.RADAR_CF_AI_TOKEN;
