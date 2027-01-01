@@ -821,7 +821,13 @@ const SOURCE_DETAIL_GENERIC_RE =
   /^(?:complete now|complete all|done|register|apply now|join now|continue|start|selesai|daftar|lanjutkan)[.!]?$/i;
 
 function unsafeSourceDetailStep(step: string): boolean {
-  return STEP_UNSAFE_RE.test(step) || DRAINER_RE.test(step) || DOUBLING_SCAM_RE.test(step) || SOURCE_DETAIL_UNSAFE_RE.test(step);
+  // Check a separate compatibility-normalized safety copy. Invisible format
+  // controls can split a prohibited word or stand in for a word separator;
+  // consider both interpretations without altering the displayed source text.
+  const normalized = step.normalize('NFKC');
+  const controls = /[\p{Cf}\u034F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
+  const candidates = new Set([normalized, normalized.replace(controls, ''), normalized.replace(controls, ' ')]);
+  return [...candidates].some(text => STEP_UNSAFE_RE.test(text) || DRAINER_RE.test(text) || DOUBLING_SCAM_RE.test(text) || SOURCE_DETAIL_UNSAFE_RE.test(text));
 }
 
 function sourceDetailAction(step: string, explicit: boolean): boolean {
@@ -846,6 +852,13 @@ interface SourceDetailMarker {
 
 const SOURCE_DETAIL_LIST_LABEL_RE =
   /\b(?:steps?|tasks?|instructions?|how\s+to(?:\s+(?:join|participate|claim))?|cara(?:\s+(?:ikut|join|daftar|klaim))?|langkah(?:-langkah)?)\s*:?\s*$/iu;
+const SOURCE_DETAIL_TASK_HEADING_RE =
+  /^(?:steps?|tasks?|instructions?|how\s+to(?:\s+(?:join|participate|claim))?|cara(?:\s+(?:ikut|join|daftar|klaim))?|langkah(?:-langkah)?)\s*:?\s*$/iu;
+// Intent hints are not extracted as instructions: these only disclose that
+// an explicitly marked but entirely unrecognized task list may be incomplete.
+const SOURCE_DETAIL_ACTION_HINT_RE =
+  /^(?:please\s+)?(?:perform|authenticate|authorize|acknowledge|configure|enable|disable|associate|harvest|gather|unlock|attest|access)\b/i;
+
 
 /**
  * A lone number mid-sentence is not proof of a list. Accept starts at a line
@@ -938,9 +951,11 @@ export function extractSourceSteps(text: string): { steps: string[]; stepsTrunca
   const explicit: string[] = [];
   const plain: string[] = [];
   let continuation = -1;
+  let explicitTaskIntent = false;
   for (const line of text.split(/\r?\n/)) {
     const markers = sourceDetailMarkers(line);
     if (markers.length > 0) {
+      if (markers.some(m => m.named) || SOURCE_DETAIL_LIST_LABEL_RE.test(line.slice(0, markers[0].index))) explicitTaskIntent = true;
       if (markers.every(m => m.arrow)) {
         const prefix = normalizeSourceDetailStep(line.slice(0, markers[0].index));
         // Arrow-delimited lists may start with an action before the first
@@ -961,6 +976,7 @@ export function extractSourceSteps(text: string): { steps: string[]; stepsTrunca
       continue;
     }
     const cleaned = normalizeSourceDetailStep(line);
+    if (SOURCE_DETAIL_TASK_HEADING_RE.test(cleaned)) explicitTaskIntent = true;
     // Only indented, non-action continuation lines belong to the preceding
     // explicit step; ordinary prose/new headers must not be swallowed.
     if (cleaned && continuation >= 0 && /^[ \t]{2,}\S/.test(line) &&
@@ -989,6 +1005,7 @@ export function extractSourceSteps(text: string): { steps: string[]; stepsTrunca
       if (hasExplicit && !SOURCE_DETAIL_HEADING_RE.test(stripEmoji(candidate).trim())) {
         omittedExplicit = true;
         withheldExplicit ||= unsafeSourceDetailStep(candidate);
+        explicitTaskIntent ||= SOURCE_DETAIL_ACTION_HINT_RE.test(stripEmoji(candidate).trim());
       }
       continue;
     }
@@ -1004,7 +1021,7 @@ export function extractSourceSteps(text: string): { steps: string[]; stepsTrunca
     }
     steps.push(candidate);
   }
-  if (omittedExplicit && (steps.length > 0 || withheldExplicit)) stepsTruncated = true;
+  if (omittedExplicit && (steps.length > 0 || withheldExplicit || explicitTaskIntent)) stepsTruncated = true;
   return { steps, stepsTruncated };
 }
 
