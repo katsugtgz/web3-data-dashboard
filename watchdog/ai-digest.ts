@@ -5,7 +5,7 @@ import { cleanPublicText as clean } from './public-text';
 
 export const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 export const POLICY = 'extractive-card-editor-v1';
-export const LIMITS = { batches: 6, cards: 40, requestBytes: 12_000, outputTokens: 1_000, responseBytes: 64_000, inputCards: 2_000 } as const;
+export const LIMITS = { batches: 6, cards: 24, requestBytes: 12_000, outputTokens: 1_000, responseBytes: 64_000, inputCards: 2_000 } as const;
 const repo = 'katsugtgz/web3-data-dashboard';
 const groups = ['opportunities','updates','review'] as const;
 type Group = typeof groups[number];
@@ -35,7 +35,14 @@ const tagsFor = (p: string) => features.filter(([,re]) => re.test(p)).map(([tag]
 type Card = {id:string; title:string; phrases:string[]; signals:string[][]; digest:string};
 type Choice = {pick:number; group:Group};
 type Entry = { id:string; title:string; excerpt:string; group:Group; selection:'ai'|'reused_ai'|'deterministic'; pick:number; digest:string };
-type Receipt = {cards:number; request_bytes:number; status:'ok'|'quota'|'unavailable'|'invalid_response'; input_tokens:number|null; output_tokens:number|null; neurons:number|null};
+type FinishReason = 'stop'|'length'|'content_filter'|'tool_calls'|'function_call'|'other';
+type FailureReason = 'http_quota'|'http_error'|'network_error'|'missing_body'|'response_read_error'|'response_too_large'|
+  'invalid_envelope_json'|'invalid_envelope_shape'|'provider_not_successful'|'invalid_result'|'model_mismatch'|
+  'invalid_choice_envelope'|'missing_finish_reason'|'finish_not_stop'|'refusal'|'unexpected_tool_call'|'output_limit_exceeded'|
+  'missing_content'|'content_too_large'|'invalid_content_json'|'invalid_content_shape'|'wrong_choice_count'|'invalid_tuple'|'duplicate_case'|'disallowed_choice';
+type Receipt = {cards:number; request_bytes:number; status:'ok'|'quota'|'unavailable'|'invalid_response';
+  reason:FailureReason|null; finish_reason:FinishReason|null; http_status:number|null;
+  input_tokens:number|null; output_tokens:number|null; reasoning_tokens:number|null; output_cap_reached:boolean|null; neurons:number|null};
 type Summary = { schema_version:1;mode:'shadow_only';model:string;policy:string;revision:string|null;observed_at:string|null;
   status:string; total_input:number;excluded:number;duplicates:number;ai:number;reused:number;deterministic:number;
   source_health:Record<string,number>; market_rows:Record<string,number>; no_editorial_choice:number;
@@ -86,28 +93,80 @@ function priorIndex(prior:unknown):Map<string,Record<string,unknown>>|null{
 function payload(batch:Card[]) {
   const cases=batch.map((c,i)=>({i, phrases:c.signals, picks:legalPicks(c), groups:legalGroups(c)}));
   return JSON.stringify({messages:[
-    {role:'system',content:'Organize a read-only Radar digest from feature labels. For every case choose one allowed sentence index that best states its task or most important condition; choose an allowed editorial section. Use review for conflicting signals. Return only {"choices":[[case_index,sentence_index,"section"],...]} with every index exactly once. Do not invent labels or content.'},
+    {role:'system',content:'Return JSON only: {"choices":[[case_index,sentence_index,"section"],...]}. One tuple per case. Choose listed picks and groups; prefer the task or key condition, and review conflicting signals. No prose or invented labels.'},
     {role:'user',content:JSON.stringify(cases)}], response_format:{type:'json_object'}, stream:false,
-    max_completion_tokens:LIMITS.outputTokens,temperature:0,tool_choice:'none',store:false});
+    max_completion_tokens:LIMITS.outputTokens,chat_template_kwargs:{enable_thinking:false},temperature:0,tool_choice:'none',store:false});
 }
-async function envelope(r:Response):Promise<Record<string,unknown>|undefined>{
-  if(!r.body)return undefined;
+type ReadResult<T> = {value:T}|{reason:FailureReason};
+async function envelope(r:Response):Promise<ReadResult<Record<string,unknown>>>{
+  if(!r.body)return {reason:'missing_body'};
   const reader=r.body.getReader(), chunks:Uint8Array[]=[]; let n=0;
   try{
-    for(;;){const a=await reader.read();if(a.done)break;n+=a.value.byteLength;if(n>LIMITS.responseBytes)throw new Error('oversize');chunks.push(a.value);}
-    return obj(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    try{
+      for(;;){const a=await reader.read();if(a.done)break;n+=a.value.byteLength;if(n>LIMITS.responseBytes)return {reason:'response_too_large'};chunks.push(a.value);}
+    }catch{return {reason:'response_read_error'};}
+    try{
+      const v=obj(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      return v?{value:v}:{reason:'invalid_envelope_shape'};
+    }catch{return {reason:'invalid_envelope_json'};}
   }finally{await reader.cancel().catch(()=>{});}
 }
-function readChoices(raw: unknown,batch:Card[]):Choice[]|null{
-  if(typeof raw!=='string'||raw.length>32_000)return null;
-  let v;try{v=obj(JSON.parse(raw));}catch{return null;}
-  if(!v||Object.keys(v).length!==1||!Array.isArray(v.choices)||v.choices.length!==batch.length)return null;
+function readChoices(raw: unknown,batch:Card[]):ReadResult<Choice[]>{
+  if(typeof raw!=='string'||!raw.trim())return {reason:'missing_content'};
+  if(raw.length>32_000)return {reason:'content_too_large'};
+  let v;try{v=obj(JSON.parse(raw));}catch{return {reason:'invalid_content_json'};}
+  if(!v||Object.keys(v).length!==1||!Array.isArray(v.choices))return {reason:'invalid_content_shape'};
+  if(v.choices.length!==batch.length)return {reason:'wrong_choice_count'};
   const res:Choice[]=new Array(batch.length);
   for(const t of v.choices){
-    if(!Array.isArray(t)||t.length!==3||!whole(t[0],batch.length-1)||res[t[0]]||!valid(batch[t[0]]!,t[1],t[2]))return null;
+    if(!Array.isArray(t)||t.length!==3||!whole(t[0],batch.length-1))return {reason:'invalid_tuple'};
+    if(res[t[0]])return {reason:'duplicate_case'};
+    if(!valid(batch[t[0]]!,t[1],t[2]))return {reason:'disallowed_choice'};
     res[t[0]]={pick:t[1],group:t[2]};
   }
-  return res;
+  return {value:res};
+}
+function finishReason(raw:unknown):FinishReason|null {
+  if(raw===undefined||raw===null)return null;
+  if(typeof raw!=='string')return 'other';
+  switch(raw){case 'stop':case 'length':case 'content_filter':case 'tool_calls':case 'function_call':return raw;default:return 'other';}
+}
+function recordUsage(receipt:Receipt,out:Record<string,unknown>){
+  const u=obj(out.usage), details=obj(u?.completion_tokens_details);
+  const measured=(x:unknown)=>whole(x)?x:null;
+  receipt.input_tokens=measured(u?.prompt_tokens??u?.input_tokens);
+  receipt.output_tokens=measured(u?.completion_tokens??u?.output_tokens);
+  receipt.reasoning_tokens=measured(details?.reasoning_tokens??u?.reasoning_tokens);
+  receipt.output_cap_reached=receipt.output_tokens===null?null:receipt.output_tokens>=LIMITS.outputTokens;
+  receipt.neurons=typeof u?.neurons==='number'&&Number.isFinite(u.neurons)&&u.neurons>=0?u.neurons:null;
+}
+function hasUnexpectedToolCall(message:Record<string,unknown>):boolean{
+  return (message.tool_calls!==undefined&&message.tool_calls!==null&&(!Array.isArray(message.tool_calls)||message.tool_calls.length>0))||
+    (message.function_call!==undefined&&message.function_call!==null);
+}
+function modelChoices(out:Record<string,unknown>,receipt:Receipt,batch:Card[]):ReadResult<Choice[]>{
+  let content:unknown;
+  if(out.choices!==undefined){
+    const choice=Array.isArray(out.choices)&&out.choices.length===1?obj(out.choices[0]):undefined;
+    const message=obj(choice?.message);
+    if(!choice||!message)return {reason:'invalid_choice_envelope'};
+    receipt.finish_reason=finishReason(choice.finish_reason);
+    if(receipt.finish_reason===null)return {reason:'missing_finish_reason'};
+    if(receipt.finish_reason!=='stop')return {reason:'finish_not_stop'};
+    if(message.refusal!==undefined&&message.refusal!==null&&message.refusal!=='')return {reason:'refusal'};
+    if(hasUnexpectedToolCall(message))return {reason:'unexpected_tool_call'};
+    content=message.content;
+  }else{
+    // Legacy /run text envelopes have no finish reason. Never reconstruct
+    // partial output: accept only an entire exact JSON decision set.
+    receipt.finish_reason=finishReason(out.finish_reason);
+    if(receipt.finish_reason!==null&&receipt.finish_reason!=='stop')return {reason:'finish_not_stop'};
+    if(out.refusal!==undefined&&out.refusal!==null&&out.refusal!=='')return {reason:'refusal'};
+    if(hasUnexpectedToolCall(out))return {reason:'unexpected_tool_call'};
+    content=out.response;
+  }
+  if(receipt.output_tokens!==null&&receipt.output_tokens>LIMITS.outputTokens)return {reason:'output_limit_exceeded'};
+  return readChoices(content,batch);
 }
 export async function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unknown,now=Date.now()):Promise<Summary>{
  const v=obj(input), ts=typeof v?.observed_at==='string'?Date.parse(v.observed_at):NaN;
@@ -138,23 +197,26 @@ export async function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unk
      const batch=changed.slice(pos,pos+LIMITS.cards);let body=payload(batch);
      while(batch.length&&Buffer.byteLength(body)>LIMITS.requestBytes){batch.pop();body=payload(batch);}
      if(!batch.length){d.status='invalid_context';break;}
-     const receipt:Receipt={cards:batch.length,request_bytes:Buffer.byteLength(body),status:'unavailable',input_tokens:null,output_tokens:null,neurons:null};
+     const receipt:Receipt={cards:batch.length,request_bytes:Buffer.byteLength(body),status:'unavailable',
+       reason:null,finish_reason:null,http_status:null,input_tokens:null,output_tokens:null,reasoning_tokens:null,output_cap_reached:null,neurons:null};
      d.receipts.push(receipt);d.calls++;
+     const failed=(reason:FailureReason)=>{receipt.reason=reason;d.status=receipt.status;};
      try{
        const r=await call('https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/run/'+MODEL,{method:'POST',body,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json'},redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(25_000)});
-       if(!r.ok){receipt.status=r.status===429?'quota':'unavailable';await r.body?.cancel().catch(()=>{});d.status=receipt.status;break;}
-       receipt.status='invalid_response';const envl=await envelope(r),out=obj(envl?.result);
-       if(envl?.success!==true||!out||(out.model!==undefined&&out.model!==MODEL&&out.model!=='gemma-4-26b-a4b-it')){d.status='invalid_response';break;}
-       const u=obj(out.usage); const measured=(x:unknown)=>whole(x)?x:null;
-       receipt.input_tokens=measured(u?.prompt_tokens??u?.input_tokens);receipt.output_tokens=measured(u?.completion_tokens??u?.output_tokens);
-       receipt.neurons=typeof u?.neurons==='number'&&Number.isFinite(u.neurons)&&u.neurons>=0?u.neurons:null;
-       const choice=Array.isArray(out.choices)&&out.choices.length===1?obj(out.choices[0]):undefined;
-       const content=choice?obj(choice.message)?.content:out.response;
-       const decisions=choice?.finish_reason&&choice.finish_reason!=='stop'?null:readChoices(content,batch);
-       if(!decisions){d.status='invalid_response';break;}
-       for(const [i,c] of batch.entries()){entries.set(c.id,entry(c,decisions[i]!,'ai'));d.ai++;}
+       receipt.http_status=r.status>=100&&r.status<=599?r.status:null;
+       if(!r.ok){receipt.status=r.status===429?'quota':'unavailable';await r.body?.cancel().catch(()=>{});failed(r.status===429?'http_quota':'http_error');break;}
+       receipt.status='invalid_response';const envl=await envelope(r);
+       if('reason' in envl){failed(envl.reason);break;}
+       if(envl.value.success!==true){failed('provider_not_successful');break;}
+       const out=obj(envl.value.result);
+       if(!out){failed('invalid_result');break;}
+       if(out.model!==undefined&&out.model!==MODEL&&out.model!=='gemma-4-26b-a4b-it'){failed('model_mismatch');break;}
+       recordUsage(receipt,out);
+       const decisions=modelChoices(out,receipt,batch);
+       if('reason' in decisions){failed(decisions.reason);break;}
+       for(const [i,c] of batch.entries()){entries.set(c.id,entry(c,decisions.value[i]!,'ai'));d.ai++;}
        receipt.status='ok';pos+=batch.length;
-     }catch{d.status=receipt.status;break;}
+     }catch{failed(receipt.status==='unavailable'?'network_error':'response_read_error');break;}
    }
    if(d.status==='complete'&&pos<changed.length)d.status='batch_cap';
  }

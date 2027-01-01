@@ -64,6 +64,79 @@ test('Mixed language, URLs, referral codes, raw card IDs, secrets and project st
  expect(d.receipts[0]).toMatchObject({status:'ok',input_tokens:30,output_tokens:9,neurons:0});
  expect(d.cards[0]?.excerpt).toBe('Join the testnet to win 987 units.');expect(d.cards[0]).not.toHaveProperty('cost');
 });
+test('Gemma uses documented non-thinking mode and smaller bounded batches with unchanged request/output ceilings',async()=>{
+ const input=context(Array.from({length:80},(_,i)=>row(i)));
+ let calls=0;
+ const d=await runDigest(input,env,async(_,init)=>{
+   calls++;const req=JSON.parse(String(init.body));const batch=read(init);
+   expect(req.chat_template_kwargs?.enable_thinking).toBe(false);
+   expect(req.max_completion_tokens).toBe(1000);
+   expect(req.tool_choice).toBe('none');
+   expect(batch.length).toBeLessThanOrEqual(24);
+   expect(Buffer.byteLength(String(init.body))).toBeLessThanOrEqual(12000);
+   return answer(good(init));
+ });
+ expect(calls).toBe(4);expect(d.ai).toBe(80);expect(d.status).toBe('complete');
+});
+test('length termination records safe diagnostics and zero AI choices, with no retry or raw reply',async()=>{
+ let calls=0;
+ const input=context(Array.from({length:50},(_,i)=>row(i)));
+ const d=await runDigest(input,env,async()=>{
+   calls++;
+   // Synthetic response matching the observed 1000 completion-token cap.
+   // The live receipt did not retain an actual finish_reason.
+   return Response.json({success:true,result:{model:MODEL,usage:{
+     prompt_tokens:1185,completion_tokens:1000,neurons:38.04545593261719,completion_tokens_details:{reasoning_tokens:900}
+   },choices:[{message:{content:'{"choices":[[0,0,"review"],'+token,reasoning_content:token},finish_reason:'length'}]}});
+ });
+ expect(calls).toBe(1);expect(d.status).toBe('invalid_response');expect(d.ai).toBe(0);expect(d.deterministic).toBe(50);
+ expect(d.receipts[0]).toMatchObject({status:'invalid_response',reason:'finish_not_stop',finish_reason:'length',input_tokens:1185,output_tokens:1000,reasoning_tokens:900,output_cap_reached:true,neurons:38.04545593261719,http_status:200});
+ expect(JSON.stringify(d)).not.toContain(token);
+});
+test('completion cap alone does not establish failure when finish stop and all choices are valid',async()=>{
+ const d=await runDigest(context(),env,async(_,init)=>answer(good(init),{prompt_tokens:1185,completion_tokens:1000}));
+ expect(d.ai).toBe(3);expect(d.receipts[0]).toMatchObject({status:'ok',reason:null,finish_reason:'stop',output_cap_reached:true,reasoning_tokens:null});
+});
+test('missing/unknown finish reason, refusal and malformed content have distinct safe failure codes',async()=>{
+ const cases=[
+  {finish:undefined,content:'{"choices":[[0,1,"review"]]}',reason:'missing_finish_reason',safeFinish:null},
+  {finish:token,content:'{"choices":[[0,1,"review"]]}',reason:'finish_not_stop',safeFinish:'other'},
+  {finish:'stop',content:token,reason:'invalid_content_json',safeFinish:'stop'},
+  {finish:'stop',content:'{"choices":[]}',reason:'wrong_choice_count',safeFinish:'stop'},
+  {finish:'stop',content:'{"choices":[[0,1,"review"]]}',refusal:token,reason:'refusal',safeFinish:'stop'},
+ ] as const;
+ for(const f of cases){
+   let n=0;
+   const d=await runDigest(context([row()]),env,async()=>{
+     n++;
+     return Response.json({success:true,result:{model:MODEL,choices:[{finish_reason:f.finish,message:{content:f.content,...('refusal' in f?{refusal:f.refusal}:{})}}]}});
+   });
+   expect(n).toBe(1);expect(d.ai).toBe(0);expect(d.status).toBe('invalid_response');
+   expect(d.receipts[0]).toMatchObject({reason:f.reason,finish_reason:f.safeFinish});
+   expect(JSON.stringify(d)).not.toContain(token);
+ }
+});
+test('provider output above the configured cap stops remaining inference even when JSON is complete',async()=>{
+ const input=context(Array.from({length:60},(_,i)=>row(i)));
+ const d=await runDigest(input,env,async(_,init)=>answer(good(init),{prompt_tokens:30,completion_tokens:1001}));
+ expect(d.calls).toBe(1);expect(d.ai).toBe(0);expect(d.receipts[0]).toMatchObject({status:'invalid_response',reason:'output_limit_exceeded',finish_reason:'stop',output_cap_reached:true});
+});
+test('rejects unexpected tool calls and never falls back from a malformed chat envelope',async()=>{
+ const complete=JSON.stringify({choices:[[0,1,'opportunities']]});
+ const make=(result:unknown)=>async()=>Response.json({success:true,result});
+ const input=context([row()]);
+ for(const [result,reason] of [
+  [{model:MODEL,choices:[{finish_reason:'stop',message:{content:complete,tool_calls:[{function:{arguments:token}}]}}]},'unexpected_tool_call'],
+  [{model:MODEL,choices:[],response:complete},'invalid_choice_envelope'],
+  [{model:MODEL,response:complete,finish_reason:'length'},'finish_not_stop'],
+  [{model:MODEL,response:complete,tool_calls:[{function:{arguments:token}}]},'unexpected_tool_call'],
+ ] as const){
+   const d=await runDigest(input,env,make(result));
+   expect(d.ai).toBe(0);expect(d.receipts[0]?.reason).toBe(reason);expect(JSON.stringify(d)).not.toContain(token);
+ }
+ const legacy=await runDigest(input,env,make({model:MODEL,response:complete}));
+ expect(legacy.ai).toBe(1);expect(legacy.receipts[0]).toMatchObject({status:'ok',reason:null,finish_reason:null});
+});
 test('Local model-output validation cannot introduce facts, promote uncertainty, skip or duplicate rows',async()=>{
  const input=context([{...row(),summary:'A testnet launched. Eligibility is unconfirmed. A fee may be required.'},row(1)]);
  for(const reply of [
@@ -90,15 +163,17 @@ test('Quota or provider failure stops remaining calls; no raw error or misleadin
      if(mode==='invalid_envelope')return Response.json({success:false,result:{response:'x'}});
      return Response.json({success:true,result:{model:mode==='wrong_model'?'@other/vendor':MODEL,response:mode==='no_text'?{}:'{}'}});
    });
-   expect(n).toBe(2);expect(d.ai).toBe(40);expect(d.deterministic).toBe(60);expect(JSON.stringify(d)).not.toContain(token);
+   expect(n).toBe(2);expect(d.ai).toBe(LIMITS.cards);expect(d.deterministic).toBe(100-LIMITS.cards);expect(JSON.stringify(d)).not.toContain(token);
    expect(d.status).toBe(mode==='quota'?'quota':mode==='timeout'?'unavailable':'invalid_response');
+   const reasons={quota:'http_quota',timeout:'network_error',huge:'response_too_large',wrong_model:'model_mismatch',no_text:'missing_content',invalid_envelope:'provider_not_successful'} as const;
+   expect(d.receipts[1]?.reason).toBe(reasons[mode as keyof typeof reasons]);
  }
 });
 test('Six bounded batches; overflow remains readable without AI and is next in line next run',async()=>{
- const set=context(Array.from({length:245},(_,i)=>row(i)));
- const d=await runDigest(set,env,ok);expect(d.calls).toBe(6);expect(d.ai).toBe(240);expect(d.deterministic).toBe(5);expect(d.status).toBe('batch_cap');
+ const set=context(Array.from({length:LIMITS.batches*LIMITS.cards+5},(_,i)=>row(i)));
+ const d=await runDigest(set,env,ok);expect(d.calls).toBe(6);expect(d.ai).toBe(LIMITS.batches*LIMITS.cards);expect(d.deterministic).toBe(5);expect(d.status).toBe('batch_cap');
  expect(d.receipts.every(x=>x.cards<=LIMITS.cards&&x.request_bytes<=LIMITS.requestBytes)).toBe(true);
- const e=await runDigest(set,env,ok,d);expect(e.ai).toBe(5);expect(e.reused).toBe(240);expect(e.calls).toBe(1);
+ const e=await runDigest(set,env,ok,d);expect(e.ai).toBe(5);expect(e.reused).toBe(LIMITS.batches*LIMITS.cards);expect(e.calls).toBe(1);
 });
 test('Only valid prior indices are reused; prior text cannot be injected; content change reselects',async()=>{
  const set=context();const d=await runDigest(set,env,ok);
