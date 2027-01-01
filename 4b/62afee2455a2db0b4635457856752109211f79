@@ -1,0 +1,19 @@
+docs/watchdog.md
+  s_7fbce7192e86c2::t_098955b554a318 8,17-19,32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4b62afee2455a2db0b4635457856752109211f79",
+  "prompts": {},
+  "sessions": {
+    "s_7fbce7192e86c2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2d07a-ec6a-72a6-b458-c2ea5f700687",
+        "model": "deepseek-v4.1-flash-1214"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
