@@ -1,0 +1,24 @@
+shared/actionHeading.ts
+  h_cc1f32aec57e6b 1-4
+watchdog/card-quality.test.ts
+  h_cc1f32aec57e6b 111
+watchdog/card-quality.ts
+  h_cc1f32aec57e6b 1,31
+worker/src/normalize/parse.ts
+  h_cc1f32aec57e6b 1,839
+worker/src/normalize/sourceDetails.ts
+  h_cc1f32aec57e6b 3,35-36,38-43,59-70,76
+worker/test/source-details.test.ts
+  h_cc1f32aec57e6b 74-79,83-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "982613b166842bf589424ae25a776783f9da30f6",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
