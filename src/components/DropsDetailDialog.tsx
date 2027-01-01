@@ -26,6 +26,7 @@ import {
   DropsDetailTimeline,
 } from './DropsDetailSections';
 import { ModalDrawer } from './ModalDrawer';
+import { RecapContext } from './RecapContext';
 import { TrackerStatusControl } from './TrackerStatusControl';
 import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
 
@@ -33,6 +34,8 @@ const EMPTY_INDEX: ReadonlyMap<string, Card> = new Map();
 
 interface Props {
   item: FeedItem | null;
+  /** Optional independently validated roundup review artifact; absent means no disclosure. */
+  recapContext?: unknown;
   /** Curated cards keyed by id, used to resolve the Radar cross-link. */
   radarIndex?: ReadonlyMap<string, Card>;
   profile: AgentProfile;
@@ -52,6 +55,7 @@ interface Props {
 
 interface BodyProps {
   item: FeedItem;
+  recapContext?: unknown;
   radarIndex: ReadonlyMap<string, Card>;
   profile: AgentProfile;
   logoIndex?: ProjectLogoIndex | null;
@@ -66,6 +70,7 @@ interface BodyProps {
 
 function DropsDetailBody({
   item,
+  recapContext,
   radarIndex,
   profile,
   logoIndex,
@@ -149,6 +154,7 @@ function DropsDetailBody({
         <DropsDetailSteps steps={steps} />
         <DropsDetailLinks links={links} />
         <DropsDetailTimeline entries={buildFeedTimeline(item)} />
+        <RecapContext report={recapContext} itemSources={item.sources} />
         <DropsDetailSafety level={item.risk.level} notes={riskNotes} />
         {radarCard && <DropsDetailRadarLink card={radarCard} onOpen={() => onOpenRadar(radarCard)} />}
       </div>
@@ -159,6 +165,7 @@ function DropsDetailBody({
 /** Right-side drawer with everything known about a single live drop. */
 export function DropsDetailDialog({
   item,
+  recapContext,
   radarIndex = EMPTY_INDEX,
   profile,
   copyStatus,
@@ -178,6 +185,7 @@ export function DropsDetailDialog({
           <DropsDetailBody
             key={item.id}
             item={item}
+            recapContext={recapContext}
             radarIndex={radarIndex}
             profile={profile}
             logoIndex={logoIndex}

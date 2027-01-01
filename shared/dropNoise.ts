@@ -1,5 +1,5 @@
 import type { FeedItem } from './types';
-import { isWingfoRecapFeedItem } from './telegramRecap';
+import { isWingfoRecapFeedItem, reviewedMixedRecapReason } from './telegramRecap';
 import { getRegistrableDomain, isNewsDomain, isPlatformDomain, isRedirectWrapperUrl } from '../worker/src/normalize/domains';
 
 // A personal work order can contain "tasks", "points", schedule dates and a
@@ -116,6 +116,7 @@ export function isPublicDropNoise(item: FeedItem): boolean {
   const sources = item.sources ?? [];
   return (
     isWingfoRecapFeedItem(item) ||
+    !!reviewedMixedRecapReason(item) ||
     (sources.length > 0 && sources.every((s) => reviewedNoise.has(s.postUrl))) ||
     !!nonOpportunityReason(
       item.summary ?? '',
