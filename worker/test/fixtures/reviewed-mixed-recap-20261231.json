@@ -1,0 +1,167 @@
+{
+  "captureSource": "data/snapshot/feed.json at 63a5e3f8bf1cc65022888c62ed2b27c094ea132d",
+  "generatedAt": 1798719306000,
+  "items": [
+    {
+      "id": "3f63a1d44258299083d3f53b315bc2fb89775a97",
+      "project": "ForecastFDN",
+      "chains": [
+        "Base"
+      ],
+      "taskTypes": [
+        "trade"
+      ],
+      "summary": "It's never a quiet month on Base Here are 25 things that launched and got announced in December: 1) @metricxyz launched active pools tracking real prices for stocks, FX and crypto on Base 2) @ForecastFDN opened BTC trading to everyone on Base: high leverage, no liquidations 3) @glider__ added tokenized stocks…",
+      "summarySource": "rule",
+      "links": [],
+      "linkAttribution": "project",
+      "sources": [
+        {
+          "platform": "x",
+          "handle": "base",
+          "postUrl": "https://x.com/base/status/2138579970033098919",
+          "postedAt": 1798712172000
+        }
+      ],
+      "sourceCount": 1,
+      "score": 0.8184,
+      "risk": {
+        "level": "ok",
+        "reasons": []
+      },
+      "firstSeen": 1798712172000,
+      "lastSeen": 1798712172000
+    },
+    {
+      "id": "e3e2d0f58ea6261a39d3832eb2aa5140f233974f",
+      "project": "Airdrop Roundup",
+      "chains": [],
+      "taskTypes": [
+        "points",
+        "quest",
+        "social",
+        "testnet",
+        "trade",
+        "waitlist"
+      ],
+      "summary": "LIST AIRDROP PEGASUS ECOSYSTEM 📆 ▶ SURGENCE ▶ ONRAKE X TASKON ▶ LBANK SURVEY ▶ $SEAS ▶ REMINDER LEVR BETA ▶ MEXC ▶ IBVM ▶ UPDATE TITAN EXCHANGE ▶ GO BULL WAITLIST ▶ STRAYS WL ▶ BITGET FAN STORY ▶ TASK ON X EMCD ▶ ALPHIO CHRISTMAS 📝LIST DAILY ▶️GOPAY PINJAM (INSTAN) ▶️$SEAS (daily checkin) ▶️ARAI SYSTEM ▶️OROSWAP…",
+      "summarySource": "rule",
+      "links": [],
+      "linkAttribution": "project",
+      "sources": [
+        {
+          "platform": "telegram",
+          "handle": "PegazusEcosystem",
+          "postUrl": "https://t.me/PegazusEcosystem/104883",
+          "postedAt": 1798685117000
+        },
+        {
+          "platform": "telegram",
+          "handle": "airdropfind",
+          "postUrl": "https://t.me/airdropfind/131040",
+          "postedAt": 1798573255000
+        },
+        {
+          "platform": "telegram",
+          "handle": "PegazusEcosystem",
+          "postUrl": "https://t.me/PegazusEcosystem/104839",
+          "postedAt": 1798423156000
+        }
+      ],
+      "sourceCount": 2,
+      "score": 0.6586,
+      "risk": {
+        "level": "ok",
+        "reasons": []
+      },
+      "firstSeen": 1797821123000,
+      "lastSeen": 1798685117000,
+      "ticker": "SEAS",
+      "rewardPool": "100,000 $SEAS",
+      "steps": [
+        "GO BULL WAITLIST"
+      ]
+    },
+    {
+      "id": "f33a2d185c4f3eb52a1c2fd0e2ef807c612ed719",
+      "project": "Airdrop Roundup",
+      "chains": [
+        "Ethereum",
+        "Solana",
+        "Starknet"
+      ],
+      "taskTypes": [
+        "points",
+        "stake"
+      ],
+      "summary": "Top DeFi news to pay attention to this week 🧠 1. @protocol_fx Snapshot vote FIP-31, on whether veFXN holders get 50% or 75% of protocol revenue, closes Dec 28. 2. @ssv_network Snapshot vote DIP-62 on recalculating the $ETH network fee back to 1% of Ethereum's staking APR on Dec 29. 3. @Starknet Snapshot poll…",
+      "summarySource": "rule",
+      "links": [],
+      "linkAttribution": "project",
+      "sources": [
+        {
+          "platform": "telegram",
+          "handle": "airdrops_io",
+          "postUrl": "https://t.me/airdrops_io/8182",
+          "postedAt": 1798646454000
+        },
+        {
+          "platform": "x",
+          "handle": "airdrops_io",
+          "postUrl": "https://x.com/airdrops_io/status/2138303919834955785",
+          "postedAt": 1798646356000
+        },
+        {
+          "platform": "x",
+          "handle": "PinkBrains_io",
+          "postUrl": "https://x.com/PinkBrains_io/status/2137478701252235489",
+          "postedAt": 1798449609000
+        }
+      ],
+      "sourceCount": 2,
+      "score": 0.5924,
+      "risk": {
+        "level": "ok",
+        "reasons": []
+      },
+      "firstSeen": 1798449609000,
+      "lastSeen": 1798646454000,
+      "ticker": "XTEN",
+      "deadline": "Dec 31",
+      "deadlineAt": 1798761599999,
+      "steps": [
+        "Stake $ZKC to receive recurring credits for open-weight AI models",
+        "Claim it now"
+      ]
+    },
+    {
+      "id": "8ed32699d87fb00fb85326db9ba6370a421dbf33",
+      "project": "Airdrop Roundup",
+      "chains": [],
+      "taskTypes": [
+        "waitlist",
+        "trade"
+      ],
+      "summary": "AIRDROP TODAY · QUBERA WAITLIST · OKX X DEX · COMBO · MINE ON CHAIN · BADGER FOR DHORSE HOLDER YESTERDAY JIR",
+      "summarySource": "rule",
+      "links": [],
+      "linkAttribution": "project",
+      "sources": [
+        {
+          "platform": "telegram",
+          "handle": "PemulungAirdropID",
+          "postUrl": "https://t.me/PemulungAirdropID/96330",
+          "postedAt": 1798566296000
+        }
+      ],
+      "sourceCount": 1,
+      "score": 0.2277,
+      "risk": {
+        "level": "ok",
+        "reasons": []
+      },
+      "firstSeen": 1798566296000,
+      "lastSeen": 1798566296000
+    }
+  ]
+}
