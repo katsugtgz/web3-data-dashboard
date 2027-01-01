@@ -230,3 +230,54 @@ describe('source-specific detail steps', () => {
     });
   });
 });
+
+// The seven action lines and preceding arrow narrative are verbatim from
+// the MMIX public captured source returned by the deployed Details endpoint.
+// The surrounding headings below are synthetic controls; no referral URL.
+const mmixCapturedActions = [
+  'Connect wallet and X account',
+  'Claim free testnet gas (once per X account)',
+  'Build on your Mistvale estate for 100 points/day',
+  'Fill all 9 plots and upgrade them for the Settler, Host & Founder badges',
+  'Follow X, join Discord & Telegram',
+  'Post about MMIX weekly tagging @MMIX_io  for 100 points/week',
+  'Weekly check-in for 25 points',
+];
+
+describe('captured Telegram emoji action lists', () => {
+  test('returns all seven observed MMIX green-circle actions, not the arrow narrative or promo', () => {
+    const source = [
+      'Pre-token MMIX.io',
+      '➡️Build your own hillside retreat, welcome guests and earn hub points every day you play.',
+      ...mmixCapturedActions.map(action => '🟢' + action),
+      'Join here: https://example.test/',
+      'Eligibility: check the official terms.',
+      'Source: https://example.test/news',
+    ].join('\n');
+    expect(extractSourceSteps(source)).toEqual({
+      steps: mmixCapturedActions.map(action => action.replace(/\s+/g, ' ')),
+      stepsTruncated: false,
+    });
+  });
+
+  test('recognizes separated circle bullets without treating prices and announcements as tasks', () => {
+    expect(extractSourceSteps('🟢 Connect wallet\n🟢 Complete the survey')).toEqual({
+      steps: ['Connect wallet', 'Complete the survey'], stepsTruncated: false,
+    });
+    expect(extractSourceSteps('🔵 Market update\n🟢 Price rose 20%\n🟢 Token launch announced today\n🟢 Open interest is up 5%')).toEqual({
+      steps: [], stepsTruncated: false,
+    });
+  });
+
+  test('keeps genuine arrow actions around a colored checklist', () => {
+    expect(extractSourceSteps('➡️Connect wallet\n🟢Claim test gas\n🟢Complete quests\n➡️Submit the survey')).toEqual({
+      steps: ['Connect wallet', 'Claim test gas', 'Complete quests', 'Submit the survey'], stepsTruncated: false,
+    });
+  });
+
+  test('retains all earlier complete emoji steps in a clipped source', () => {
+    expect(extractSourceSteps(completeStepPrefix('🟢Connect wallet\n🟢Claim test gas\n🟢Weekly check…'))).toEqual({
+      steps: ['Connect wallet', 'Claim test gas'], stepsTruncated: false,
+    });
+  });
+});
