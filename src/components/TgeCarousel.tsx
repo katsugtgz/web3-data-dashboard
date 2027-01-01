@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { Tge } from '../../shared/types';
 import { describeTgeDate } from '../lib/feedDisplay';
-import { normalizeExternalUrl } from '../lib/format';
+import { isReportedTgeDateConflict, normalizeExternalUrl } from '../lib/format';
 import { formatTgeStatus } from '../lib/labels';
 import { extractTickerFallback, type ProjectLogoIndex } from '../lib/visualAssets';
 import { CryptoTickerPill, EntityAvatar, PlatformBadge } from './EntityVisual';
@@ -24,6 +24,7 @@ export function TgeCarousel({ items, logoIndex }: { items: Tge[]; logoIndex?: Pr
     const now = Date.now();
     return items.map(it => {
       const st = formatTgeStatus(it.s);
+      const dateConflict = isReportedTgeDateConflict(it.s, it.d, now);
       // Split inline "$TICKER" from snapshot names like "predict.fun $PREDICT"
       let name = it.n;
       let explicitTicker = it.t;
@@ -44,10 +45,12 @@ export function TgeCarousel({ items, logoIndex }: { items: Tge[]; logoIndex?: Pr
         ticker,
         safeUrl: normalizeExternalUrl(it.url),
         itemKey: `${baseKey}-${occ}`,
-        statusLabel: st.label,
+        statusLabel: dateConflict ? `${st.label} · date conflict` : st.label,
         statusKind: st.kind,
         claimable: st.claimable,
-        date: describeTgeDate(it.d, now),
+        date: dateConflict
+          ? { dateLabel: it.d, state: 'unknown' as const, countdown: null, sortKey: Number.MAX_SAFE_INTEGER }
+          : describeTgeDate(it.d, now),
       };
     });
   }, [items]);

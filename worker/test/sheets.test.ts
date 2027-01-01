@@ -877,3 +877,73 @@ describe('Deterministic row-order-independent sheet card IDs (PRRT_kwDOV0YtbM67w
     expect(sameRevByTask).toEqual(sameFwdByTask);
   });
 });
+
+describe('ASSO7878 historical bookmark date across a UTC year boundary', () => {
+  const header = makeAssoRow({ 0: '\u5206\u7c7b', 2: '\u9879\u76ee\u540d\u79f0', 9: '\u6536\u85cf\u65e5\u671f' });
+  const active = (name: string, date: string) => makeAssoRow({
+    0: '\u4ea4\u6613\u7c7b', 2: name, 9: date,
+    13: '\u5728\u53c2\u4e0e', 18: '\u6301\u7eed', 21: 'https://' + name.toLowerCase() + '.example.xyz/',
+  });
+  const tokenLive = (name: string, date: string) => makeAssoRow({
+    0: '\u4ea4\u6613\u7c7b', 2: name, 8: '\u5df2\u53d1\u5e01', 9: date,
+    13: '\u5df2\u7ecf\u53d1\u5e01', 18: '\u6301\u7eed', 21: 'https://' + name.toLowerCase() + '.example.xyz/',
+  });
+  const jan1 = Date.parse('2027-01-01T13:00:00Z');
+
+  test('yearless March, January and month-only historical rows do not become future updates', () => {
+    const feed = parseAsso7878Sheet([
+      header, active('Arc', '3.04'), active('Dec31', '12.31'),
+      active('Current', '1.01'), active('Month', '2\u6708'),
+    ].join('\n'), jan1);
+    const byName = new Map(feed.cards.map(c => [c.n, c]));
+    expect(byName.get('Arc')?.updatedTs).toBe(Date.UTC(2026, 2, 4) / 1000);
+    expect(byName.get('Arc')?.u).not.toBe('today');
+    expect(byName.get('Dec31')?.updatedTs).toBe(Date.UTC(2026, 11, 31) / 1000);
+    expect(byName.get('Current')?.updatedTs).toBe(Date.UTC(2027, 0, 1) / 1000);
+    expect(byName.get('Current')?.u).toBe('today');
+    expect(byName.get('Month')?.updatedTs).toBe(Date.UTC(2026, 1, 1) / 1000);
+  });
+
+  test('historical Token live yearless dates use the same prior-year rule, explicit future dates are retained', () => {
+    const feed = parseAsso7878Sheet([
+      header, tokenLive('deBridge', '5.20'), tokenLive('Canton', '2\u6708'),
+      tokenLive('AlreadyLive', '1.01'), tokenLive('ExplicitFuture', '2028-05-10'),
+    ].join('\n'), jan1);
+    const dates = Object.fromEntries(feed.tge.map(row => [row.n, row.d]));
+    expect(dates).toEqual({
+      deBridge: '2026-05-20', Canton: '2026-02',
+      AlreadyLive: '2027-01-01', ExplicitFuture: '2028-05-10',
+    });
+    expect(feed.tge.every(t => t.s === 'Token live')).toBe(true);
+  });
+
+  test('explicit future year stays explicit and is not a fresh update; invalid dates remain unknown', () => {
+    const feed = parseAsso7878Sheet([
+      header, active('Year', '28\u5e74'), active('FullDate', '2028-05-10'),
+      active('Invalid', '4.31'), active('NonLeap', '2.29'),
+    ].join('\n'), jan1);
+    const byName = new Map(feed.cards.map(c => [c.n, c]));
+    expect(byName.get('Year')?.updatedTs).toBe(Date.UTC(2028, 0, 1) / 1000);
+    expect(byName.get('FullDate')?.updatedTs).toBe(Date.UTC(2028, 4, 10) / 1000);
+    for (const name of ['Year','FullDate']) expect(byName.get(name)?.u).toBe('Future date');
+    for (const name of ['Invalid','NonLeap']) {
+      expect(byName.get(name)?.updatedTs).toBeUndefined();
+      expect(byName.get(name)?.u).toBe('—');
+    }
+  });
+
+
+  test('malformed bookmark does not acquire the sheet-level date while an empty field may retain it', () => {
+    const meta = makeAssoRow({ 2: 'X\uFF1AASSO7878', 6: '\u5386\u53f2\u66f4\u65b02026\u5e7412\u670831\u65e5 01:50:11' });
+    const feed = parseAsso7878Sheet([meta, header, active('Invalid', '4.31'), active('Blank','')].join('\n'), jan1);
+    const byName = new Map(feed.cards.map(c => [c.n, c]));
+    expect(byName.get('Invalid')?.updatedTs).toBeUndefined();
+    expect(byName.get('Invalid')?.u).toBe('—');
+    expect(byName.get('Blank')?.updatedTs).toBeDefined();
+  });
+
+  test('valid previous leap day is inferred once at the boundary, not rolled forward or guessed across years', () => {
+    const feed = parseAsso7878Sheet([header, active('Leap', '2.29')].join('\n'), Date.parse('2025-01-01T00:00:00Z'));
+    expect(feed.cards[0].updatedTs).toBe(Date.UTC(2024, 1, 29) / 1000);
+  });
+});

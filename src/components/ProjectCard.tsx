@@ -9,7 +9,7 @@ import {
   isTaskKeyDone,
 } from '../hooks/useWatchlist';
 import { cleanMetaText } from '../lib/feedDisplay';
-import { normalizeExternalUrl } from '../lib/format';
+import { formatCardUpdatedLabel, normalizeExternalUrl } from '../lib/format';
 import { BADGE_LABEL } from '../lib/labels';
 import { extractTickerFallback, type ProjectLogoIndex } from '../lib/visualAssets';
 import { ChainBadge, CryptoTickerPill, EntityAvatar, PlatformBadge } from './EntityVisual';
@@ -447,7 +447,7 @@ export function ProjectCard({
               <ClockIcon size={11} className="meta-icon" />
               <span>Updated</span>
             </span>
-            <b className="mono">{c.u === 'today' ? 'Today' : c.u}</b>
+            <b className="mono">{formatCardUpdatedLabel(c.u, c.updatedTs)}</b>
           </div>
         </div>
 

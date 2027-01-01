@@ -39,10 +39,15 @@ export function parseCost(c: string, costNum?: number): number {
   return v !== null ? v : Number.MAX_SAFE_INTEGER;
 }
 
-export function parseUpdatedDays(u: string, updatedTs?: number): number {
-  if (typeof updatedTs === 'number' && Number.isFinite(updatedTs) && updatedTs > 0) {
-    return Math.max(0, (Date.now() / 1000 - updatedTs) / 86400);
-  }
+const recordedAgeDays = (updatedTs: number | undefined, nowMs: number): number | null => {
+  if (typeof updatedTs !== 'number' || !Number.isFinite(updatedTs) || updatedTs <= 0 || !Number.isFinite(nowMs)) return null;
+  return (nowMs / 1000 - updatedTs) / 86_400;
+};
+
+/** Invalid future historical timestamps must not be sorted as today's updates. */
+export function parseUpdatedDays(u: string, updatedTs?: number, nowMs = Date.now()): number {
+  const days = recordedAgeDays(updatedTs, nowMs);
+  if (days !== null) return days < 0 ? Number.MAX_SAFE_INTEGER : days;
   const s = u.trim().toLowerCase();
   if (s === 'today') return 0;
   const d = s.match(/^(\d+)\s*d$/);
@@ -50,6 +55,26 @@ export function parseUpdatedDays(u: string, updatedTs?: number): number {
   const mo = s.match(/^(\d+)\s*mo$/);
   if (mo) return Number(mo[1]) * 30;
   return Number.MAX_SAFE_INTEGER;
+}
+
+/** Recompute source date age for stale snapshots too; do not clamp future data to Today. */
+export function formatCardUpdatedLabel(u: string, updatedTs?: number, nowMs = Date.now()): string {
+  const days = recordedAgeDays(updatedTs, nowMs);
+  if (days === null) return u === 'today' ? 'Today' : u || '—';
+  if (days < 0) return 'Future date · Review';
+  if (days < 1) return 'Today';
+  return days < 30 ? `${Math.floor(days)}d` : `${Math.floor(days / 30)}mo`;
+}
+
+/** A reported historical token status plus a future calendar date needs review, not an invented date/state. */
+export function isReportedTgeDateConflict(status: string, dateText: string, nowMs = Date.now()): boolean {
+  if (status.trim().toLowerCase() !== 'token live') return false;
+  const match = dateText.trim().match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/);
+  if (!match) return false;
+  const year = Number(match[1]), month = Number(match[2] ?? 1), day = Number(match[3] ?? 1);
+  const instant = new Date(Date.UTC(year, month - 1, day));
+  if (instant.getUTCFullYear() !== year || instant.getUTCMonth() !== month - 1 || instant.getUTCDate() !== day) return false;
+  return instant.getTime() > nowMs;
 }
 
 export function isHttpUrl(value: string): boolean {

@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react';
 import type { AgentProfile, Card, CardTask, FitKey } from '../../shared/types';
 import { orderDetailTasks, type OrderedDetailTask } from '../lib/detailTasks';
 import { buildCardMeta, cleanMetaText, describeDeadline } from '../lib/feedDisplay';
-import { hostnameLabel, normalizeExternalUrl, orDash } from '../lib/format';
+import { formatCardUpdatedLabel, hostnameLabel, normalizeExternalUrl, orDash } from '../lib/format';
 import { BADGE_LABEL } from '../lib/labels';
 import { automationForCard } from '../../shared/automations';
 import { galxeQuestSunsetNote, isGalxeQuestUrl } from '../../shared/galxeSunset';
@@ -115,7 +115,7 @@ function buildDetailRows(
     ...buildRichRows(card),
     { label: 'Tasks (Open / Total)', value: card.tk, mono: true },
     { label: 'Heat (X Score)', value: safeHeat.toLocaleString('en-US'), mono: true },
-    { label: 'Updated', value: card.u === 'today' ? 'Today' : card.u },
+    { label: 'Updated', value: formatCardUpdatedLabel(card.u, card.updatedTs) },
     { label: 'Best for', value: card.fit.map(f => fit[f]).join(', ') || '—' },
     ...(projectUrl
       ? [

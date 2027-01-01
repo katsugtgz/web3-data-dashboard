@@ -417,50 +417,69 @@ export function translateAssoPotential(raw?: string): AssoPotentialInfo {
   return { label: stripOrTranslateCjk(trimmed) || 'Unknown', scoreBonus: 4 };
 }
 
-export function parseAssoBookmarkDate(raw?: string, defaultYear = 2026): { label: string; updatedTs?: number } {
+/**
+ * ASSO column 9 is a historical bookmark date, not an announced launch date.
+ * For yearless input with an observation time, use its most recent calendar
+ * occurrence (current UTC year, or the preceding year when not yet reached).
+ * Explicit years are never moved, even if future. Invalid dates stay unknown.
+ * Without an observation time keep the legacy defaultYear contract for callers
+ * that intentionally provide a reference year rather than an as-of instant.
+ */
+export function parseAssoBookmarkDate(raw?: string, defaultYear = 2026, historicalAsOfMs?: number): { label: string; updatedTs?: number } {
   const trimmed = (raw ?? '').trim();
   if (!trimmed || trimmed === '/') return { label: '' };
 
-  const yearOnly = trimmed.match(/^(\d{2})年$/);
-  if (yearOnly) {
-    const year = 2000 + Number(yearOnly[1]);
-    return { label: String(year), updatedTs: Math.floor(Date.UTC(year, 0, 1) / 1000) };
+  const asOf = new Date(historicalAsOfMs ?? NaN);
+  const historicalYear = (month: number, day: number): number => {
+    if (!Number.isFinite(asOf.getTime())) return defaultYear;
+    const future = month > asOf.getUTCMonth() + 1 ||
+      (month === asOf.getUTCMonth() + 1 && day > asOf.getUTCDate());
+    return asOf.getUTCFullYear() - (future ? 1 : 0);
+  };
+
+  const dateValue = (year: number, month?: number, day?: number): { label: string; updatedTs?: number } | null => {
+    if (!Number.isInteger(year) || year < 100 || year > 9999) return null;
+    const m = month ?? 1;
+    const d = day ?? 1;
+    if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(d) || d < 1 || d > 31) return null;
+    const utc = new Date(Date.UTC(year, m - 1, d));
+    if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== m - 1 || utc.getUTCDate() !== d) return null;
+    const datePart = (value: number) => String(value).padStart(2, '0');
+    const label = String(year) + (month === undefined ? '' : '-' + datePart(m)) +
+      (day === undefined ? '' : '-' + datePart(d));
+    return { label, updatedTs: Math.floor(utc.getTime() / 1000) };
+  };
+
+  // Explicit year / year-month / year-month-day formats are authoritative as
+  // written. Do not infer that a future year is necessarily a typo.
+  const yearOnly = trimmed.match(/^(?:(\d{2})\u5e74|(\d{4})(?:\u5e74)?)$/);
+  if (yearOnly) return dateValue(yearOnly[1] ? 2000 + Number(yearOnly[1]) : Number(yearOnly[2])) ?? { label: stripOrTranslateCjk(trimmed) };
+
+  const normalized = trimmed.replace(/,/g, '.').replace(/\s+/g, '');
+  const ymd = normalized.match(/^(\d{4})([.\/-])(\d{1,2})(?:\2(\d{1,2}))?$/) ??
+    normalized.match(/^(\d{4})(\u5e74)(\d{1,2})\u6708(?:(\d{1,2})\u65e5)?$/);
+  if (ymd) {
+    const explicit = dateValue(Number(ymd[1]), Number(ymd[3]), ymd[4] === undefined ? undefined : Number(ymd[4]));
+    if (explicit) return explicit;
   }
 
-  const monthOnly = trimmed.match(/^(\d{1,2})月$/);
+  const monthOnly = trimmed.match(/^(\d{1,2})\u6708$/);
   if (monthOnly) {
     const month = Number(monthOnly[1]);
-    if (month >= 1 && month <= 12) {
-      const mm = String(month).padStart(2, '0');
-      return { label: `${defaultYear}-${mm}`, updatedTs: Math.floor(Date.UTC(defaultYear, month - 1, 1) / 1000) };
-    }
+    const value = dateValue(historicalYear(month, 1), month);
+    if (value) return value;
   }
 
-  // Handle numeric M.DD with comma/space typos ("3,05", "3,15", "3.2 0")
-  const normalized = trimmed.replace(/,/g, '.').replace(/\s+/g, '');
+  // Numeric M.DD includes comma/space typos ("3,05", "3.2 0").
   const md = normalized.match(/^(\d{1,2})\.(\d{1,2})$/);
   if (md) {
     const month = Number(md[1]);
     const day = Number(md[2]);
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      const utcDate = new Date(Date.UTC(defaultYear, month - 1, day));
-      if (
-        utcDate.getUTCFullYear() === defaultYear &&
-        utcDate.getUTCMonth() === month - 1 &&
-        utcDate.getUTCDate() === day
-      ) {
-        const mm = String(month).padStart(2, '0');
-        const dd = String(day).padStart(2, '0');
-        return {
-          label: `${defaultYear}-${mm}-${dd}`,
-          updatedTs: Math.floor(utcDate.getTime() / 1000),
-        };
-      }
-    }
+    const value = dateValue(historicalYear(month, day), month, day);
+    if (value) return value;
   }
 
-  const clean = stripOrTranslateCjk(trimmed);
-  return { label: clean };
+  return { label: stripOrTranslateCjk(trimmed) };
 }
 
 export function parseAssoAttention(raw?: string): number {
