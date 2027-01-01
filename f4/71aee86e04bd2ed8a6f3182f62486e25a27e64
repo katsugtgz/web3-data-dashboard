@@ -1,0 +1,14 @@
+src/components/DropsSourceEvidence.tsx
+  h_cc1f32aec57e6b 19-68,84-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f471aee86e04bd2ed8a6f3182f62486e25a27e64",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
