@@ -23,9 +23,10 @@ describe('source-details response and fetch', () => {
   test('wrong identity/schema or foreign source identity fail closed', () => {
     for (const raw of [
       { ...payload, id: 'b'.repeat(40) }, { ...payload, schemaVersion: 2 }, { ...payload, scope: 'all' },
-      ...(['postUrl', 'handle', 'platform', 'postedAt'] as const).map(key => ({
+      ...(['postUrl', 'handle', 'platform'] as const).map(key => ({
         ...payload, sources: [{ ...payload.sources[0], [key]: 'other' }],
       })),
+      { ...payload, sources: [{ ...payload.sources[0], postedAt: first.postedAt + 1 }] },
       { ...payload, sources: [payload.sources[0], payload.sources[0]] },
       { ...payload, sources: [{ ...payload.sources[0], text: '<should never render>', status: 'unavailable' }] },
     ]) expect(validateSourceDetails(raw, identity)).toBeNull();
