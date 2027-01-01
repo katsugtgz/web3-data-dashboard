@@ -1,0 +1,14 @@
+docs/watchdog-ai.md
+  h_cc1f32aec57e6b 9,13,16,20-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d792ddc341ac78b967dbf667edc4a11d8a67f4b4",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
