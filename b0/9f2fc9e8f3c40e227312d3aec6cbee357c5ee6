@@ -1,0 +1,14 @@
+shared/types.ts
+  h_cc1f32aec57e6b 171-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b09f2fc9e8f3c40e227312d3aec6cbee357c5ee6",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
