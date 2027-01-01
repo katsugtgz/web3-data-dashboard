@@ -1,0 +1,18 @@
+docs/self-heal.md
+  h_cc1f32aec57e6b 3
+watchdog/repair.py
+  h_cc1f32aec57e6b 30-35
+watchdog/test_repair.py
+  h_cc1f32aec57e6b 38-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "75599f9419effcbfae49b9835480dca1e61cf62b",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
