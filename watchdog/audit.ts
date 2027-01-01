@@ -81,7 +81,11 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       'Public GETs perform no direct writes; Worker read-through feed cache maintenance may update its stored read model.']};
   const add = (rule: string,surface: string,severity: Severity,key:string,evidence:Record<string,unknown>={}) => {
     const fingerprint=digest([rule,surface,key].join('|')).slice(0,24);
-    if (!report.findings.some(f=>f.fingerprint===fingerprint)) report.findings.push({rule,surface,severity,key,fingerprint,evidence});
+    const existing=report.findings.find(f=>f.fingerprint===fingerprint);
+    // Deduplicate findings without hiding repeated matches. Occurrences are
+    // observations within this surface, not a count of unique entities.
+    if(existing)existing.evidence.occurrences=Number(existing.evidence.occurrences)+1;
+    else report.findings.push({rule,surface,severity,key,fingerprint,evidence:{...evidence,occurrences:1}});
   };
   const check = async (surface:string,url:URL,fn:(value:unknown)=>number|void,format:'json'|'html'='json') => {
     try {

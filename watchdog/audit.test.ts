@@ -108,6 +108,20 @@ describe('read-only watchdog',()=>{
     expect(select(a)).toHaveLength(MARKET_SECTIONS_ORDER.length*4);
     expect(select(b)).toEqual(select(a));
   });
+  test('identical anonymous malformed market rows keep one stable finding and count every occurrence',async()=>{
+    const bad={cells:[17,null]};
+    const markets={sections:MARKET_SECTIONS_ORDER.map(id=>({id,title:id,blurb:'market data',source:'source',sourceUrl:'https://example.org',cols:['Name'],rows:[bad,bad,{cells:['valid']}],fetchedAt:now-60_000,stale:false}))};
+    const observed=()=>audit(mock(u=>u.pathname.endsWith('/markets.json')?markets:undefined),now);
+    const a=await observed();
+    const findings=a.findings.filter(f=>['invalid_market_cells','market_column_mismatch'].includes(f.rule));
+    expect(findings).toHaveLength(MARKET_SECTIONS_ORDER.length*4);
+    expect(findings.every(f=>f.evidence.occurrences===2)).toBe(true);
+    for(const sec of markets.sections)sec.rows.splice(1,1);
+    const b=await observed();
+    const remaining=b.findings.filter(f=>['invalid_market_cells','market_column_mismatch'].includes(f.rule));
+    expect(remaining.map(f=>f.fingerprint)).toEqual(findings.map(f=>f.fingerprint));
+    expect(remaining.every(f=>f.evidence.occurrences===1)).toBe(true);
+  });
   test('missing, blank, or non-string source registry identities cannot pass',async()=>{
     const source={id:'source:1',platform:'telegram',handle:'example',status:'ok',lastOkAt:now-60_000};
     for(const entry of [{...source,platform:undefined},{...source,handle:undefined},{...source,platform:' '},{...source,handle:7}]){
