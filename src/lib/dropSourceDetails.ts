@@ -8,6 +8,29 @@ const MAX_TEXT_BYTES = 8192;
 const MAX_STEPS = 24;
 const MAX_STEP_LENGTH = 512;
 
+const PARTIAL_REASONS = {
+  'display-size-limit': 'Captured text exceeds the display size limit.',
+  'capture-ends-in-ellipsis': 'The stored capture ends in an ellipsis; no missing text was inferred.',
+  'unsafe-controls-removed': 'Unsafe control characters were removed from the capture.',
+  'step-list-limit': 'Some source actions exceed the extraction limits.',
+} as const;
+const UNAVAILABLE_REASONS = {
+  'source-unavailable': 'No matching public capture is available.',
+  'scan-budget-limit': 'This source was not captured in the bounded evidence read.',
+  'empty-or-over-limit': 'The capture is empty or exceeds safe size limits.',
+  'unverified-source': 'The capture could not be matched to verified source evidence.',
+  'source-policy': 'The capture is withheld by publication policy.',
+  'empty-capture': 'No readable captured text is available.',
+} as const;
+
+/** Translate only the known server reason enum; never expose arbitrary response strings. */
+export function sourceDetailReasonText(status: FeedSourceDetail['status'], reason: unknown): string | undefined {
+  if (typeof reason !== 'string') return undefined;
+  const labels: Readonly<Record<string, string>> = status === 'partial' ? PARTIAL_REASONS :
+    status === 'unavailable' ? UNAVAILABLE_REASONS : {};
+  return Object.hasOwn(labels, reason) ? labels[reason] : undefined;
+}
+
 export interface SourceDetailIdentity {
   id: string;
   refs: FeedSourceRef[];
@@ -56,13 +79,14 @@ export function validateSourceDetails(raw: unknown, identity: SourceDetailIdenti
     const text = row.text;
     const steps: unknown[] = row.steps;
     if (text !== undefined && (typeof text !== 'string' || encoder.encode(text).byteLength > MAX_TEXT_BYTES)) return null;
-    if (steps.some(s => typeof s !== 'string' || !s.trim() || s.length > MAX_STEP_LENGTH)) return null;
+    if (steps.some(s => typeof s !== 'string' || !s.trim() || [...s].length > MAX_STEP_LENGTH)) return null;
     // A withheld/unavailable row must never accidentally expose its body.
     if (status === 'unavailable' && (text !== undefined || steps.length > 0)) return null;
     if (status === 'captured' && (typeof text !== 'string' || !text.trim())) return null;
+    const reason = typeof row.reason === 'string' && sourceDetailReasonText(status, row.reason) ? row.reason : undefined;
     sources.push({
       ...ref, status, ...(typeof text === 'string' ? { text } : {}),
-      steps: steps as string[], stepsTruncated: row.stepsTruncated,
+      steps: steps as string[], stepsTruncated: row.stepsTruncated, ...(reason ? { reason } : {}),
     });
   }
   return { schemaVersion: 1, id: identity.id, scope: 'displayed-public-references', sources };

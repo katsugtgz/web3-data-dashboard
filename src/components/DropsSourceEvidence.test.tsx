@@ -15,7 +15,8 @@ describe('DropsSourceEvidence', () => {
       schemaVersion: 1, scope: 'displayed-public-references', id: 'a'.repeat(40),
       sources: [{ ...tg, status: 'captured', text, steps: seven, stepsTruncated: false }],
     } }} />);
-    expect(html).toContain('7 source steps captured');
+    expect(html).toContain('7 extracted source actions');
+    expect(html).toContain('May not include every original step');
     expect(html.match(/drop-source-step-text/g)).toHaveLength(7);
     expect(html.match(/>Repeated</g)).toHaveLength(2);
     expect(html).toContain('FIRST END');
@@ -32,12 +33,14 @@ describe('DropsSourceEvidence', () => {
     const html = renderToStaticMarkup(<DropsSourceEvidence state={{ status: 'ready', refs: [tg, other], response: {
       schemaVersion: 1, scope: 'displayed-public-references', id: 'a'.repeat(40),
       sources: [
-        { ...tg, status: 'partial', text: 'Partial source', steps: ['One'], stepsTruncated: true },
-        { ...other, status: 'unavailable', steps: [], stepsTruncated: false },
+        { ...tg, status: 'partial', text: 'Partial source', steps: ['One'], stepsTruncated: true, reason: 'capture-ends-in-ellipsis' },
+        { ...other, status: 'unavailable', steps: [], stepsTruncated: false, reason: 'source-policy' },
       ],
     } }} />);
     expect(html).toContain('Partial capture');
     expect(html).toContain('Partial step list');
+    expect(html).toContain('stored capture ends in an ellipsis');
+    expect(html).toContain('withheld by publication policy');
     expect(html).toContain('Source text unavailable');
   });
 
@@ -48,6 +51,6 @@ describe('DropsSourceEvidence', () => {
     const unavailable = renderToStaticMarkup(<DropsSourceEvidence state={{ status: 'unavailable', refs: [{ ...tg, postUrl: 'javascript:alert(1)' }] }} />);
     expect(unavailable).toContain('may be incomplete');
     expect(unavailable).not.toContain('javascript:');
-    expect(unavailable).not.toContain('source steps captured');
+    expect(unavailable).not.toContain('extracted source actions');
   });
 });

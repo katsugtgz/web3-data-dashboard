@@ -31,6 +31,17 @@ describe('source-details response and fetch', () => {
     ]) expect(validateSourceDetails(raw, identity)).toBeNull();
   });
 
+  test('step limit uses Unicode codepoints and only known status-specific reasons are retained', () => {
+    const longAstral = 'Read ' + '🦊'.repeat(300);
+    const partial = { ...payload.sources[0], steps: [longAstral], status: 'partial' as const, reason: 'capture-ends-in-ellipsis' };
+    expect(validateSourceDetails({ ...payload, sources: [partial] }, identity)?.sources[0]).toEqual(partial);
+    const unknown = validateSourceDetails({ ...payload, sources: [{ ...partial, reason: '<untrusted reason>' }] }, identity);
+    expect(unknown?.sources[0].reason).toBeUndefined();
+    const wrongStatus = validateSourceDetails({ ...payload, sources: [{ ...partial, reason: 'source-policy' }] }, identity);
+    expect(wrongStatus?.sources[0].reason).toBeUndefined();
+    expect(validateSourceDetails({ ...payload, sources: [{ ...partial, steps: ['🦊'.repeat(513)] }] }, identity)).toBeNull();
+  });
+
   test('rejects oversized evidence instead of silently clipping or hiding it', () => {
     for (const patch of [
       { text: '🦊'.repeat(2500) },

@@ -23,7 +23,7 @@ const item = {
 const feed = { items: [item], generatedAt: Date.now(), cursor: null };
 const details = { schemaVersion: 1, scope: 'displayed-public-references', id, sources: [
   { ...refs[0], status: 'captured', text, steps, stepsTruncated: false },
-  { ...refs[1], status: 'partial', text: 'Partial source second post', steps: ['One captured'], stepsTruncated: true },
+  { ...refs[1], status: 'partial', text: 'Partial source second post', steps: ['One captured'], stepsTruncated: true, reason: 'step-list-limit' },
 ]};
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH });
@@ -64,11 +64,11 @@ const details = { schemaVersion: 1, scope: 'displayed-public-references', id, so
         await dlg.waitFor();
         await dlg.getByRole('region', { name: 'Source timeline' }).waitFor();
         if (mode === 'live') {
-          await dlg.getByText('7 source steps captured', { exact: true }).waitFor();
+          await dlg.getByText('7 extracted source actions', { exact: true }).waitFor();
           const captured = dlg.locator('.drop-source-entry').first();
           assert.deepEqual(await captured.locator('.drop-source-step-text').allTextContents(), steps);
           assert.equal(await captured.locator('.drop-source-text').textContent(), text);
-          assert.ok(await dlg.getByText('Partial step list — not all steps could be captured.').isVisible());
+          assert.ok(await dlg.getByText('Partial step list — extraction was limited.').isVisible());
           assert.equal(await captured.locator('a').count(), 1, 'only provenance link; raw text URLs not linkified');
           assert.equal(await captured.locator('a').getAttribute('href'), refs[0].postUrl);
         } else {
