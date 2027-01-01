@@ -1,0 +1,14 @@
+scripts/check-airdrop-results-toolbar-browser.cjs
+  h_cc1f32aec57e6b 41,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "887296ab2e0ccb10ac5fa2c5f81aa04b8818a731",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
