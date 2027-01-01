@@ -1,0 +1,44 @@
+scripts/check-drop-source-browser.cjs
+  h_cc1f32aec57e6b 1-106
+src/App.tsx
+  h_cc1f32aec57e6b 280
+src/components/AppDialogs.tsx
+  h_cc1f32aec57e6b 28,106
+src/components/DetailDrawers.tsx
+  h_cc1f32aec57e6b 19,46,73
+src/components/DropsDetailDialog.tsx
+  h_cc1f32aec57e6b 25-27,36,58,72-76,79,94,96,145,147-149,154,168,189
+src/components/DropsDetailMeta.tsx
+  h_cc1f32aec57e6b 27
+src/components/DropsDetailSections.tsx
+  h_cc1f32aec57e6b 3-5,9,16,18,21,60,78
+src/components/DropsSourceEvidence.test.tsx
+  h_cc1f32aec57e6b 1-53
+src/components/DropsSourceEvidence.tsx
+  h_cc1f32aec57e6b 1-84
+src/components/RichRender.test.tsx
+  h_cc1f32aec57e6b 147-171
+src/hooks/useDropSourceDetails.test.ts
+  h_cc1f32aec57e6b 1-45
+src/hooks/useDropSourceDetails.ts
+  h_cc1f32aec57e6b 1-33
+src/lib/dropSourceDetails.test.ts
+  h_cc1f32aec57e6b 1-71
+src/lib/dropSourceDetails.ts
+  h_cc1f32aec57e6b 1-118
+src/lib/feedDisplay.ts
+  h_cc1f32aec57e6b 1335,1338
+src/styles/dialogs-markets.css
+  h_cc1f32aec57e6b 1920-1998
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7af15c82af111653555e1f7e3061ab00e1616822",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
