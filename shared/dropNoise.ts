@@ -64,9 +64,58 @@ function isPersonalWorkflow(text: string, urls: readonly string[]): boolean {
   ));
 }
 
+// Concrete content families observed in the public feed at the Jan 1 audit.
+// An independent Web3 action wins over these narrow consumer/commentary
+// patterns: announcements can lead with a greeting or include an AI benefit.
+function hasIndependentCampaign(text: string, urls: readonly string[]): boolean {
+  const prose = text.replace(/https?:\/\/[^\s<>"']+/gi, '').replace(/#[\w]+/g, '');
+  return PARTICIPATION.test(prose) || hasWeb3Campaign(prose, urls) ||
+    ((WEB3_TECH.test(prose) || WEB3_CONTEXT.test(prose)) &&
+      (WAITLIST_ACTION.test(prose) || BETA_ACTION.test(prose) || QUEST_ACTION.test(prose)));
+}
+
+function auditedNonWeb3Reason(text: string, urls: readonly string[]): string | null {
+  let reason: string | null = null;
+  // Explicit consumer AI subscription/service-credit promotions, not broad
+  // brand/AI matching. Preserve generic offers and actual Web3 campaigns.
+  const codingCreditPromo = /\b(?:free\s+(?:\$[\d,.]+\s+)?(?:Devin Cloud\s+)?credits?|credits?\s+for\s+free)\b/i.test(text) &&
+    /\b(?:coding\s+AI\s+models?|AI\s+coding\s+models?|Devin Cloud credits?)\b/i.test(text) &&
+    /\b(?:sign\s+in\s+with\s+Google|no billing required|ChatGPT Plus|repost this on Muse)\b/i.test(text);
+  const consumerSubscription = /\b(?:Google AI Pro|Gemini Plus)\b/i.test(text) &&
+    /\bfree\b/i.test(text) &&
+    /\b(?:eligible (?:Xiaomi|ASUS) devices|months? of Google AI Pro|[\d.]+\s*TB of storage|Google One pages)\b/i.test(text);
+  if (codingCreditPromo || consumerSubscription) reason = 'consumer-ai-promo';
+
+  // No domain or publisher blacklist: the observed joke explicitly describes
+  // a prayer service as a fake reward/registration, rather than a token offer.
+  if (!reason && /\b(?:jumatan|shaf depan jumatan)\b/i.test(text) &&
+      /\bpahala\s+for\s+muslim\b/i.test(text) &&
+      /\bregister\s*:\s*masjid\b/i.test(text) &&
+      /\b(?:wudhu|sholat|khutbah)\b/i.test(text)) reason = 'participation-parody';
+
+  // Local official-site directory masquerading as a project; require the
+  // explicit list header and multiple ministry labels. A real government
+  // blockchain/testnet campaign remains eligible.
+  if (!reason && /^\s*website\s+resmi\s*:/i.test(text) &&
+      new Set((text.match(/\b(?:kemenhut|kemendikti|kemenkes|kemendikdasmen|kemenag|bpkp)\b/gi) ?? [])
+        .map(x => x.toLowerCase())).size >= 3) reason = 'government-directory';
+
+  // Bare seasonal greetings can mention generic "airdrops"/"whitelist"
+  // without an offer. Do not suppress linked recaps, or a clear new
+  // enrollment/claim announced without a link.
+  if (!reason && !urls.length &&
+      /^\s*[\p{Extended_Pictographic}\uFE0F\s]*happy\s+new\s+year\b/iu.test(text) &&
+      !WAITLIST_ACTION.test(text) && !BETA_ACTION.test(text) && !QUEST_ACTION.test(text) &&
+      !/\b(?:register|apply|claim)\s+(?:now|here|your\s+(?:reward|allocation|account)|(?:the|a)\s+(?:reward|airdrop))\b/i.test(text))
+    reason = 'greeting-only';
+  return reason && !hasIndependentCampaign(text, urls) ? reason : null;
+}
+
 // Narrow exclusions for non-rewards, not a project blacklist. A distinct new
 // incentive may accompany a migration or release; preserve that evidence.
 export function nonOpportunityReason(text: string, urls: readonly string[], steps?: readonly string[]): string | null {
+  const reviewed = auditedNonWeb3Reason(steps?.length ? [text, ...steps].join('\n') : text, urls);
+  if (reviewed) return reviewed;
   if (isPersonalWorkflow(steps?.length ? [text, ...steps].join('\n') : text, urls)) return 'personal-workflow';
   // Short Indonesian chat invite, not an announcement or a project task.
   if (!urls.length && /^(?:sp|siapa|sapa)\s+(?:(?:yg|yang)\s+)?(?:mau|mo|pengen)\s+(?:garap|ngerjain)\s+(?:airdrop|testnet)(?:\s+(?:lg|lagi|bareng|nih))*[?.!\s]*$/i.test(text.trim()))
@@ -117,6 +166,9 @@ export function isPublicDropNoise(item: FeedItem): boolean {
   return (
     isWingfoRecapFeedItem(item) ||
     !!reviewedMixedRecapReason(item) ||
+    // Only a public label with no action evidence; leave the raw source intact.
+    (!item.links?.length && !item.steps?.length && !item.domain?.trim() &&
+      /^post from @[a-z0-9_]{1,64}:\s*(?:other|quest|social|update|live|new|points|testnet|mint|airdrop|claim)\s*$/i.test(item.summary ?? '')) ||
     (sources.length > 0 && sources.every((s) => reviewedNoise.has(s.postUrl))) ||
     !!nonOpportunityReason(
       item.summary ?? '',
