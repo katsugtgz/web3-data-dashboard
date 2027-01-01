@@ -1,0 +1,18 @@
+shared/numericProjectTitle.ts
+  h_cc1f32aec57e6b 18
+worker/src/normalize/parse.ts
+  h_cc1f32aec57e6b 486-490
+worker/test/numeric-project-title.test.ts
+  h_cc1f32aec57e6b 151-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "615370b2c4f1ddc52e652c53cf031d31fbd7e9ae",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
