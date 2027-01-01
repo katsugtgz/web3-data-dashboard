@@ -84,6 +84,7 @@ export function reviewedMixedRecapReason(item: FeedItem): 'reviewed_mixed_recap_
   if (!row.markers.every(marker => summary.includes(marker.toLowerCase()))) return null;
   if (item.sources.some(s=>!s || typeof s.handle !== 'string' || typeof s.postUrl !== 'string')) return null;
   const keys = item.sources.map(s=>`${s.platform}|${s.handle.toLowerCase()}|${s.postUrl.toLowerCase()}|${s.postedAt}`);
-  if (new Set(keys).size !== keys.length || !row.sources.every(key=>keys.includes(key))) return null;
+  const keySet = new Set(keys);
+  if (keySet.size !== keys.length || !row.sources.every(key=>keySet.has(key))) return null;
   return 'reviewed_mixed_recap_index';
 }

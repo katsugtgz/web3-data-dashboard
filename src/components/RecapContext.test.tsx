@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { RecapContext, prepareRecapContext } from './RecapContext';
+import { RecapContext } from './RecapContext';
+import { prepareRecapContext } from '../lib/recapContext';
 
 const source = { platform: 'telegram', postUrl: 'https://t.me/project_news/108', postedAt: 1798675200000 };
 const recap = {

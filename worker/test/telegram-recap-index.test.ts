@@ -89,6 +89,9 @@ test('review preview never manufactures source evidence, inherits only original 
   ]);
   expect(report?.children[0]).toMatchObject({source:'https://t.me/alpha_feed/10',postedAt:Date.parse('2027-01-01T09:00:00Z'),project:'Nova'});
   expect(report?.children[1]).toMatchObject({source:'https://t.me/alpha_feed/11',postedAt:Date.parse('2026-12-31T09:00:00Z'),project:'Quasar'});
+  const {prepareRecapContext}=await import('../../src/lib/recapContext');
+  const context=prepareRecapContext(report,[{platform:'telegram',postUrl:'https://t.me/alpha_feed/10',postedAt:Date.parse('2027-01-01T09:00:00Z')}]);
+  expect(context?.children.filter(c=>c.current).map(c=>c.msgId)).toEqual(['10']);
 });
 
 test('indexed references remain bounded and invalid-date duplicate cannot recover freshness',async()=>{
