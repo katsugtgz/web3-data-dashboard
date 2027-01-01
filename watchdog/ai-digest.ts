@@ -207,11 +207,17 @@ export async function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unk
        if(!r.ok){receipt.status=r.status===429?'quota':'unavailable';await r.body?.cancel().catch(()=>{});failed(r.status===429?'http_quota':'http_error');break;}
        receipt.status='invalid_response';const envl=await envelope(r);
        if('reason' in envl){failed(envl.reason);break;}
-       if(envl.value.success!==true){failed('provider_not_successful');break;}
        const out=obj(envl.value.result);
+       // Preserve reported numeric usage and only an allowlisted finish code
+       // even on a rejected provider/model response. Never accept its content.
+       if(out){
+         recordUsage(receipt,out);
+         const reportedChoice=Array.isArray(out.choices)&&out.choices.length===1?obj(out.choices[0]):undefined;
+         receipt.finish_reason=finishReason(out.choices===undefined?out.finish_reason:reportedChoice?.finish_reason);
+       }
+       if(envl.value.success!==true){failed('provider_not_successful');break;}
        if(!out){failed('invalid_result');break;}
        if(out.model!==undefined&&out.model!==MODEL&&out.model!=='gemma-4-26b-a4b-it'){failed('model_mismatch');break;}
-       recordUsage(receipt,out);
        const decisions=modelChoices(out,receipt,batch);
        if('reason' in decisions){failed(decisions.reason);break;}
        for(const [i,c] of batch.entries()){entries.set(c.id,entry(c,decisions.value[i]!,'ai'));d.ai++;}

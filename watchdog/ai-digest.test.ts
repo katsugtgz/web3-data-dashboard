@@ -137,6 +137,21 @@ test('rejects unexpected tool calls and never falls back from a malformed chat e
  const legacy=await runDigest(input,env,make({model:MODEL,response:complete}));
  expect(legacy.ai).toBe(1);expect(legacy.receipts[0]).toMatchObject({status:'ok',reason:null,finish_reason:null});
 });
+test('model mismatch still records reported numeric usage without accepting or exposing the unexpected model',async()=>{
+ let n=0;
+ const d=await runDigest(context(Array.from({length:60},(_,i)=>row(i))),env,async(_,init)=>{
+   n++;
+   return Response.json({success:true,result:{model:token,usage:{prompt_tokens:1185,completion_tokens:1000,completion_tokens_details:{reasoning_tokens:80},neurons:38.04545593261719},choices:[{finish_reason:'stop',message:{content:JSON.stringify({choices:good(init)})}}]}});
+ });
+ expect(n).toBe(1);expect(d.ai).toBe(0);expect(d.status).toBe('invalid_response');
+ expect(d.receipts[0]).toMatchObject({reason:'model_mismatch',finish_reason:'stop',input_tokens:1185,output_tokens:1000,reasoning_tokens:80,output_cap_reached:true,neurons:38.04545593261719});
+ expect(JSON.stringify(d)).not.toContain(token);
+});
+test('unsuccessful provider envelope preserves only reported usage and never makes AI selections',async()=>{
+ const d=await runDigest(context(),env,async()=>Response.json({success:false,errors:[{message:token}],result:{usage:{prompt_tokens:12,completion_tokens:7},response:token}}));
+ expect(d.calls).toBe(1);expect(d.ai).toBe(0);expect(d.receipts[0]).toMatchObject({reason:'provider_not_successful',input_tokens:12,output_tokens:7,neurons:null});
+ expect(JSON.stringify(d)).not.toContain(token);
+});
 test('Local model-output validation cannot introduce facts, promote uncertainty, skip or duplicate rows',async()=>{
  const input=context([{...row(),summary:'A testnet launched. Eligibility is unconfirmed. A fee may be required.'},row(1)]);
  for(const reply of [
