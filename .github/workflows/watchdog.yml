@@ -77,7 +77,8 @@ jobs:
             exit 0
           fi
           mkdir -p watchdog-output watchdog-ai-output
-          # 8 scheduled runs in rolling 24h+10m; no reruns, no manual runs.
+          # At most 8 scheduled observations per UTC billing day; no reruns, no manual runs.
+          # Delayed previous-day starts and the final 10 minutes of the day are denied.
           # This is a conservative workload gate, not provider billing telemetry.
           since="$(date -u -d '48 hours ago' +'%Y-%m-%dT%H:%M:%SZ')"
           if ! gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/watchdog.yml/runs" -f branch=master -f event=schedule -f created=">=$since" -F per_page=100 > watchdog-output/run-metadata.json; then
