@@ -4,6 +4,9 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertTaskRefsIntact, copyAndValidateSnapshots, copyTaskRefs, validatePagesDataDir } from './build-pages.mts';
+import { selectFeedOutput } from './snapshot.mts';
+import packPaidDraw from '../shared/test-fixtures/pack-paid-draw-2026-12-31.json';
+import type { FeedItem, FeedResponse } from '../shared/types';
 
 const REPO = join(import.meta.dir, '..');
 const TASKS = 'data/tasks';
@@ -30,7 +33,78 @@ afterEach(async () => {
   }
 });
 
+// Saved verbatim from feed snapshot blob 8d87b488c7042cea4f87ae7d8c973c22ce0e8a4e.
+// `Free` refers to redemption, not the qualifying paid random draws.
+const packPaidDrawItem = packPaidDraw as FeedItem;
+const controlItem: FeedItem = {
+  id: 'control', project: 'Community Network', chains: [], taskTypes: ['quest'],
+  summary: '', links: [], sources: [], sourceCount: 1, score: 0.5,
+  risk: { level: 'ok', reasons: [] }, firstSeen: 1, lastSeen: 1,
+};
+const legitimatePackControls: FeedItem[] = [
+  { ...controlItem, id: 'free-raffle-reward-pool', project: 'Free Raffle', cost: 'Free',
+    summary: 'Enter a free raffle for testnet users. A $50,000 prize pool is provided by the sponsor.', steps: ['Claim a faucet token, then enter for free.'] },
+  { ...controlItem, id: 'free-testnet-quest', project: 'Quest Network', cost: 'Free',
+    summary: 'Complete free testnet quests and earn protocol points.', taskTypes: ['testnet', 'quest', 'points'], steps: ['Claim test assets from the faucet.'] },
+  { ...controlItem, id: 'fixed-voucher-redemption', project: 'Voucher Network', cost: 'Free',
+    summary: 'Redeem a $4.44 voucher for a fixed merchandise item.', steps: ['Every eligible holder receives the same item.'] },
+  { ...controlItem, id: 'unrelated-price-free-raffle', project: 'Community Network', cost: 'Free',
+    summary: 'Merchandise costs $4.44. Separately, enter our free community raffle for a sponsor prize.', steps: ['No merchandise purchase is required to enter.'] },
+];
+
+async function assertEmittedPackPolicy(feed: FeedResponse): Promise<void> {
+  const src = await makeTempDir();
+  const dest = await makeTempDir();
+  await seedValidSnapshots(src);
+  const raw = JSON.stringify(feed);
+  await writeFile(join(src, 'feed.json'), raw);
+  await copyAndValidateSnapshots(src, dest, Date.UTC(2027, 0, 1));
+  const emitted = await Bun.file(join(dest, 'feed.json')).json() as FeedResponse;
+  expect(emitted.items.map(item => item.id)).toEqual(legitimatePackControls.map(item => item.id));
+  expect(emitted.items.some(item => item.id === packPaidDrawItem.id)).toBe(false);
+  expect(emitted.generatedAt).toBe(feed.generatedAt);
+  // Publishing must not mutate the original source snapshot.
+  expect(await Bun.file(join(src, 'feed.json')).text()).toBe(raw);
+}
+
 describe('build-pages snapshot validation', () => {
+  test('paid-draw Pack cannot enter emitted Pages JSON through live snapshot selection', async () => {
+    let priorReads = 0;
+    const live: FeedResponse = { generatedAt: 200, items: [packPaidDrawItem, ...legitimatePackControls] };
+    const selected = await selectFeedOutput(live, 1, async () => { priorReads++; return null; });
+    expect(selected.items.map(item => item.id)).toEqual(legitimatePackControls.map(item => item.id));
+    expect(priorReads).toBe(0);
+    await assertEmittedPackPolicy(selected);
+    expect(live.items[0]).toEqual(packPaidDrawItem);
+  });
+
+  test('paid-draw Pack cannot enter emitted Pages JSON through forced prior fallback', async () => {
+    let priorReads = 0;
+    const prior: FeedResponse = { generatedAt: 100, items: [packPaidDrawItem, ...legitimatePackControls] };
+    const selected = await selectFeedOutput({ generatedAt: 200, items: [] }, 0, async () => { priorReads++; return prior; });
+    expect(selected.items.map(item => item.id)).toEqual(legitimatePackControls.map(item => item.id));
+    expect(selected.generatedAt).toBe(100); // A fallback cannot acquire a fresh timestamp.
+    expect(priorReads).toBe(1);
+    await assertEmittedPackPolicy(selected);
+    expect(prior.items[0]).toEqual(packPaidDrawItem);
+  });
+
+  test('a live response containing only paid-draw Pack falls back instead of suppressing safe prior data', async () => {
+    const prior: FeedResponse = { generatedAt: 100, items: legitimatePackControls };
+    expect(await selectFeedOutput({ generatedAt: 200, items: [packPaidDrawItem] }, 1, async () => prior)).toEqual(prior);
+    await expect(selectFeedOutput({ generatedAt: 200, items: [packPaidDrawItem] }, 1, async () => null))
+      .rejects.toThrow(/refusing to publish empty/i);
+  });
+
+  test('the Pages gate rejects an unfiltered saved Pack snapshot even beside legitimate free controls', async () => {
+    const dir = await makeTempDir();
+    await seedValidSnapshots(dir);
+    await writeFile(join(dir, 'feed.json'), JSON.stringify({ generatedAt: 100, items: [packPaidDrawItem, ...legitimatePackControls] }));
+    await expect(validatePagesDataDir(dir)).rejects.toThrow(/gambling\/betting/i);
+    const dest = await makeTempDir();
+    await expect(copyAndValidateSnapshots(dir, dest)).rejects.toThrow(/gambling\/betting/i);
+  });
+
   test('copies JSON snapshots and accepts valid non-empty payloads', async () => {
     const src = await makeTempDir();
     const dest = await makeTempDir();

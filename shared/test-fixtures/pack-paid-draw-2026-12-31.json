@@ -1,0 +1,36 @@
+{
+  "id": "6a72652d3d98e5a2078286ef5d47dd2c660a8a01",
+  "project": "Pack",
+  "chains": [
+    "BNB"
+  ],
+  "taskTypes": [
+    "other"
+  ],
+  "summary": "New Year, Another Pack on the House! 🎁 To celebrate the New Year with our community, we're teaming up with BNB Chain to give away $50,000 worth Gacha vouchers. Eligible users who completed at least 3 draws on the $4.44 VICE PACK before Dec 29, 02:00 UTC, can claim a $4.44 voucher to open another eligible PRACTICE PACK…",
+  "summarySource": "rule",
+  "links": [],
+  "linkAttribution": "project",
+  "sources": [
+    {
+      "platform": "telegram",
+      "handle": "binance_wallet_announcements",
+      "postUrl": "https://t.me/binance_wallet_announcements/2052",
+      "postedAt": 1798704445000
+    }
+  ],
+  "sourceCount": 1,
+  "score": 0.7826,
+  "risk": {
+    "level": "ok",
+    "reasons": []
+  },
+  "firstSeen": 1798704445000,
+  "lastSeen": 1798704445000,
+  "deadline": "Dec 29",
+  "deadlineAt": 1798588799999,
+  "cost": "Free",
+  "steps": [
+    "Claim period: Dec 31, 2026, 08:00 UTC – Jan 5, 2027, 00:00 UTC"
+  ]
+}

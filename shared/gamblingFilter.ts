@@ -413,11 +413,35 @@ function hasPaidDrawCondition(text: string): boolean {
 
 const CASH_GACHA_DRAW_RE = /\$\d[\d,]*(?:\.\d+)?[kmb]?\s+gacha(?:\s+draws?)?\b/i;
 
+// Bind the price to the pack the user drew *on*, not to a prize they might
+// win. A voucher can cost zero today but require paid draws in the past.
+const PRICED_PACK_DRAW_RE =
+  /\b(?:[1-9]\d*|a|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:draws?|pulls?|spins?)\s+(?:on|from|using)\s+(?:(?:a|an|the)\s+)?\$\s*(\d[\d,]*(?:\.\d+)?)\s+(?:[\w-]+\s+){0,3}packs?\b/gi;
+
+function hasPricedPackDraw(text: string): boolean {
+  for (const match of text.matchAll(PRICED_PACK_DRAW_RE)) {
+    if (!(Number(match[1].replace(/,/g, '')) > 0)) continue;
+    // Handle 'three free draws' by grammar above, plus explicit nearby
+    // negation/fee waivers; do not let a *later* free voucher negate the fee.
+    const before = text.slice(Math.max(0, match.index - 72), match.index);
+    const end = match.index + match[0].length;
+    const after = text.slice(end, end + 64);
+    if (/\b(?:free|complimentary)\s*$/i.test(before)) continue;
+    if (/\b(?:no need (?:for|to)|not (?:need|required) to|(?:do not|don['’]t) have to|without|never|did not|didn['’]t)\s+(?:(?:complet(?:e|ing)|mak(?:e|ing)|doing)\s+)?(?:at least\s+)?$/i.test(before)) continue;
+    if (/^\s*,?\s*(?:(?:are|were|is)\s+(?:not required|optional|free|complimentary)|for free|at no cost)\b/i.test(after)) continue;
+    // A standalone, immediate entry-fee waiver applies to the draws. Do not
+    // treat "no payment required to claim the voucher" as a waiver of draws.
+    if (/^\s*[,;]?\s*(?:with\s+)?no\s+(?:purchase|payment|(?:entry\s+)?fees?)\s+(?:required|necessary)(?=\s*(?:[.!?,;]|$)|\s*\r?\n)/i.test(after)) continue;
+    return true;
+  }
+  return false;
+}
+
 const TRIA_GRAND_PRIX_RE = /\btria\s+grand\s+prix\b/i;
 
 function isPaidRandomDrawText(text: string): boolean {
   if (TRIA_GRAND_PRIX_RE.test(text)) return true;
-  if (CASH_GACHA_DRAW_RE.test(text)) return true;
+  if (CASH_GACHA_DRAW_RE.test(text) || hasPricedPackDraw(text)) return true;
   return RANDOM_DRAW_RE.test(text) && hasPaidDrawCondition(text);
 }
 
@@ -454,6 +478,11 @@ export function isGamblingPostDigestAware(input: GamblingPostInput): boolean {
   const listEntry = /^(?:\d+[.)](?:\s|$)|[-*]\s|[•·▪])/u;
   if (!roundupHeadline && !listEntry.test(headline) && !listEntry.test(nextLine) &&
       isRewardedPricePredictionGame(`${headline}\n${nextLine}`)) return true;
+  // Offers may put the giveaway in the headline and prior paid-entry rules
+  // in the third paragraph. Do not elevate one item in a multi-project list.
+  const opening = input.text.trimStart().split(/\r?\n\s*/, 3);
+  if (!roundupHeadline && !opening.some(line => listEntry.test(line)) &&
+      opening.some(hasPricedPackDraw)) return true;
   return countGamblingTextLines(input.text) >= 2;
 }
 
