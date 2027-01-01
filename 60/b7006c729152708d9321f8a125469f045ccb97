@@ -1,0 +1,18 @@
+src/components/DateFidelity.test.tsx
+  h_cc1f32aec57e6b 8,63-86
+src/components/TgeCarousel.tsx
+  h_cc1f32aec57e6b 22-24,58
+worker/test/sheets.test.ts
+  h_cc1f32aec57e6b 942
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "60b7006c729152708d9321f8a125469f045ccb97",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
