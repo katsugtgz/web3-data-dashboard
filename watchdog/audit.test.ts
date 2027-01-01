@@ -297,3 +297,19 @@ test('historical Arc update and future deBridge/Canton Token live dates are revi
   expect(r.status).toBe('review');
   expect(r.checks).toHaveLength(12);
 });
+
+
+test('distinct conflicting future Token live dates from the same publisher remain separate review findings',async()=>{
+  const tge=[
+    {n:'deBridge',t:'DBR',s:'Token live',d:'2027-05-20',source:'ASSO7878'},
+    {n:'deBridge',t:'DBR',s:'Token live',d:'2027-06-20',source:'ASSO7878'},
+  ];
+  const body={cards:[goodCard],tge,counts:{active:1,preToken:1},fetchedAt:now-60_000};
+  const r=await audit(mock(u=>u.pathname.endsWith('/airdrops.json')?body:undefined),now);
+  for(const surface of ['live:airdrops','snapshot:airdrops']){
+    const findings=r.findings.filter(f=>f.rule==='future_token_live_date'&&f.surface===surface);
+    expect(findings).toHaveLength(2);
+    expect(new Set(findings.map(f=>f.evidence.reported_date))).toEqual(new Set(['2027-05-20','2027-06-20']));
+    expect(findings.every(f=>f.severity==='review')).toBe(true);
+  }
+});

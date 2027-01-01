@@ -242,7 +242,7 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       if(start===null)unknownLaunches++;
       else if(start>now){
         futureLaunches++;
-        const key='tge:'+digest(JSON.stringify([entry.n,entry.t,entry.source])).slice(0,24);
+        const key='tge:'+digest(JSON.stringify([entry.n,entry.t,entry.source,entry.d.trim()])).slice(0,24);
         add('future_token_live_date',surface,'review',key,{project:text(entry.n),ticker:text(entry.t),reported_date:text(entry.d,24),observed_at:report.observed_at,untrusted_source_text:true});
       }
     }
