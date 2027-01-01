@@ -1,0 +1,14 @@
+worker/test/source-details.test.ts
+  h_cc1f32aec57e6b 78-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ce01a6ac65fec173215b07835570fccf921e7d84",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
