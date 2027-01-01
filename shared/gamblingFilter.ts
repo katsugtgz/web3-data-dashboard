@@ -416,7 +416,7 @@ const CASH_GACHA_DRAW_RE = /\$\d[\d,]*(?:\.\d+)?[kmb]?\s+gacha(?:\s+draws?)?\b/i
 // Bind the price to the pack the user drew *on*, not to a prize they might
 // win. A voucher can cost zero today but require paid draws in the past.
 const PRICED_PACK_DRAW_RE =
-  /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:draws?|pulls?|spins?)\s+(?:on|from)\s+(?:(?:a|an|the)\s+)?\$\s*(\d[\d,]*(?:\.\d+)?)\s+(?:[\w-]+\s+){0,3}packs?\b/gi;
+  /\b(?:[1-9]\d*|a|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:draws?|pulls?|spins?)\s+(?:on|from|using)\s+(?:(?:a|an|the)\s+)?\$\s*(\d[\d,]*(?:\.\d+)?)\s+(?:[\w-]+\s+){0,3}packs?\b/gi;
 
 function hasPricedPackDraw(text: string): boolean {
   for (const match of text.matchAll(PRICED_PACK_DRAW_RE)) {
@@ -429,6 +429,9 @@ function hasPricedPackDraw(text: string): boolean {
     if (/\b(?:free|complimentary)\s*$/i.test(before)) continue;
     if (/\b(?:no need (?:for|to)|not (?:need|required) to|(?:do not|don['’]t) have to|without|never|did not|didn['’]t)\s+(?:(?:complet(?:e|ing)|mak(?:e|ing)|doing)\s+)?(?:at least\s+)?$/i.test(before)) continue;
     if (/^\s*,?\s*(?:(?:are|were|is)\s+(?:not required|optional|free|complimentary)|for free|at no cost)\b/i.test(after)) continue;
+    // A standalone, immediate entry-fee waiver applies to the draws. Do not
+    // treat "no payment required to claim the voucher" as a waiver of draws.
+    if (/^\s*[,;]?\s*(?:with\s+)?no\s+(?:purchase|payment|(?:entry\s+)?fees?)\s+(?:required|necessary)(?=\s*(?:[.!?,;]|$)|\s*\r?\n)/i.test(after)) continue;
     return true;
   }
   return false;

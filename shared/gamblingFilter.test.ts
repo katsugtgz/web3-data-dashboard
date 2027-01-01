@@ -618,6 +618,9 @@ test('recognizes paid pack participation without relying on an ID, brand, or the
     'Complete 3 draws on the $4.44 VICE PACK before Friday to qualify.',
     'To claim the voucher, make two pulls from a $2.50 Stardust pack.',
     'At least 1 draw on the $0.01 collector pack is required.',
+    'Complete a draw on the $4.44 collector pack to qualify.',
+    'Complete three draws using the $4.44 collector pack before Friday.',
+    'Complete 3 draws on the $4.44 collector pack with no payment required to claim the voucher.',
   ];
   for (const text of conditions) {
     expect(isGamblingText(text)).toBe(true);
@@ -632,6 +635,9 @@ test('retains free entries, prize/merchandise amounts, unrelated prices, and non
     'You may join with 0 draws on the $4.44 pack.',
     'Three draws on the $4.44 pack are not required for this raffle.',
     'Try three draws on the $4.44 sample pack, for free.',
+    'Try a draw on the $4.44 sample pack with no purchase necessary.',
+    'Complete three draws using the $4.44 sample pack; no payment required.',
+    'Complete three draws on the $4.44 sample pack with no entry fee required.',
     'There is no need for three draws on the $4.44 sample pack to get this free gift.',
     'Users who did not complete 3 draws on the $4.44 VICE PACK qualify for this consolation gift.',
     'Three complimentary draws on the $4.44 pack with no purchase necessary.',
