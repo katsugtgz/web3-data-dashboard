@@ -426,8 +426,9 @@ function hasPricedPackDraw(text: string): boolean {
     const before = text.slice(Math.max(0, match.index - 72), match.index);
     const end = match.index + match[0].length;
     const after = text.slice(end, end + 64);
-    if (/\b(?:free|complimentary|(?:no need to|not (?:need|required) to|(?:do not|don't) have to|without|never)\s+(?:(?:complet(?:e|ing)|mak(?:e|ing)|doing)\s+)?(?:at least\s+)?)\s*$/i.test(before)) continue;
-    if (/^\s+(?:(?:are|were|is)\s+(?:not required|optional|free|complimentary)|for free|at no cost)\b/i.test(after)) continue;
+    if (/\b(?:free|complimentary)\s*$/i.test(before)) continue;
+    if (/\b(?:no need (?:for|to)|not (?:need|required) to|(?:do not|don['’]t) have to|without|never|did not|didn['’]t)\s+(?:(?:complet(?:e|ing)|mak(?:e|ing)|doing)\s+)?(?:at least\s+)?$/i.test(before)) continue;
+    if (/^\s*,?\s*(?:(?:are|were|is)\s+(?:not required|optional|free|complimentary)|for free|at no cost)\b/i.test(after)) continue;
     return true;
   }
   return false;
