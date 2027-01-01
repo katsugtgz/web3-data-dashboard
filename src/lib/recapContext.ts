@@ -1,4 +1,4 @@
-import { telegramMessageReference } from '../../shared/telegramRecap';
+import { MAX_RECAP_CHILDREN, telegramMessageReference } from '../../shared/telegramRecap';
 
 /** Advisory roundup context. This UI does not create a feed item or verify a campaign. */
 export type ReviewStatus = 'candidate' | 'missing_from_capture' | 'not_supported' | 'conflicting_evidence';
@@ -17,11 +17,10 @@ type Child = {
 };
 type Context = { parent: TelegramReference; parentPostedAt: number; children: Child[] };
 
-const MAX_CHILDREN = 64;
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 function reference(value: unknown): TelegramReference | null {
-  if (typeof value !== 'string' || value.length > 110) return null;
+  if (typeof value !== 'string' || value.length > 110 || !/^https:\/\//i.test(value)) return null;
   return telegramMessageReference(value);
 }
 function date(value: unknown): number | undefined {
@@ -48,7 +47,7 @@ export function prepareRecapContext(report: unknown, itemSources: readonly unkno
   const value = record(report);
   const parent = reference(value?.parent);
   const parentPostedAt = date(value?.parentPostedAt);
-  if (!parent || parentPostedAt === undefined || value?.partial === true || !Array.isArray(value?.children) || value.children.length === 0 || value.children.length > MAX_CHILDREN) return null;
+  if (!parent || parentPostedAt === undefined || value?.partial === true || !Array.isArray(value?.children) || value.children.length === 0 || value.children.length > MAX_RECAP_CHILDREN) return null;
 
   const map = new Map<string, Child>();
   for (const raw of value.children) {

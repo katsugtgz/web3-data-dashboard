@@ -37,6 +37,9 @@ test('channel identity is checked for every widget, and contradictory duplicate 
 
 test('generic index advances cursor without inserting the parent, replaying below-cursor children, or fetching linked URLs', async () => {
   const {db,sqlite,queries}=createTestD1();
+  const prevFetch=globalThis.fetch;
+  let unexpectedFetches=0;
+  globalThis.fetch=(async()=>{unexpectedFetches++;throw new Error('unexpected linked URL request');}) as unknown as typeof fetch;
   try {
     sqlite.run("INSERT INTO sources(id,platform,handle,lang,trust,enabled,last_seen_id) VALUES(?,?,?,?,?,?,?)",[`telegram:${CHANNEL}`,'telegram',CHANNEL,'en',.8,1,'20']);
     let calls=0;
@@ -49,7 +52,8 @@ test('generic index advances cursor without inserting the parent, replaying belo
     expect(sqlite.query('SELECT id FROM posts').all()).toEqual([]);
     expect(sqlite.query('SELECT last_seen_id FROM sources').get()).toEqual({last_seen_id:'30'});
     expect(queries).toHaveLength(2);
-  } finally {sqlite.close();}
+    expect(unexpectedFetches).toBe(0);
+  } finally {globalThis.fetch=prevFetch;sqlite.close();}
 });
 
 test('snapshot includes actual standalone originals, not the roundup parent', async () => {
@@ -99,6 +103,11 @@ test('indexed references remain bounded and invalid-date duplicate cannot recove
   expect(posts.map(p=>p.msgId)).toEqual(['40']);
   expect(posts[0]?.recap?.children).toHaveLength(20);
   expect(posts[0]?.recap?.children.at(-1)?.msgId).toBe('20');
+  expect(posts[0]?.recap?.truncated).toBe(true);
+  const {previewTelegramRecaps}=await import('../../scripts/preview-wingfo.mts');
+  const review=await previewTelegramRecaps(html,CHANNEL,NOW);
+  expect(review[0]?.partial).toBe(true);
+  expect(review[0]?.children.every(c=>c.status==='conflicting_evidence')).toBe(true);
 });
 
 test('new native original is ingested once with original time; repeated index cannot renew it',async()=>{
@@ -153,4 +162,13 @@ test('review export uses canonical source and parent URLs even for uppercase inp
   const report=await previewTelegramRecaps(post(10,'Nova')+post(20,'Quasar')+recap(),'ALPHA_FEED',NOW);
   expect(report[0]?.parent).toBe('https://t.me/alpha_feed/30');
   expect(report[0]?.children[0]).toMatchObject({source:'https://t.me/alpha_feed/10'});
+});
+
+test('exact plain HTTP Telegram reference safely canonicalizes to HTTPS; reserved invite route is not a message',async()=>{
+  const {telegramMessageReference}=await import('../../shared/telegramRecap');
+  expect(telegramMessageReference('http://t.me/s/ALPHA_FEED/10')?.url).toBe('https://t.me/alpha_feed/10');
+  expect(telegramMessageReference('https://t.me/addlist/123')).toBeNull();
+  expect(telegramMessageReference('http://t.me/alpha_feed/../alpha_feed/10')).toBeNull();
+  const html=widget(30,'Weekly Recap<br/>'+ref('Nova','http://t.me/alpha_feed/10')+'<br/>'+ref('Quasar','https://t.me/alpha_feed/20'));
+  expect((await parseTelegramHtml(html,CHANNEL,NOW))[0]?.recap?.children.map(x=>x.msgId)).toEqual(['10','20']);
 });

@@ -15,13 +15,16 @@ export function isWingfoRecapFeedItem(item: Pick<FeedItem, 'sources' | 'summary'
 }
 
 
+export const MAX_RECAP_CHILDREN = 20;
+
 /** A public message permalink, never a channel home, invite, query, private chat or arbitrary URL. */
 export function telegramMessageReference(raw: string): { handle: string; msgId: string; url: string } | null {
   // Match the original spelling before URL parsing can normalize dot segments.
-  const m = /^https:\/\/t\.me\/(?:s\/)?([a-z][a-z0-9_]{3,31})\/([1-9]\d{0,15})\/?$/i.exec(raw);
+  // Telegram autolinks can be HTTP; serialize known message paths as HTTPS only.
+  const m = /^https?:\/\/t\.me\/(?:s\/)?([a-z][a-z0-9_]{3,31})\/([1-9]\d{0,15})\/?$/i.exec(raw);
   if (!m || !Number.isSafeInteger(Number(m[2]))) return null;
   const handle = m[1].toLowerCase(), msgId = m[2];
-  if (['joinchat', 'share', 'addstickers', 'proxy', 'login', 'socks', 'iv'].includes(handle)) return null;
+  if (['joinchat', 'share', 'addstickers', 'addlist', 'addemoji', 'addtheme', 'setlanguage', 'confirmphone', 'proxy', 'login', 'socks', 'iv', 'giftcode', 'invoice', 'boost', 'contact', 'premium_multigift', 'resolve'].includes(handle)) return null;
   return { handle, msgId, url: `https://t.me/${handle}/${msgId}` };
 }
 

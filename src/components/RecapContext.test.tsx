@@ -67,7 +67,7 @@ describe('RecapContext', () => {
 
   test('future IDs, overlarge artifacts, and unconfirmed dates are refused', () => {
     expect(render({ ...recap, children: [recap.children[0]!, { ...recap.children[1]!, msgId: '113' }] })).toBe('');
-    expect(render({ ...recap, children: Array(65).fill(recap.children[0]) })).toBe('');
+    expect(render({ ...recap, children: Array(21).fill(recap.children[0]) })).toBe('');
     expect(render({ ...recap, children: [{ ...recap.children[0]!, postedAt: undefined }] })).toBe('');
     const alternate = { ...recap, children: [...recap.children, { ...recap.children[1]!, label: 'Other Beta' }] };
     expect(render(alternate)).toContain('Conflicting evidence');

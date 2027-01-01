@@ -19,7 +19,7 @@ import {
 import { parseDropPost, type ParseContext } from '../normalize/parse';
 import { loadKnownDomains, URL_SHORTENERS } from '../safety';
 import { decodeHtmlEntities } from '../../../shared/htmlEntities';
-import { isLinkedRecapHeading, isWingfoRecap, telegramMessageReference } from '../../../shared/telegramRecap';
+import { isLinkedRecapHeading, isWingfoRecap, MAX_RECAP_CHILDREN, telegramMessageReference } from '../../../shared/telegramRecap';
 export { decodeHtmlEntities } from '../../../shared/htmlEntities';
 
 export interface ParsedTelegramPost {
@@ -121,7 +121,7 @@ interface DraftPost {
   urls: string[];
   forwardedFrom: string | null;
   anchors?: RecapAnchor[];
-  truncatedAnchors?: true;
+  recapTruncated?: true;
 }
 
 interface ActiveLink {
@@ -132,7 +132,6 @@ interface ActiveLink {
 
 const MAX_FUTURE_SKEW_MS = 15 * 60_000;
 const TG_FETCH_CONCURRENCY = 6;
-const MAX_RECAP_CHILDREN = 20;
 const MAX_RECAP_ANCHORS = 128;
 const WINGFO_INDEX_LABEL = /^(?:list airdrop|summary airdrop|new insight|waitlist|testnet|retroactive|node validator|campaign\s*&\s*others|recap\b.*|early nft|\d+)$/i;
 
@@ -168,16 +167,17 @@ function wingfoChildren(post: DraftPost, rawText: string): TelegramRecapChild[] 
     const label = anchor.label.replace(/\s+/g, ' ').trim();
     if (!msgId || Number(msgId) >= post.msgNum) continue;
     if (!/^[\p{L}\p{N}][\p{L}\p{N} .&'_-]{1,63}$/u.test(label) || WINGFO_INDEX_LABEL.test(label)) continue;
-    addRecapChild(children, { msgId, label, section });
+    addRecapChild(post,children, { msgId, label, section });
   }
   return [...children.values()];
 }
 
 
-function addRecapChild(children: Map<string, TelegramRecapChild>, child: TelegramRecapChild): void {
+function addRecapChild(post: DraftPost, children: Map<string, TelegramRecapChild>, child: TelegramRecapChild): void {
   const existing = children.get(child.msgId);
   if (!existing) {
     if (children.size < MAX_RECAP_CHILDREN) children.set(child.msgId, child);
+    else post.recapTruncated = true;
     return;
   }
   if (recapName(existing.label) !== recapName(child.label) || existing.section !== child.section)
@@ -233,7 +233,7 @@ function linkedRecapChildren(post: DraftPost, rawText: string, handle: string): 
     if (ref.handle !== nativeHandle || Number(ref.msgId) >= post.msgNum) continue;
     const label = anchor.label.replace(/\s+/g,' ').trim();
     if (!/^[\p{L}\p{N}][\p{L}\p{N} .&'_-]{1,63}$/u.test(label) || WINGFO_INDEX_LABEL.test(label) || genericNav.test(label)) continue;
-    addRecapChild(children,{msgId:ref.msgId,label,section:group});
+    addRecapChild(post,children,{msgId:ref.msgId,label,section:group});
   }
   // A mixed narrative with its own direct opportunity is not confidently an index.
   for (const start of rows.keys()) {
@@ -394,7 +394,7 @@ export async function parseTelegramHtml(
                 start: linkState.start,
                 end: owner.textParts.length,
               });
-              else owner.truncatedAnchors = true;
+              else owner.recapTruncated = true;
               for (const extra of extractShortenerAnchorUrls(normalized, anchorText)) {
                 owner.urls.push(extra);
               }
@@ -451,7 +451,7 @@ export async function parseTelegramHtml(
       text: decoded,
       urls: [...new Set(p.urls)],
       forwardedFrom: p.forwardedFrom,
-      ...(wingfo ? { recap: { children: wingfoChildren(p, rawText), kind: 'wingfo' as const, ...(p.truncatedAnchors ? { truncated: true as const } : {}) } } : linked ? { recap: { children: linked, kind: 'linked-index' as const, ...(p.truncatedAnchors ? { truncated: true as const } : {}) } } : {}),
+      ...(wingfo ? { recap: { children: wingfoChildren(p, rawText), kind: 'wingfo' as const, ...(p.recapTruncated ? { truncated: true as const } : {}) } } : linked ? { recap: { children: linked, kind: 'linked-index' as const, ...(p.recapTruncated ? { truncated: true as const } : {}) } } : {}),
     };
     const prior = byId.get(p.msgId);
     if (prior && JSON.stringify(prior) !== JSON.stringify(parsed)) conflictIds.add(p.msgId);
