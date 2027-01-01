@@ -75,6 +75,8 @@ describe('read-only on-demand public source evidence',()=>{
     expect(await get()).toEqual([]);
   });
   test('aggregate scan budget yields explicit unavailability instead of classifying an unchecked prefix',async()=>{
+    // 32 KiB is the per-source ceiling. Three 20,000-byte bodies plus URL metadata
+    // fit the separate 64 KiB item budget; a fourth crosses it.
     for(let i=0;i<5;i++) seed(first,'Bounded capture '+('a'.repeat(20000)), 'publicchan'+i,31+i,1798790000000-i);
     const out=await (await request()).json() as FeedSourceDetailResponse;
     expect(out.sources).toHaveLength(5);
