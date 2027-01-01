@@ -27,6 +27,16 @@ for(const [key,value,reason] of [
    expect(d.status).toBe(reason);expect(d.calls).toBe(0);expect(d.deterministic).toBe(3);
  });
 }
+test('explicit manual smoke uses existing bounded editor only for trusted admitted first master attempt',async()=>{
+ const manual={...env,GITHUB_EVENT_NAME:'workflow_dispatch',RADAR_AI_MANUAL_SMOKE:'yes'};
+ let calls=0;
+ const mock=async(_:string,init:RequestInit)=>{calls++;return answer(good(init));};
+ expect((await runDigest(context(),manual,mock)).ai).toBe(3);
+ for(const e of [{...manual,RADAR_AI_MANUAL_SMOKE:'no'},{...manual,GITHUB_REF:'refs/heads/feature'},{...manual,GITHUB_RUN_ATTEMPT:'2'},
+                 {...manual,GITHUB_EVENT_NAME:'pull_request'},{...manual,RADAR_AI_BUDGET_ADMITTED:'no'}])
+   expect((await runDigest(context(),e,mock)).calls).toBe(0);
+ expect(calls).toBe(1);
+});
 test('digest refuses a failed, incomplete or unknown deterministic audit before any inference',async()=>{
  const statuses=['fail','incomplete',undefined];
  for(const audit_status of statuses){

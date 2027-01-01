@@ -127,7 +127,7 @@ export async function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unk
  }
  const account=env.RADAR_CF_ACCOUNT_ID,token=env.RADAR_CF_AI_TOKEN;
  if(env.RADAR_AI_SHADOW_ENABLED!=='yes'||env.RADAR_WORKERS_FREE_VERIFIED!=='yes')d.status='disabled';
- else if(env.GITHUB_ACTIONS!=='true'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_EVENT_NAME!=='schedule'||env.GITHUB_REF!=='refs/heads/master'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_SHA!==d.revision)d.status='untrusted_run';
+ else if(env.GITHUB_ACTIONS!=='true'||env.GITHUB_REPOSITORY!==repo||!(env.GITHUB_EVENT_NAME==='schedule'||(env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.RADAR_AI_MANUAL_SMOKE==='yes'))||env.GITHUB_REF!=='refs/heads/master'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_SHA!==d.revision)d.status='untrusted_run';
  else if(env.RADAR_AI_BUDGET_ADMITTED!=='yes')d.status='budget_not_admitted';
  else if(!account||!/^[a-f0-9]{32}$/.test(account)||!token||!/^[-A-Za-z0-9_]{20,256}$/.test(token))d.status='invalid_config';
  else if(!old)d.status='invalid_history';
