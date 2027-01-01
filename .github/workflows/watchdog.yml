@@ -26,6 +26,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun test watchdog
+      - run: python3 -B watchdog/ai-history.test.py
       - name: Observe public feeds
         if: github.event_name != 'pull_request'
         run: bun watchdog/run.ts watchdog-output
@@ -44,3 +45,103 @@ jobs:
           path: watchdog-output/
           retention-days: 14
           if-no-files-found: error
+
+  ai-shadow:
+    # Never run secret-bearing jobs on PRs, manual dispatches or reruns.
+    needs: audit
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && needs.audit.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: radar-ai
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - name: Reserve a bounded free-only AI run
+        id: budget
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RADAR_WORKERS_FREE_VERIFIED: ${{ vars.RADAR_WORKERS_FREE_VERIFIED }}
+          RADAR_AI_SHADOW_ENABLED: ${{ vars.RADAR_AI_SHADOW_ENABLED }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${RADAR_WORKERS_FREE_VERIFIED:-}" != yes || "${RADAR_AI_SHADOW_ENABLED:-}" != yes ]]; then
+            echo "admitted=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p watchdog-output watchdog-ai-output
+          # At most 8 scheduled observations per UTC billing day; no reruns, no manual runs.
+          # Delayed previous-day starts and the final 10 minutes of the day are denied.
+          # This is a conservative workload gate, not provider billing telemetry.
+          since="$(date -u -d '48 hours ago' +'%Y-%m-%dT%H:%M:%SZ')"
+          if ! gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/watchdog.yml/runs" -f branch=master -f event=schedule -f created=">=$since" -F per_page=100 > watchdog-output/run-metadata.json; then
+            echo "admitted=no" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          python3 watchdog/ai-history.py admit watchdog-output/run-metadata.json >> "$GITHUB_OUTPUT"
+      - name: Load this run's report and recent successful review history
+        if: steps.budget.outputs.admitted == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_RUNS: ${{ steps.budget.outputs.previous_runs }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name radar-watchdog-report --dir watchdog-output
+          mkdir -p watchdog-ai-output prior-ai
+          if [[ -n "$PREVIOUS_RUNS" ]]; then
+            IFS=, read -ra runs <<< "$PREVIOUS_RUNS"
+            for rid in "${runs[@]}"; do
+              [[ "$rid" =~ ^[0-9]+$ ]] || exit 1
+              # Only artifact from an exact verified scheduled master run; no execution of its contents.
+              names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts" --jq '.artifacts[] | select(.expired==false) | .name')"
+              if grep -Fxq radar-watchdog-ai <<< "$names"; then
+                gh run download "$rid" --repo "$GITHUB_REPOSITORY" --name radar-watchdog-ai --dir prior-ai
+                break
+              fi
+            done
+          fi
+          [[ -f prior-ai/history.json ]] || printf '[]\n' > prior-ai/history.json
+      - name: Run bounded shadow review and editorial digest
+        if: steps.budget.outputs.admitted == 'yes'
+        env:
+          RADAR_CF_AI_TOKEN: ${{ secrets.RADAR_CF_AI_TOKEN }}
+          RADAR_CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RADAR_WORKERS_FREE_VERIFIED: ${{ vars.RADAR_WORKERS_FREE_VERIFIED }}
+          RADAR_AI_SHADOW_ENABLED: ${{ vars.RADAR_AI_SHADOW_ENABLED }}
+          RADAR_AI_BUDGET_ADMITTED: "yes"
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun watchdog/ai-shadow.ts watchdog-output/report.json watchdog-ai-output/review.json prior-ai/history.json
+          python3 watchdog/ai-history.py combine prior-ai/history.json watchdog-ai-output/review.json watchdog-ai-output/history.json
+          # Provider failure, missing config, invalid input or exhausted capacity stops all further inference.
+          status="$(python3 -c 'import json;print(json.load(open("watchdog-ai-output/review.json"))["run_status"])')"
+          if [[ "$status" != reviewed && "$status" != no_candidates ]]; then
+            echo "AI stopped; deterministic report unchanged."
+            if [[ -f prior-ai/digest.json ]]; then
+              RADAR_AI_SHADOW_ENABLED=no bun watchdog/ai-digest.ts watchdog-output/dashboard-context.json watchdog-ai-output/digest.json prior-ai/digest.json
+            else
+              RADAR_AI_SHADOW_ENABLED=no bun watchdog/ai-digest.ts watchdog-output/dashboard-context.json watchdog-ai-output/digest.json
+            fi
+            exit 0
+          fi
+          if [[ -f prior-ai/digest.json ]]; then
+            bun watchdog/ai-digest.ts watchdog-output/dashboard-context.json watchdog-ai-output/digest.json prior-ai/digest.json
+          else
+            bun watchdog/ai-digest.ts watchdog-output/dashboard-context.json watchdog-ai-output/digest.json
+          fi
+      - name: Save shadow results (never publish to Pages or modify feeds)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.budget.outputs.admitted == 'yes'
+        with:
+          name: radar-watchdog-ai
+          path: watchdog-ai-output/
+          retention-days: 14
+          if-no-files-found: warn

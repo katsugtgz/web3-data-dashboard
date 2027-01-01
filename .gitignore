@@ -21,3 +21,7 @@ __pycache__/
 
 # Local watchdog evidence
 watchdog-output/
+
+# Local AI shadow artifacts
+watchdog-ai-output/
+prior-ai/
