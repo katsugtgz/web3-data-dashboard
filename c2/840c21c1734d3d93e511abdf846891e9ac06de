@@ -1,0 +1,16 @@
+worker/src/normalize/parse.ts
+  h_cc1f32aec57e6b 835-837,845,868,873,989,991-995
+worker/test/source-step-fidelity.test.ts
+  h_cc1f32aec57e6b 284-295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2840c21c1734d3d93e511abdf846891e9ac06de",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
