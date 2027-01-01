@@ -1,0 +1,24 @@
+docs/recap-intelligence-v2.md
+  h_cc1f32aec57e6b 10-11
+shared/telegramRecap.ts
+  h_cc1f32aec57e6b 18-19,23-24,27
+src/components/RecapContext.test.tsx
+  h_cc1f32aec57e6b 70
+src/lib/recapContext.ts
+  h_cc1f32aec57e6b 1,23,50
+worker/src/sources/telegram.ts
+  h_cc1f32aec57e6b 22,124,170,176,180,236,397,454
+worker/test/telegram-recap-index.test.ts
+  h_cc1f32aec57e6b 40-42,55-56,106-110,166-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bce633159de9b04e1dfda252f83f658a70418b6e",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
