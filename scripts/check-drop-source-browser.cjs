@@ -8,6 +8,7 @@ const id = 'a'.repeat(40);
 const refs = [
   { platform: 'telegram', handle: 'fixture_latest', postUrl: 'https://t.me/fixture_latest/123', postedAt: Date.now() - 60_000 },
   { platform: 'telegram', handle: 'fixture_other', postUrl: 'https://t.me/fixture_other/456', postedAt: Date.now() - 120_000 },
+  { platform: 'telegram', handle: 'long_publisher_'.repeat(15), postUrl: 'invalid', postedAt: Date.now() - 180_000 },
 ];
 const steps = [
   'Open website', 'Connect account', 'Read original conditions', 'Complete survey',
@@ -16,7 +17,7 @@ const steps = [
 const text = 'Synthetic source post\nLine two — full original capture.\n' + steps.map((s, i) => `${i + 1}. ${s}`).join('\n') + '\n<source markup>\nhttps://example.test/text-only';
 const item = {
   id, project: 'MMIX Fixture', domain: 'example.test', chains: ['Ethereum'], taskTypes: ['quest'], summary: 'Legacy cluster summary only…',
-  summarySource: 'rule', links: [], sources: refs, sourceCount: 2,
+  summarySource: 'rule', links: [], sources: refs, sourceCount: 3,
   score: 0.9, risk: { level: 'ok', reasons: [] }, firstSeen: Date.now() - 200_000, lastSeen: Date.now() - 60_000,
   steps: ['Legacy one', 'Legacy two', 'Legacy three', 'Legacy four'], cost: 'Free',
 };
@@ -76,6 +77,11 @@ const details = { schemaVersion: 1, scope: 'displayed-public-references', id, so
           assert.equal(await dlg.locator('.drop-source-text').filter({ hasText: 'Synthetic source post' }).count(), 0);
           assert.ok(await dlg.locator('a').filter({ hasText: 'fixture_latest' }).isVisible());
         }
+        const unlinked = dlg.locator('.drop-source-name');
+        assert.equal(await unlinked.textContent(), '@' + refs[2].handle);
+        const unlinkedGeo = await unlinked.evaluate(e => ({ width: e.clientWidth, scroll: e.scrollWidth }));
+        assert.ok(unlinkedGeo.scroll <= unlinkedGeo.width + 1, 'unlinked source handle wraps');
+        assert.equal(await unlinked.locator('xpath=ancestor::li[1]').locator('a').count(), 0);
         assert.equal(await dlg.locator('section[aria-label="Task steps"] .drop-step-text').count(), 4);
         assert.equal(sourceCalls, mode === 'fallback' ? 0 : 1);
         const geo = await page.evaluate(() => {
