@@ -1,0 +1,25 @@
+docs/recap-intelligence-v2.md
+  s_7fbce7192e86c2::t_96e0de0cfd3e29 10,17,41
+scripts/preview-wingfo.mts
+  s_7fbce7192e86c2::t_b3434bc99fabfd 22-24,39
+worker/src/sources/telegram.ts
+  s_7fbce7192e86c2::t_753dbdc17eb27c 229-233
+worker/test/telegram-recap-index.test.ts
+  s_7fbce7192e86c2::t_d449c6b072cb58 18,126-127,137-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "21260cd3fe0c208f62bf5d9c6edb53cae6afbe20",
+  "prompts": {},
+  "sessions": {
+    "s_7fbce7192e86c2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2d07a-ec6a-72a6-b458-c2ea5f700687",
+        "model": "deepseek-v4.1-flash-1214"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}

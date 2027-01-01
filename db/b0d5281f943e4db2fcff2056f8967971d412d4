@@ -1,0 +1,22 @@
+shared/telegramRecap.ts
+  h_cc1f32aec57e6b 87-88
+src/components/RecapContext.test.tsx
+  h_cc1f32aec57e6b 3-4
+src/components/RecapContext.tsx
+  h_cc1f32aec57e6b 1
+src/lib/recapContext.ts
+  h_cc1f32aec57e6b 1-84
+worker/test/telegram-recap-index.test.ts
+  h_cc1f32aec57e6b 92-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dbb0d5281f943e4db2fcff2056f8967971d412d4",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}

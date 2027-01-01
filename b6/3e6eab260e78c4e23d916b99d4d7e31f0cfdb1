@@ -1,0 +1,19 @@
+docs/watchdog-ai.md
+  s_7fbce7192e86c2::t_3ef58ec542b16b 15,24-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b63e6eab260e78c4e23d916b99d4d7e31f0cfdb1",
+  "prompts": {},
+  "sessions": {
+    "s_7fbce7192e86c2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2d07a-ec6a-72a6-b458-c2ea5f700687",
+        "model": "deepseek-v4.1-flash-1214"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
