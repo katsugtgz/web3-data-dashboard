@@ -82,6 +82,12 @@ describe('read-only on-demand public source evidence',()=>{
     expect((await get())[0].text).toBe(raw);
     t.sqlite.exec("UPDATE sources SET handle='airdropalert_calendar';UPDATE posts SET post_url='https://airdropalert.com/?aa_calendar_event=river-season-7-ends'");
     expect((await get())[0].text).toBe(raw);
+    for(const url of ['https://airdropalert.com/calendar/treehouse-s2-claim/', 'https://airdropalert.com/calendar/nado', 'https://airdropalert.com/?aa_calendar_event=fresh']){
+      t.sqlite.query('UPDATE posts SET post_url=?').run(url);expect((await get())[0]?.text).toBe(raw);
+    }
+    for(const url of ['https://airdropalert.com/calendar/treehouse/extra','https://other.example/calendar/treehouse','https://airdropalert.com/other/treehouse','https://airdropalert.com/calendar/fixtureOnlyOpaqueValue']){
+      t.sqlite.query('UPDATE posts SET post_url=?').run(url);expect(await get()).toEqual([]);
+    }
     t.sqlite.exec("UPDATE posts SET post_url='https://news.example/item?signature=synthetic-not-a-token'");
     expect(await get()).toEqual([]);
   });

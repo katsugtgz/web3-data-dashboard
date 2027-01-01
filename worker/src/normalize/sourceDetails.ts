@@ -23,17 +23,18 @@ const missing = (ref: FeedSourceRef, reason:string):FeedSourceDetail =>
 
 // Source bodies may be released only for permalink families whose public routes
 // are established by the configured adapters; unknown feeds stay unavailable.
-const ARTICLE_SLUG=/^[a-z][a-z0-9]{0,19}(?:-[a-z0-9]{1,20}){0,14}$/;
+const publicArticleSlug=(value:string)=>value.length<=96 && /^[a-z][a-z0-9]{0,19}(?:-[a-z0-9]{1,20}){0,14}$/.test(value);
 function registeredFeedPath(handle:string,u:URL,calendar:boolean):boolean {
   if(calendar) return true;
   const path=u.pathname, parts=path.split('/').filter(Boolean);
-  const article=(value:string)=>value.length<=96 && ARTICLE_SLUG.test(value);
+  if(handle==='airdropalert_calendar' && u.origin==='https://airdropalert.com')
+    return /^\/calendar\/[^/]+\/?$/.test(path) && publicArticleSlug(parts[1]);
   if(handle==='pendle_points')return u.origin==='https://app.pendle.finance' && path==='/points';
   if(handle==='galxe_trending')return u.origin==='https://app.galxe.com' && /^\/quest\/[A-Za-z0-9][A-Za-z0-9_-]{0,31}\/GC[A-Za-z0-9_]{2,24}$/.test(path);
   const rss=(handle==='airdroptracker_rss' && u.origin==='https://www.airdroptracker.io') || (handle==='airdrops_io_rss' && u.origin==='https://airdrops.io');
-  if(rss)return parts.length===1 && /^\/[^/]+\/?$/.test(path) && article(parts[0]);
+  if(rss)return parts.length===1 && /^\/[^/]+\/?$/.test(path) && publicArticleSlug(parts[0]);
   const substack=(handle==='definvestor_substack' && u.origin==='https://www.thedefinvestor.com') || (handle==='threading_substack' && u.origin==='https://threadingontheedge.substack.com');
-  return substack && /^\/p\/[^/]+\/?$/.test(path) && article(parts[1]);
+  return substack && /^\/p\/[^/]+\/?$/.test(path) && publicArticleSlug(parts[1]);
 }
 
 function publicReference(ref: FeedSourceRef): boolean {
@@ -50,7 +51,7 @@ function publicReference(ref: FeedSourceRef): boolean {
   // value can be a credential even if its parameter name seems innocuous.
   const query=[...u.searchParams];
   const calendarSlug=query.length===1 && u.pathname==='/' && u.hostname==='airdropalert.com' && ref.handle==='airdropalert_calendar' &&
-    query[0][0]==='aa_calendar_event' && query[0][1].length<=96 && /^[a-z][a-z0-9]{0,19}(?:-[a-z0-9]{1,20}){1,14}$/.test(query[0][1]);
+    query[0][0]==='aa_calendar_event' && publicArticleSlug(query[0][1]);
   const safeQuery=calendarSlug || (query.length<=2 && new Set(query.map(([k])=>k)).size===query.length &&
     query.every(([k,v])=> /^(?:id|p|post|post_id|article|article_id|page)$/.test(k) && /^[1-9]\d{0,11}$/.test(v)));
   const safeFragment=!u.hash || /^(?:#article|#comments|#content|#details|#overview)$/.test(u.hash);
