@@ -170,11 +170,14 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       if(!cols.length||!cols.every(str))throw new Error('invalid market columns');
       age(surface,'markets:'+id,sec.fetchedAt,sec.stale===true||sec.refreshFailed===true,snapshot);
       if(!rows.length)add('empty_market_section',surface,'review',stableKey(id,'section'));
-      for(let i=0;i<rows.length;i++){
-        const row=obj(rows[i]),cells=arr(row.cells);
-        if(cells.length!==cols.length||(row.sortValues!==undefined&&arr(row.sortValues).length!==cols.length))add('market_column_mismatch',surface,'fail',stableKey(id,'section')+':'+i,{columns:cols.length,cells:cells.length});
+      for(const rawRow of rows){
+        const row=obj(rawRow),cells=arr(row.cells);
+        // The same row must retain its finding across ranking changes. When
+        // the upstream omits an ID, hash the observed content; never its index.
+        const rowKey=stableKey(id,'section')+':'+(identity(row.id)?'id:'+stableKey(row.id,'row'):'row:'+digest(JSON.stringify({cells,sortValues:row.sortValues})).slice(0,24));
+        if(cells.length!==cols.length||(row.sortValues!==undefined&&arr(row.sortValues).length!==cols.length))add('market_column_mismatch',surface,'fail',rowKey,{columns:cols.length,cells:cells.length});
         const invalid=cells.filter(cell=>typeof cell!=='string').length;
-        if(invalid) add('invalid_market_cells',surface,'fail',stableKey(id,'section')+':'+stableKey(identity(row.id)?row.id:'index:'+i,'row'),{cells:cells.length,non_string_cells:invalid});
+        if(invalid) add('invalid_market_cells',surface,'fail',rowKey,{cells:cells.length,non_string_cells:invalid});
       }
     }
     for(const id of MARKET_SECTIONS_ORDER) if(!seen.has(id))add('missing_market_section',surface,'fail',id);
