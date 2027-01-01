@@ -1,0 +1,16 @@
+watchdog/ai-shadow.test.ts
+  h_cc1f32aec57e6b 47-62,104-108,136,152,154-155,159-167
+watchdog/ai-shadow.ts
+  h_cc1f32aec57e6b 14-15,35-36,134-137,233,238,283-287,289-293,295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "37fb2060e935a4ac142bbb84a4d55774de343203",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
