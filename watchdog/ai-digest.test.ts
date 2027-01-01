@@ -379,3 +379,21 @@ test('Equivalent explicit activity-price and fee-label constructions require rev
    expect(d.cards[0]).toMatchObject({group:'opportunities',source_summary:summary});
  }
 });
+
+test('An immediate, unconditional waiver applies only to its priced match',async()=>{
+ for(const condition of ['The $5 fee is waived.','Entry fee: $5 waived.','Entry fee: $5 (waived).']){
+   const summary='Register for the reward. '+condition;
+   const d=await runDigest(context([{...row(),summary,cost:'Free'}]),env,ok);
+   expect(d.cards[0]).toMatchObject({group:'opportunities',source_summary:summary});
+ }
+ for(const condition of [
+   'The $5 fee is waived but a deposit is required.',
+   'Entry fee: $5 waived for existing members only.',
+   'The $5 fee is not waived.',
+   'Entry fee: $5 may be waived.',
+ ]){
+   const summary='Register for the reward. '+condition;
+   const d=await runDigest(context([{...row(),summary,cost:'Free'}]),env,ok);
+   expect(d.cards[0]).toMatchObject({group:'review',source_summary:summary});
+ }
+});

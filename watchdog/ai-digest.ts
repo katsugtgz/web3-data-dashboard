@@ -50,8 +50,11 @@ const unwaived=(p:string,m:RegExpMatchArray)=>
   // An immediate explicit waiver negates only its own match; another
   // positive obligation in the same sentence still triggers review.
   !/\b(?:no|zero|without|not(?:\s+a)?)\s+$/i.test(p.slice(0,m.index));
+// A trailing unconditional waiver only applies to that matched price.
+// Conditional/uncertain waiver wording stays reviewable.
+const waivedAfter=(p:string,m:RegExpMatchArray)=>/^\s*[,:(]?\s*(?:(?:is|are|was|were)\s+)?waived\b\s*\)?\s*(?:$|[.!?;]|(?:,\s*)?(?:and|but)\b)/i.test(p.slice((m.index??0)+m[0].length));
 const possibleCharge=(p:string)=>[...p.matchAll(obligation)].some(m=>unwaived(p,m))||
-  [...p.matchAll(pricedCondition)].some(m=>unwaived(p,m)&&[...m[0].matchAll(amountPattern)].some(a=>!explicitlyFree(a[0])));
+  [...p.matchAll(pricedCondition)].some(m=>unwaived(p,m)&&!waivedAfter(p,m)&&[...m[0].matchAll(amountPattern)].some(a=>!explicitlyFree(a[0])));
 const tagsFor = (p: string):string[] => {
   const tags:string[]=features.filter(([,re]) => re.test(p)).map(([tag])=>tag);
   if(possibleCharge(p)&&!tags.includes('cost'))tags.push('cost');
