@@ -1,0 +1,20 @@
+watchdog/audit.test.ts
+  h_cc1f32aec57e6b 9,17,143-168
+watchdog/audit.ts
+  h_cc1f32aec57e6b 8,113-114,117-118,123,125,164,167,170,199-202
+watchdog/public-shape.ts
+  h_cc1f32aec57e6b 1-50
+watchdog/report.schema.json
+  h_cc1f32aec57e6b 88-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "effebaee4be685e8a8da5047d661ce49f7097d21",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
