@@ -175,8 +175,10 @@ describe('isolated Clef watchdog shadow',()=>{
     expect(JSON.stringify(result)).not.toContain('private_secret_marker');
   });
 
-  test('confidence below threshold abstains even when class probabilities favor one answer',async()=>{
-    const r=await runShadow(report(),gates,read({c1:{...answer(),confidence:.30}}),undefined,now);
+  test('confidence is diagnostic, and complete low-probability abstentions are remembered',async()=>{
+    const decisive=await runShadow(report(),gates,read({c1:{...answer(),confidence:.30}}),undefined,now);
+    expect(decisive.run_status).toBe('reviewed');expect(decisive.reviews[0]?.status).toBe('advisory');
+    const r=await runShadow(report(),gates,read({c1:answer('concern_supported',{concern_supported:.60,concern_not_supported:.35,insufficient:.05})}),undefined,now);
     expect(r.run_status).toBe('reviewed');expect(r.reviews[0]?.status).toBe('abstain');
     expect(r.reviewed_digests).toEqual([r.reviews[0]!.content_digest]);
     let calls=0;

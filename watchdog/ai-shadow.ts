@@ -235,7 +235,7 @@ function parseChoice(value: unknown) {
   const runnerUp = Math.max(...LABELS.filter(l=>l!==a.choice).map(l=>probabilities[l]));
   if (top < runnerUp) return undefined;
   return {choice:a.choice, probabilities, confidence:a.confidence,
-    advisory: a.choice !== 'insufficient' && a.confidence >= MIN_PROBABILITY && top >= MIN_PROBABILITY && top-runnerUp >= MIN_MARGIN};
+    advisory: a.choice !== 'insufficient' && top >= MIN_PROBABILITY && top-runnerUp >= MIN_MARGIN};
 }
 
 function priorDigests(input: unknown): Set<string> | undefined {
