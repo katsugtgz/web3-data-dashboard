@@ -164,6 +164,12 @@
     background-color var(--duration-fast) var(--ease-standard);
 }
 
+/* Anchor clipped screen-reader hints to their own scrollable KPI card.
+   A viewport-relative off-screen hint otherwise widens the mobile document. */
+.kpi-strip > .kpi-card:has(> .sr) {
+  position: relative;
+}
+
 .kpi-card:hover {
   border-color: var(--color-border-emphasized);
   box-shadow: var(--shadow-low);
@@ -2864,6 +2870,25 @@ table.demo thead th:first-child {
   flex: none;
   flex-wrap: nowrap;
 }
+
+/* Keep result text and controls readable at narrow widths, including active filters. */
+@media (max-width: 480px) {
+  .airdrop-results-bar {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    row-gap: var(--spacing-2);
+  }
+
+  .airdrop-results-bar > [role="status"] {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .airdrop-results-bar > .view-toggle {
+    margin-inline-start: auto;
+  }
+}
+
 
 /* Domain trust badges: green = verified, muted = not verified yet (never an alert color) */
 .pill-verified {

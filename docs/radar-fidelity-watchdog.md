@@ -27,9 +27,17 @@ maintenance may update the stored read model after a public GET.
   coverage; unpaired IDs are unknown, not proof of equality or absence.
   Report score-only/new-only counts only if both scans completed; otherwise null.
 
-All three rules are review-only. Affected rows are withheld from the shadow
-editor context, not removed from a published feed or changed in D1.
-The repair plan records a blocked/needs-source-review incident without actions.
+The historical date review additionally checks Unix-second `Card.updatedTs`
+against observed time (two-minute clock-skew tolerance), and exact fully specified
+ISO day/month when status is exactly Token live and the period starts in the
+future. Unknown units/formats, invalid dates, current month, and announced future
+launch statuses are not conflicts. Findings preserve reported values; no guessed
+year or public-feed mutation.
+
+All three card-context rules and these date checks are review-only. The
+three drop-context rules withhold affected rows from the shadow editor context,
+not from the published feed or D1. Historical date findings stay report-only.
+The repair plan records supported blocked/needs-source-review incidents without actions.
 The AI provider, free quota, model, and eligibility configuration are unchanged.
 
 ## Source evidence

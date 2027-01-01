@@ -259,3 +259,57 @@ test('bounded sort scans report unmatched counterpart counts as unknown, not pro
     agree:0,material_conflicts:0,score_only:null,new_only:null,comparison_coverage:'bounded'});
   expect(r.findings.some(f=>f.rule==='cross_sort_material_conflict')).toBe(false);
 });
+
+test('historical Arc update and future deBridge/Canton Token live dates are review-only, not rewritten',async()=>{
+  const cards=[
+    {...goodCard,id:'asso7878:arc',n:'Arc',u:'today',source:'ASSO7878',updatedTs:Date.UTC(2027,2,4)/1000},
+    {...goodCard,id:'past',updatedTs:Date.UTC(2026,11,31)/1000},
+    {...goodCard,id:'same-day',updatedTs:Date.UTC(2027,0,1)/1000},
+    {...goodCard,id:'clock-skew',updatedTs:Math.floor(now/1000)+30},
+    {...goodCard,id:'unknown-unit',updatedTs:Date.UTC(2027,2,4)},
+    {...goodCard,id:'unknown-type',updatedTs:'2027-03-04'},
+    {...goodCard,id:'absent'},
+  ];
+  const tge=[
+    {n:'deBridge',t:'DBR',s:'Token live',d:'2027-05-20',source:'ASSO7878'},
+    {n:'Canton Network',t:'',s:'Token live',d:'2027-02',source:'ASSO7878'},
+    {n:'Announced Future Event',t:'',s:'Upcoming',d:'2027-01-05',source:'AirdropAlert'},
+    {n:'Historical Launch',t:'',s:'Token live',d:'2026-05-20',source:'ASSO7878'},
+    {n:'This month',t:'',s:'Token live',d:'2027-01'},
+    {n:'Invalid day',t:'',s:'Token live',d:'2027-02-30'},
+    {n:'Unknown format',t:'',s:'Token live',d:'May 2027'},
+    {n:'Year only',t:'',s:'Token live',d:'2028'},
+    {n:'Upcoming ambiguous',t:'',s:'Token live soon',d:'2028-01'},
+  ];
+  const body={cards,tge,counts:{active:cards.length,preToken:cards.length},fetchedAt:now-60_000};
+  const before=JSON.stringify(body);
+  const r=await audit(mock(u=>u.pathname.endsWith('/airdrops.json')?body:undefined),now);
+  expect(JSON.stringify(body)).toBe(before);
+  const updates=r.findings.filter(f=>f.rule==='future_historical_update');
+  expect(updates).toHaveLength(2);
+  expect(updates.every(f=>f.key==='asso7878:arc'&&f.severity==='review')).toBe(true);
+  const launches=r.findings.filter(f=>f.rule==='future_token_live_date');
+  expect(launches).toHaveLength(4);
+  expect(launches.every(f=>f.severity==='review')).toBe(true);
+  expect(new Set(launches.map(f=>f.evidence.project))).toEqual(new Set(['deBridge','Canton Network']));
+  for(const surface of ['live:airdrops','snapshot:airdrops'])
+    expect(r.metrics[surface]).toMatchObject({future_historical_updates:1,historical_update_unknown:3,future_token_live_dates:2,token_live_date_unknown:3});
+  expect(r.status).toBe('review');
+  expect(r.checks).toHaveLength(12);
+});
+
+
+test('distinct conflicting future Token live dates from the same publisher remain separate review findings',async()=>{
+  const tge=[
+    {n:'deBridge',t:'DBR',s:'Token live',d:'2027-05-20',source:'ASSO7878'},
+    {n:'deBridge',t:'DBR',s:'Token live',d:'2027-06-20',source:'ASSO7878'},
+  ];
+  const body={cards:[goodCard],tge,counts:{active:1,preToken:1},fetchedAt:now-60_000};
+  const r=await audit(mock(u=>u.pathname.endsWith('/airdrops.json')?body:undefined),now);
+  for(const surface of ['live:airdrops','snapshot:airdrops']){
+    const findings=r.findings.filter(f=>f.rule==='future_token_live_date'&&f.surface===surface);
+    expect(findings).toHaveLength(2);
+    expect(new Set(findings.map(f=>f.evidence.reported_date))).toEqual(new Set(['2027-05-20','2027-06-20']));
+    expect(findings.every(f=>f.severity==='review')).toBe(true);
+  }
+});

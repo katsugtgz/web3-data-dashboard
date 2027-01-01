@@ -1,5 +1,6 @@
 import { isDescriptiveActionHeading } from '../../../shared/actionHeading';
 import { extractRewardPool } from '../../../shared/rewardPool';
+import { isNumericQuantityLabel, tokenomicsAllocationEvidence } from '../../../shared/numericProjectTitle';
 import { observedDropIdentity } from './dropIdentity';
 import { DIGEST_RE } from '../../../shared/dropNoise';
 import { observedCampaigns } from '../../../shared/opportunities';
@@ -471,12 +472,24 @@ function sanitizeCandidateName(raw: string): string | undefined {
  */
 function extractStructuredProjectName(text: string): string | undefined {
   const stripped = text.replace(/https?:\/\/\S+/g, ' ').replace(/\r/g, '');
-  const firstLines = stripped
+  const lines = stripped
     .split('\n')
     .map(l => l.trim())
     .filter(Boolean)
-    .slice(0, 3)
-    .join(' ');
+    .slice(0, 3);
+  const firstLines = lines.join(' ');
+  // A line containing only an explicitly named numeric title is independent
+  // evidence. Check before joining lines, which could otherwise append the
+  // capitalized first instruction ("1234 Connect") to the project.
+  const first = lines[0] ?? '';
+  const standalone = /^(?:\u3010(\d{1,12})\u3011|(?:New\s+)?(?:Airdrops?|Waitlist|Whitelist|Testnet|Quest|Campaign|Mint|Checker|Project)\s*(?:NFT\s*)?[:|]\s*(\d{1,12}))$/iu.exec(first);
+  // A line break may precede a parenthesized quantity rather than a
+  // separate instruction. Strip opening punctuation but retain a % sign.
+  const next = (lines[1] ?? '').replace(/^[\s\p{Ps}\p{Pi}\p{Pd}"':;]+/u, '');
+  const quantityContinuation = /^(?:[0-9]+(?:[.,][0-9]+)*\s*)?(?:%|percent\b|thousand\b|million\b|billion\b|trillion\b|tokens?\b|points?\b|of supply\b)/i.test(next);
+  if (standalone && !quantityContinuation) {
+    return standalone[1] ?? standalone[2];
+  }
 
   const patterns: RegExp[] = [
     // Localized Telegram posts often put the ASCII issuer inside full-width brackets.
@@ -495,7 +508,16 @@ function extractStructuredProjectName(text: string): string | undefined {
     const m = firstLines.match(re);
     if (!m?.[1]) continue;
     const candidate = sanitizeCandidateName(m[1]);
-    if (candidate) return candidate;
+    if (!candidate) continue;
+    if (isNumericQuantityLabel(candidate)) {
+      // "Airdrop: 32% (320 million)" is allocation evidence, not a name.
+      // A separate literal issuer+ticker headline can establish the project.
+      const evidence = tokenomicsAllocationEvidence(text);
+      if (evidence?.allocation === candidate) return evidence.issuer;
+      // A number followed by a unit or other prose is not a title.
+      continue;
+    }
+    return candidate;
   }
   return undefined;
 }
@@ -807,6 +829,13 @@ const MAX_SOURCE_DETAIL_STEP_LEN = 512;
 // URL path or ticker. Unlike the compact parser this also accepts inline lists.
 const SOURCE_DETAIL_MARKER_RE =
   /(?:^|[ \t])(?:(?:step[ \t]+)?\d{1,2}[ \t]*[.):\-][ \t]+|\d\uFE0F?\u20E3[ \t]*|step[ \t]*[:\-][ \t]+|[•▪●▸►➖❯‣⁃➜→➡✅☑]\uFE0F?[ \t]*)|^[ \t]*(?:(?:step[ \t]+)?\d{1,2}[ \t]*[.):\-](?=\p{L})|[*\-–—][ \t]+)/giu;
+// Telegram uses colored circles as line-initial bullets, often without a
+// space before the action. Never match a colored icon mid-sentence.
+const SOURCE_DETAIL_CIRCLE_RE = /^[ \t]*[🟢🔵🟡🟠🔴🟣⚪⚫🟤]\uFE0F?[ \t]*/u;
+// Distinguish game marketing narrative from a source-authored build task.
+const SOURCE_DETAIL_BUILD_ACTION_RE = /^(?:please\s+)?build\b/i;
+const SOURCE_DETAIL_BUILD_PROMO_RE = /^(?:build|create|design) your own\b.*\band earn\b.*\bevery day you play[.!]?$/i;
+const SOURCE_DETAIL_RECURRING_ACTION_RE = /^(?:(?:daily|weekly|monthly)\s+)?check[ -]in\b/i;
 const SOURCE_DETAIL_HEADING_RE =
   /^(?:evaluation|evaluasi|reward(?:s|\s+pool)?|deadline|cost|notes?|source|requirements?|eligibility|link(?:s)?|official (?:announcement|link)|disclaimer)\s*:/i;
 
@@ -836,11 +865,12 @@ function sourceDetailAction(step: string, explicit: boolean): boolean {
   // Keep safe inline source links and exact wording for the display. The UI
   // must render the text as text, not HTML or executable/agent instructions.
   const action = stripEmoji(step).trim();
-  if (!action || SOURCE_DETAIL_HEADING_RE.test(action) || isDescriptiveActionHeading(action)) return false;
+  if (!action || SOURCE_DETAIL_HEADING_RE.test(action) || isDescriptiveActionHeading(action) || SOURCE_DETAIL_BUILD_PROMO_RE.test(action)) return false;
   if (unsafeSourceDetailStep(step)) return false;
   if (!explicit && SOURCE_DETAIL_GENERIC_RE.test(action)) return false;
   if (explicit && /^(?:done|selesai|finished)[.!]?$/i.test(action)) return true;
-  return STEP_VERB_RE.test(action) || SOURCE_DETAIL_EXTRA_ACTION_RE.test(action) || SOURCE_DETAIL_CJK_ACTION_RE.test(action);
+  return STEP_VERB_RE.test(action) || SOURCE_DETAIL_EXTRA_ACTION_RE.test(action) || SOURCE_DETAIL_CJK_ACTION_RE.test(action) ||
+    (explicit && (SOURCE_DETAIL_RECURRING_ACTION_RE.test(action) || SOURCE_DETAIL_BUILD_ACTION_RE.test(action)));
 }
 
 interface SourceDetailMarker {
@@ -870,6 +900,8 @@ const SOURCE_DETAIL_ACTION_HINT_RE =
  * 20. Numbered and ordinary bullet lists take precedence over internal arrows.
  */
 function sourceDetailMarkers(line: string): SourceDetailMarker[] {
+  const circle = SOURCE_DETAIL_CIRCLE_RE.exec(line);
+  if (circle) return [{ index: circle.index, end: circle[0].length, named: false, keycap: false, arrow: false }];
   const matches = [...line.matchAll(SOURCE_DETAIL_MARKER_RE)].map(m => {
     const token = m[0].trim();
     const ordinal = /^(?:step\s+)?(\d{1,2})(?:[ \t]*[.):\-]|\uFE0F?\u20E3)/iu.exec(token);
@@ -956,6 +988,14 @@ export function extractSourceSteps(text: string): { steps: string[]; stepsTrunca
   let explicitTaskIntent = false;
   for (const line of text.split(/\r?\n/)) {
     const markers = sourceDetailMarkers(line);
+    // A single leading arrow can decorate promo prose rather than mark an
+    // action. Reject the observed marketing pattern independently of any
+    // other checklist; genuine explicit build actions remain eligible.
+    if (markers.length === 1 && markers[0].arrow && !line.slice(0, markers[0].index).trim() &&
+        SOURCE_DETAIL_BUILD_PROMO_RE.test(normalizeSourceDetailStep(line.slice(markers[0].end)))) {
+      continuation = -1;
+      continue;
+    }
     if (markers.length > 0) {
       if (markers.some(m => m.named) || SOURCE_DETAIL_LIST_LABEL_RE.test(line.slice(0, markers[0].index))) explicitTaskIntent = true;
       if (markers.every(m => m.arrow)) {

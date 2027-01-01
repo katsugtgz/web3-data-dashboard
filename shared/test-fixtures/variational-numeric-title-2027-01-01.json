@@ -1,0 +1,62 @@
+[
+  {
+    "id": "98f4c438e87f68c535de0a152850a7b9cb1daec7",
+    "project": "32",
+    "chains": [],
+    "taskTypes": [
+      "points"
+    ],
+    "summary": "Variational VAR Tokenomics & TGE Schedule Revealed TGE: January 20th (Arc Chain) Airdrop: 32% (320 million), 100% unlocked at the TGE Eligibility: Holders of 1 or more points, distributed proportionally to holdings. Remaining: 30% for investors / 20% for the team / 18% for the ecosystem.",
+    "summarySource": "rule",
+    "links": [],
+    "linkAttribution": "project",
+    "sources": [
+      {
+        "platform": "telegram",
+        "handle": "airdrops_io",
+        "postUrl": "https://t.me/airdrops_io/8174",
+        "postedAt": 1798190788000
+      }
+    ],
+    "sourceCount": 1,
+    "score": 0.0229,
+    "risk": {
+      "level": "ok",
+      "reasons": []
+    },
+    "firstSeen": 1798190788000,
+    "lastSeen": 1798190788000,
+    "deadline": "February 27th",
+    "deadlineAt": 1803772799999
+  },
+  {
+    "id": "ac781baa6e312dd9e2ce1cde0c3b9a4038992592",
+    "project": "32",
+    "chains": [],
+    "taskTypes": [
+      "points"
+    ],
+    "summary": "Variational VAR Tokenomics & TGE Schedule Revealed TGE: January 20th (Arc Chain) Airdrop: 32% (320 million), 100% unlocked at the TGE Eligibility: Holders of 1 or more points, distributed proportionally to holdings. Remaining: 30% for investors / 20% for the team / 18% for the ecosystem.",
+    "summarySource": "rule",
+    "links": [],
+    "linkAttribution": "project",
+    "sources": [
+      {
+        "platform": "x",
+        "handle": "airdrops_io",
+        "postUrl": "https://x.com/airdrops_io/status/2136392638307742140",
+        "postedAt": 1798190671000
+      }
+    ],
+    "sourceCount": 1,
+    "score": 0.0228,
+    "risk": {
+      "level": "ok",
+      "reasons": []
+    },
+    "firstSeen": 1798190671000,
+    "lastSeen": 1798190671000,
+    "deadline": "February 27th",
+    "deadlineAt": 1803772799999
+  }
+]

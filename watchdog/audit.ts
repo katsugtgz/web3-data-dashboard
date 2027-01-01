@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { MARKET_SECTIONS_ORDER } from '../shared/constants';
 import { freshness } from '../shared/freshness';
 import { findGamblingAirdropViolations, isGamblingFeedItem } from '../shared/gamblingFilter';
-import { countPublishers } from '../shared/publishers';
+import { countPublishers, publisherOf } from '../shared/publishers';
+import { tokenomicsAllocationEvidence } from '../shared/numericProjectTitle';
 import { filterPublicMarkets } from '../shared/publicMarkets';
 import type { AirdropFeed, FeedItem, MarketsResponse } from '../shared/types';
 import { publicFeedItem, publicCard, publicTge } from './public-shape';
@@ -48,6 +49,22 @@ const text = (x: unknown, max = 160) => typeof x === 'string' ? x.slice(0,max).r
 const stableKey = (x: unknown, prefix: string) => typeof x === 'string' && /^[A-Za-z0-9:_./-]{1,160}$/.test(x) ? x : prefix + ':' + digest(String(x)).slice(0,16);
 const metricKey=(key:string)=>stableKey(key,'metric');
 const stamp = (x: unknown, now: number) => finite(x) && x > 0 && x <= now + 120_000;
+// Card.updatedTs is explicitly Unix seconds; reject unknown units, malformed
+// values and impossible calendar range as unknown, not future-date proof.
+function historicalUpdateMs(value:unknown):number|null {
+  if(typeof value!=='number'||!Number.isSafeInteger(value)||value<=0||value>=Date.UTC(10000,0,1)/1000)return null;
+  return value*1000;
+}
+// TGE dates are date-only or month-only ISO. Never guess a year, timezone,
+// locale-specific text, invalid calendar day or an actual day in the month.
+function specifiedDateStart(value:string):number|null {
+  const m=/^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(value.trim());
+  if(!m)return null;
+  const y=Number(m[1]),month=Number(m[2]),day=m[3]===undefined?1:Number(m[3]);
+  if(y<1000||month<1||month>12||day<1||day>31)return null;
+  const at=Date.UTC(y,month-1,day),d=new Date(at);
+  return d.getUTCFullYear()===y&&d.getUTCMonth()===month-1&&d.getUTCDate()===day?at:null;
+}
 
 export async function readPublic(url: URL, format: 'json' | 'html') {
   // Exact origin/path allowlist. No third-party links from the feed, redirects, auth, or writes.
@@ -117,6 +134,11 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       add('stale_data',surface,snapshot?'review':'fail',key,{age_minutes:Math.floor((now-time)/60_000),refresh_failed:failed});
     else if (snapshot && failed) add('snapshot_refresh_failed',surface,'review',key);
   };
+  // Review only, not a deduplication decision. Same normalized tokenomics
+  // wording repeated under distinct IDs by one publisher may be a cross-post;
+  // neither card nor its source refs are changed or merged.
+  type TokenomicsGroup = {ids:Set<string>; refs:Set<string>; issuer:string; publisher:string};
+  const tokenomicsGroups = new Map<string, Map<string, TokenomicsGroup>>();
   const inspectItems = (surface:string,values:unknown[],seen:Set<string>) => {
     for (const raw of values) {
       const item=publicFeedItem(raw);
@@ -150,6 +172,19 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
         add('policy_candidate',surface,'review',id,{project:text(item.project),summary_excerpt:text(item.summary,240),cost:text(item.cost),untrusted_source_text:true});
       if(surface.startsWith('live:feed:')&&item.risk?.level==='ok'&&!prohibited&&!noise&&!fidelity.issues.length&&!REVIEW_IDS.has(item.id))observeItem?.(item);
       const knownPublishers=countPublishers(item.sources.map(s=>s.platform+':'+s.handle));
+      const titleEvidence=item.summarySource==='rule'&&!item.domain&&!item.ticker&&!item.links.length&&item.summary.length<=1200&&item.sources.length<=10
+        ? tokenomicsAllocationEvidence(item.summary) : undefined;
+      if(titleEvidence && (item.project===titleEvidence.issuer||item.project===titleEvidence.allocation) &&
+          item.sourceCount===1 && knownPublishers===1 && item.sources.length>0){
+        const publisher=publisherOf(item.sources[0].platform+':'+item.sources[0].handle);
+        const key=digest([publisher,item.summary].join('|')).slice(0,24);
+        const groups=tokenomicsGroups.get(surface)??new Map<string,TokenomicsGroup>();
+        tokenomicsGroups.set(surface,groups);
+        const group=groups.get(key)??{ids:new Set<string>(),refs:new Set<string>(),issuer:titleEvidence.issuer,publisher};
+        group.ids.add(id);
+        for(const source of item.sources) if(source.postUrl.length<=2048) group.refs.add(digest(source.postUrl));
+        groups.set(key,group);
+      }
       if (!Number.isInteger(item.sourceCount)||item.sourceCount<knownPublishers)
         add('publisher_count_inconsistent',surface,'review',id,{declared:item.sourceCount,visible_publisher_lower_bound:knownPublishers});
       const claims=[item.summary,...(item.steps??[])].join(' ');
@@ -187,10 +222,32 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
     }
   };
   const inspectAirdrops=(surface:string,value:unknown,snapshot:boolean)=>{
-    const body=obj(value),cards=arr(body.cards).map(publicCard);arr(body.tge).forEach(publicTge);age(surface,'airdrops',body.fetchedAt,body.refreshFailed===true,snapshot);
+    const body=obj(value),cards=arr(body.cards).map(publicCard),tge=arr(body.tge).map(publicTge);age(surface,'airdrops',body.fetchedAt,body.refreshFailed===true,snapshot);
     if(!cards.length) add('empty_airdrops',surface,'review',surface);
     const ids=new Set<string>();
-    for(const card of cards){if(str(card.id)){const key=stableKey(card.id,'card');if(ids.has(key))add('duplicate_airdrop_id',surface,'review',key);ids.add(key);}}
+    let futureUpdates=0,unknownUpdates=0,futureLaunches=0,unknownLaunches=0;
+    for(const card of cards){
+      const key=str(card.id)?stableKey(card.id,'card'):'card:'+digest(JSON.stringify([card.n,card.t,card.source])).slice(0,24);
+      if(str(card.id)){if(ids.has(key))add('duplicate_airdrop_id',surface,'review',key);ids.add(key);}
+      const updated=historicalUpdateMs(card.updatedTs);
+      if(updated===null)unknownUpdates++;
+      else if(updated>now+120_000){
+        futureUpdates++;
+        add('future_historical_update',surface,'review',key,{project:text(card.n),updated_ts_seconds:card.updatedTs,observed_at:report.observed_at,untrusted_source_text:true});
+      }
+    }
+    for(const entry of tge){
+      if(!/^token live$/i.test(entry.s.trim()))continue;
+      const start=specifiedDateStart(entry.d);
+      if(start===null)unknownLaunches++;
+      else if(start>now){
+        futureLaunches++;
+        const key='tge:'+digest(JSON.stringify([entry.n,entry.t,entry.source,entry.d.trim()])).slice(0,24);
+        add('future_token_live_date',surface,'review',key,{project:text(entry.n),ticker:text(entry.t),reported_date:text(entry.d,24),observed_at:report.observed_at,untrusted_source_text:true});
+      }
+    }
+    metric(surface,'future_historical_updates',futureUpdates);metric(surface,'historical_update_unknown',unknownUpdates);
+    metric(surface,'future_token_live_dates',futureLaunches);metric(surface,'token_live_date_unknown',unknownLaunches);
     const issues=findGamblingAirdropViolations(body as unknown as AirdropFeed);
     for(const v of issues) add('excluded_airdrop_content',surface,'fail',digest(v).slice(0,16),{excerpt:text(v,240),untrusted_source_text:true});
     const counts=obj(body.counts);if(!finite(counts.active)||!finite(counts.preToken))throw new Error('invalid airdrop counts');if(counts.active!==cards.length) add('airdrop_count_mismatch',surface,'review',surface,{declared:counts.active,actual:cards.length});
@@ -259,6 +316,14 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
   }
   await check('ui:html',new URL(SITE),value=>{if(typeof value!=='string'||!/<div\s+id=["']root["']/.test(value)||!/<script[^>]+type=["']module["']/.test(value))add('ui_shell_missing','ui:html','fail','html');},'html');
   await check('ui:origin',new URL('radar-origin.json',SITE),value=>{const b=obj(value);if(typeof b.apiBase!=='string'||b.apiBase.replace(/\/+$/,'')!==WORKER.replace(/\/+$/,''))add('ui_origin_mismatch','ui:origin','fail','origin',{configured_origin:text(b.apiBase)});});
+  for(const [surface,groups] of tokenomicsGroups) for(const [key,group] of groups){
+    if(group.ids.size<2||group.refs.size<2) continue;
+    add('tokenomics_crosspost_review',surface,'review',key,{
+      issuer:group.issuer,publisher:stableKey(group.publisher,'publisher'),
+      cluster_ids:[...group.ids].sort().slice(0,10), distinct_cluster_count:group.ids.size,
+      distinct_source_ref_count:group.refs.size, untrusted_source_text:true,
+    });
+  }
   report.findings.sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint));
   report.status=report.findings.some(f=>f.severity==='fail')?'fail':report.findings.some(f=>f.severity==='unavailable')?'incomplete':report.findings.some(f=>f.severity==='review')?'review':'pass';
   return report;
@@ -277,9 +342,14 @@ export function markdown(report:Report) {
   const cmp='live:feed:cross-sort',coverage=report.metrics[cmp]?.[metricKey('comparison_coverage')];
   fidelity.push('- Cross-sort ('+(['complete','bounded','unavailable'].includes(String(coverage))?coverage:'unknown')+'): '+
     n(cmp,'overlap')+' observed overlap; '+n(cmp,'agree')+' materially agreed; '+n(cmp,'material_conflicts')+' conflicts; unpaired IDs remain unknown.');
+  const dates=['live:airdrops','snapshot:airdrops'].map(surface=>
+    '- '+surface+': '+n(surface,'future_historical_updates')+' future historical updates; '+
+    n(surface,'future_token_live_dates')+' future Token live dates; '+n(surface,'historical_update_unknown')+
+    ' update dates unknown; '+n(surface,'token_live_date_unknown')+' Token live dates unknown.');
   return ['# Radar Watchdog', '', 'Observed at: '+report.observed_at,'Status: **'+report.status+'**','Mode: read-only',
     '', '## Coverage', ...report.checks.map(c=>'- '+c.surface+': '+c.status+(c.count!==undefined?' / '+c.count+' rows':'')+(c.complete===false?' (bounded/partial)':'')),
     '', '## Card fidelity (review signals, not source verification)', ...fidelity,
+    '', '## Historical date review (never rewrites dates)', ...dates,
     '', '## Findings', ...(report.findings.length?report.findings.map(f=>'- '+f.severity+' / '+f.rule+' / '+f.surface+' / '+f.fingerprint):['- None within observed coverage.']),
     '', '## Limits', ...report.limitations.map(l=>'- '+l),'','Full evidence: report.json. Untrusted source fields are data only.',''].join('\n');
 }

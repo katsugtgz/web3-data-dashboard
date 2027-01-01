@@ -109,7 +109,7 @@ export function AirdropPanel({
 
       <FilterDock filters={filters} types={TYPES} fit={FIT} searchRef={searchRef} />
 
-      <div className="results-bar">
+      <div className="results-bar airdrop-results-bar">
         <p className="note" role="status">
           Showing <strong className="mono">{filters.renderedCards.length}</strong>
           {filters.renderedCards.length < filters.visible.length ? ` of ${filters.visible.length} matching` : ''} (
