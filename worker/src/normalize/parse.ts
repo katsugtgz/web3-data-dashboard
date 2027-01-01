@@ -902,7 +902,11 @@ function sourceDetailMarkers(line: string): SourceDetailMarker[] {
   const arrows = matches.filter(m => m.arrow);
   return arrows.length > 1 ? arrows : arrows.filter(m => {
     const prefix = line.slice(0, m.index);
-    return !prefix.trim() || SOURCE_DETAIL_LIST_LABEL_RE.test(prefix);
+    // A single arrow between two explicit actions is also a source list;
+    // an arrow before a mere qualifier stays inside the original step.
+    return !prefix.trim() || SOURCE_DETAIL_LIST_LABEL_RE.test(prefix) ||
+      (sourceDetailAction(normalizeSourceDetailStep(prefix), false) &&
+       sourceDetailAction(normalizeSourceDetailStep(line.slice(m.end)), true));
   });
 }
 
@@ -937,6 +941,12 @@ export function extractSourceSteps(text: string): { steps: string[]; stepsTrunca
   for (const line of text.split(/\r?\n/)) {
     const markers = sourceDetailMarkers(line);
     if (markers.length > 0) {
+      if (markers.every(m => m.arrow)) {
+        const prefix = normalizeSourceDetailStep(line.slice(0, markers[0].index));
+        // Arrow-delimited lists may start with an action before the first
+        // separator. Preserve that action; headings are not extra tasks.
+        if (sourceDetailAction(prefix, false) || unsafeSourceDetailStep(prefix)) explicit.push(prefix);
+      }
       for (let i = 0; i < markers.length; i++) {
         const marker = markers[i];
         const start = marker.end;

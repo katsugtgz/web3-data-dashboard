@@ -103,6 +103,25 @@ describe('source-specific detail steps', () => {
     });
   });
 
+  test('retains an action-bearing prefix of a repeated arrow-delimited list', () => {
+    expect(extractSourceSteps('Connect wallet → Follow Twitter → Complete quests')).toEqual({
+      steps: ['Connect wallet', 'Follow Twitter', 'Complete quests'],
+      stepsTruncated: false,
+    });
+    expect(extractSourceSteps('How to join → Follow Twitter → Complete quests')).toEqual({
+      steps: ['Follow Twitter', 'Complete quests'],
+      stepsTruncated: false,
+    });
+    expect(extractSourceSteps(completeStepPrefix('Connect wallet → Follow Twitter → Complete ques…'))).toEqual({
+      steps: ['Connect wallet', 'Follow Twitter'],
+      stepsTruncated: false,
+    });
+    expect(extractSourceSteps('Connect wallet → use a new account')).toEqual({
+      steps: ['Connect wallet → use a new account'],
+      stepsTruncated: false,
+    });
+  });
+
   test('market metric nouns are not imperative steps', () => {
     expect(extractSourceSteps('Market data:\n1. Open interest grew 5%.\n2. The trading volume rose.')).toEqual({
       steps: [], stepsTruncated: false,
