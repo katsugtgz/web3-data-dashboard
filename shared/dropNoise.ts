@@ -74,7 +74,7 @@ function hasIndependentCampaign(text: string, urls: readonly string[]): boolean 
       (WAITLIST_ACTION.test(prose) || BETA_ACTION.test(prose) || QUEST_ACTION.test(prose)));
 }
 
-function auditedNonWeb3Reason(text: string, urls: readonly string[]): string | null {
+function auditedNonWeb3Reason(text: string, urls: readonly string[], summaryComplete: boolean): string | null {
   let reason: string | null = null;
   // Explicit consumer AI subscription/service-credit promotions, not broad
   // brand/AI matching. Preserve generic offers and actual Web3 campaigns.
@@ -103,7 +103,7 @@ function auditedNonWeb3Reason(text: string, urls: readonly string[]): string | n
   // Bare seasonal greetings can mention generic "airdrops"/"whitelist"
   // without an offer. Do not suppress linked recaps, or a clear new
   // enrollment/claim announced without a link.
-  if (!reason && !urls.length &&
+  if (!reason && summaryComplete && !urls.length &&
       /^\s*[\p{Extended_Pictographic}\uFE0F\s]*happy\s+new\s+year\b/iu.test(text) &&
       !WAITLIST_ACTION.test(text) && !BETA_ACTION.test(text) && !QUEST_ACTION.test(text) &&
       !/\b(?:register|apply|claim)\s+(?:now|here|your\s+(?:reward|allocation|account)|(?:the|a)\s+(?:reward|airdrop))\b/i.test(text))
@@ -114,7 +114,7 @@ function auditedNonWeb3Reason(text: string, urls: readonly string[]): string | n
 // Narrow exclusions for non-rewards, not a project blacklist. A distinct new
 // incentive may accompany a migration or release; preserve that evidence.
 export function nonOpportunityReason(text: string, urls: readonly string[], steps?: readonly string[]): string | null {
-  const reviewed = auditedNonWeb3Reason(steps?.length ? [text, ...steps].join('\n') : text, urls);
+  const reviewed = auditedNonWeb3Reason(steps?.length ? [text, ...steps].join('\n') : text, urls, !/(?:…|\.{3})\s*$/u.test(text));
   if (reviewed) return reviewed;
   if (isPersonalWorkflow(steps?.length ? [text, ...steps].join('\n') : text, urls)) return 'personal-workflow';
   // Short Indonesian chat invite, not an announcement or a project task.

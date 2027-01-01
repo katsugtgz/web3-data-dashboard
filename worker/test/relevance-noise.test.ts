@@ -103,3 +103,8 @@ for (const mode of ['fresh stored','cold render']) test(mode+' D1 read projectio
     expect((sqlite.query('SELECT COUNT(*) as n FROM clusters').get() as {n:number}).n).toBe(rows.length);
   } finally {sqlite.close();}
 });
+
+test('truncated greeting cannot establish absence of an actionable tail',()=>{
+  expect(nonOpportunityReason('Happy New Year! Our next announcement…', [], ['Check the announcement'])).toBeNull();
+  expect(nonOpportunityReason('Happy New Year, everyone...', [])).toBeNull();
+});
