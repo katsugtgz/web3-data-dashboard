@@ -920,7 +920,7 @@ describe('ASSO7878 historical bookmark date across a UTC year boundary', () => {
   test('explicit future year stays explicit and is not a fresh update; invalid dates remain unknown', () => {
     const feed = parseAsso7878Sheet([
       header, active('Year', '28\u5e74'), active('FullDate', '2028-05-10'),
-      active('Invalid', '4.31'), active('NonLeap', '2.29'),
+      active('Invalid', '4.31'), active('NonLeap', '2026-02-29'),
     ].join('\n'), jan1);
     const byName = new Map(feed.cards.map(c => [c.n, c]));
     expect(byName.get('Year')?.updatedTs).toBe(Date.UTC(2028, 0, 1) / 1000);
@@ -942,8 +942,21 @@ describe('ASSO7878 historical bookmark date across a UTC year boundary', () => {
     expect(byName.get('Blank')?.updatedTs).toBe(Date.UTC(2026, 11, 31, 1, 50, 11) / 1000);
   });
 
-  test('valid previous leap day is inferred once at the boundary, not rolled forward or guessed across years', () => {
-    const feed = parseAsso7878Sheet([header, active('Leap', '2.29')].join('\n'), Date.parse('2025-01-01T00:00:00Z'));
-    expect(feed.cards[0].updatedTs).toBe(Date.UTC(2024, 1, 29) / 1000);
+  test('yearless leap day uses the nearest valid past occurrence, including the Gregorian century gap', () => {
+    for (const [asOf, expectedYear] of [
+      ['2025-01-01T00:00:00Z', 2024], ['2025-06-01T00:00:00Z', 2024],
+      ['2027-01-01T00:00:00Z', 2024], ['2028-02-28T23:59:59Z', 2024],
+      ['2028-02-29T00:00:00Z', 2028], ['2104-02-28T00:00:00Z', 2096],
+      ['2104-02-29T00:00:00Z', 2104],
+    ] as const) {
+      const now = Date.parse(asOf);
+      const feed = parseAsso7878Sheet([header, active('Leap', '2.29'), active('Bad', '4.31'),
+        tokenLive('LeapLaunch', '2.29')].join('\n'), now);
+      const expectedTs = Date.UTC(expectedYear, 1, 29) / 1000;
+      expect(feed.cards.find(c => c.n === 'Leap')?.updatedTs).toBe(expectedTs);
+      expect(expectedTs * 1000).toBeLessThanOrEqual(now);
+      expect(feed.cards.find(c => c.n === 'Bad')?.updatedTs).toBeUndefined();
+      expect(feed.tge.find(t => t.n === 'LeapLaunch')?.d).toBe(`${expectedYear}-02-29`);
+    }
   });
 });

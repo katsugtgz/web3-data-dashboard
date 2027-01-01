@@ -420,7 +420,7 @@ export function translateAssoPotential(raw?: string): AssoPotentialInfo {
 /**
  * ASSO column 9 is a historical bookmark date, not an announced launch date.
  * For yearless input with an observation time, use its most recent calendar
- * occurrence (current UTC year, or the preceding year when not yet reached).
+ * occurrence (current or preceding UTC year; February 29 can be older).
  * Explicit years are never moved, even if future. Invalid dates stay unknown.
  * Without an observation time keep the legacy defaultYear contract for callers
  * that intentionally provide a reference year rather than an as-of instant.
@@ -430,12 +430,6 @@ export function parseAssoBookmarkDate(raw?: string, defaultYear = 2026, historic
   if (!trimmed || trimmed === '/') return { label: '' };
 
   const asOf = new Date(historicalAsOfMs ?? NaN);
-  const historicalYear = (month: number, day: number): number => {
-    if (!Number.isFinite(asOf.getTime())) return defaultYear;
-    const future = month > asOf.getUTCMonth() + 1 ||
-      (month === asOf.getUTCMonth() + 1 && day > asOf.getUTCDate());
-    return asOf.getUTCFullYear() - (future ? 1 : 0);
-  };
 
   const dateValue = (year: number, month?: number, day?: number): { label: string; updatedTs?: number } | null => {
     if (!Number.isInteger(year) || year < 100 || year > 9999) return null;
@@ -448,6 +442,19 @@ export function parseAssoBookmarkDate(raw?: string, defaultYear = 2026, historic
     const label = String(year) + (month === undefined ? '' : '-' + datePart(m)) +
       (day === undefined ? '' : '-' + datePart(d));
     return { label, updatedTs: Math.floor(utc.getTime() / 1000) };
+  };
+
+  const historicalValue = (month: number, day?: number): { label: string; updatedTs?: number } | null => {
+    if (!Number.isFinite(asOf.getTime())) return dateValue(defaultYear, month, day);
+    // Gregorian leap days can be eight calendar years apart across a century
+    // divisible by 100 but not 400. Keep the search strictly bounded and
+    // never turn a non-existent day such as April 31 into another date.
+    const year = asOf.getUTCFullYear();
+    for (let offset = 0; offset <= 8; offset++) {
+      const candidate = dateValue(year - offset, month, day);
+      if (candidate?.updatedTs !== undefined && candidate.updatedTs * 1000 <= asOf.getTime()) return candidate;
+    }
+    return null;
   };
 
   // Explicit year / year-month / year-month-day formats are authoritative as
@@ -466,7 +473,7 @@ export function parseAssoBookmarkDate(raw?: string, defaultYear = 2026, historic
   const monthOnly = trimmed.match(/^(\d{1,2})\u6708$/);
   if (monthOnly) {
     const month = Number(monthOnly[1]);
-    const value = dateValue(historicalYear(month, 1), month);
+    const value = historicalValue(month);
     if (value) return value;
   }
 
@@ -475,7 +482,7 @@ export function parseAssoBookmarkDate(raw?: string, defaultYear = 2026, historic
   if (md) {
     const month = Number(md[1]);
     const day = Number(md[2]);
-    const value = dateValue(historicalYear(month, day), month, day);
+    const value = historicalValue(month, day);
     if (value) return value;
   }
 
