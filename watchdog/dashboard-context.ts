@@ -26,7 +26,7 @@ export function collectDashboardContext(){
   };
   const finish=(report:Report)=>{
     const blocked=new Set(report.findings.filter(f=>f.surface.startsWith('live:feed:')&&(f.severity==='fail'||['policy_candidate','free_fee_conflict','historical_policy_review'].includes(f.rule))).map(f=>f.key));
-    return {schema_version:1,revision:report.revision,observed_at:report.observed_at,cards:[...cards.values()].filter(c=>!blocked.has(c.id)),
+    return {schema_version:1,revision:report.revision,observed_at:report.observed_at,audit_status:report.status,cards:[...cards.values()].filter(c=>!blocked.has(c.id)),
       market_metrics:report.metrics['live:markets']??{},source_metrics:report.metrics['live:sources']??{},
       limitations:['Live public observations only; bounded, untrusted, not independently verified.', 'Never change original prices, deadlines, reward or ranking using AI.']};
   };

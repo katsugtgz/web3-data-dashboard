@@ -118,7 +118,7 @@ export async function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unk
  const v=obj(input), ts=typeof v?.observed_at==='string'?Date.parse(v.observed_at):NaN;
  const d:Summary={schema_version:1,mode:'shadow_only',policy:POLICY,model:MODEL,revision:null,observed_at:null,
    status:'invalid_context',total_input:0,excluded:0,duplicates:0,ai:0,reused:0,deterministic:0,source_health:{},market_rows:{},no_editorial_choice:0,calls:0,receipts:[],cards:[]};
- if(!v||v.schema_version!==1||!validRevision(v.revision)||!Number.isFinite(ts)||ts>now+120_000||now-ts>3_600_000||!Array.isArray(v.cards)||v.cards.length>LIMITS.inputCards)return d;
+ if(!v||v.schema_version!==1||(v.audit_status!=='pass'&&v.audit_status!=='review')||!validRevision(v.revision)||!Number.isFinite(ts)||ts>now+120_000||now-ts>3_600_000||!Array.isArray(v.cards)||v.cards.length>LIMITS.inputCards)return d;
  const sm=obj(v.source_metrics),mm=obj(v.market_metrics);
  for(const status of ['ok','degraded','down']){const count=sm?.['source_'+status];if(whole(count))d.source_health[status]=count;}
  for(const section of ['crypto','defi','yields','trending','github']){const count=mm?.[section+':rows'];if(whole(count))d.market_rows[section]=count;}
