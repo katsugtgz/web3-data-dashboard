@@ -1,0 +1,18 @@
+docs/watchdog-ai.md
+  h_cc1f32aec57e6b 8,18
+docs/watchdog.md
+  h_cc1f32aec57e6b 8,18
+scripts/setup-radar-ai.sh
+  h_cc1f32aec57e6b 17-18,20-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f7a6c8b94e2d37d9665d7e1838e121d5150d95aa",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
