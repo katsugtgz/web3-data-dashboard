@@ -71,7 +71,7 @@ export async function readPublic(url: URL, format: 'json' | 'html') {
   return {value:format === 'json' ? JSON.parse(body.toString('utf8')) : body.toString('utf8'), bytes:size, sha256:digest(body)};
 }
 
-export async function audit(read: Read = readPublic, now = Date.now(), revision = 'unknown'): Promise<Report> {
+export async function audit(read: Read = readPublic, now = Date.now(), revision = 'unknown', observeItem?: (item:FeedItem)=>void): Promise<Report> {
   const report: Report = {schema_version:1,observed_at:new Date(now).toISOString(),revision,mode:'read_only',status:'pass',findings:[],checks:[],metrics:{},
     limitations:['Bounded live score/new scans: at most 800 rows per sort; overlap possible; not the entire database.',
       'Policy matches and observed contradictions are not independent verification of every source claim. Source text is untrusted data.',
@@ -119,7 +119,10 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
         regression_fixture:item.id===KNOWN_BAD, project:text(item.project), summary_excerpt:text(item.summary,240), cost:text(item.cost),
         source_ref_count:item.sources.length, source_refs:item.sources.slice(0,3).map(s=>({platform:text(s.platform),handle:text(s.handle),post_url:text(s.postUrl,300)})), untrusted_source_text:true,
       });
-      if (REVIEW_IDS.has(item.id)) add('historical_policy_review',surface,'review',id,{project:text(item.project),untrusted_source_text:true});
+      if (REVIEW_IDS.has(item.id)) add('historical_policy_review',surface,'review',id,{project:text(item.project),summary_excerpt:text(item.summary,240),cost:text(item.cost),untrusted_source_text:true});
+      else if(item.id!==KNOWN_BAD && !isGamblingFeedItem(item) && /\b(?:prediction markets?|tradable (?:yes|no) (?:and|&) (?:yes|no)|gacha (?:raffle|waitlist)|paid (?:draws?|raffles?))\b/i.test([item.summary,...(item.steps??[])].join(' ')))
+        add('policy_candidate',surface,'review',id,{project:text(item.project),summary_excerpt:text(item.summary,240),cost:text(item.cost),untrusted_source_text:true});
+      if(surface.startsWith('live:feed:')&&item.risk?.level==='ok'&&item.id!==KNOWN_BAD&&!isGamblingFeedItem(item)&&!REVIEW_IDS.has(item.id))observeItem?.(item);
       const knownPublishers=countPublishers(item.sources.map(s=>s.platform+':'+s.handle));
       if (!Number.isInteger(item.sourceCount)||item.sourceCount<knownPublishers)
         add('publisher_count_inconsistent',surface,'review',id,{declared:item.sourceCount,visible_publisher_lower_bound:knownPublishers});
