@@ -25,6 +25,7 @@ interface Props {
   onCloseContribution: () => void;
   detail: Card | null;
   dropsDetail: FeedItem | null;
+  dropsDetailsLive?: boolean;
   saved: boolean;
   doneTasks: Set<string>;
   radarIndex: ReadonlyMap<string, Card>;
@@ -102,6 +103,7 @@ export function AppDialogs(props: Props) {
         saved={props.saved}
         doneTasks={props.doneTasks}
         item={props.dropsDetail}
+        dropsDetailsLive={props.dropsDetailsLive}
         radarIndex={props.radarIndex}
         profile={props.profile}
         logoIndex={props.logoIndex}

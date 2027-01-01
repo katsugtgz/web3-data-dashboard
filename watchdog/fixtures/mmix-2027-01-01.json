@@ -1,0 +1,78 @@
+{
+  "id": "c43cdc420e2d18a38623591890d16ec15f870345",
+  "project": "Mmix",
+  "chains": [
+    "BNB",
+    "Ethereum"
+  ],
+  "taskTypes": [
+    "mint",
+    "points",
+    "quest",
+    "social",
+    "testnet",
+    "waitlist"
+  ],
+  "summary": "MMIX ( 1 WL ) 💰 $ n/a 🛠 Twitter 1. Open Website 2. Connect your X 3. Follow Twitter 4. Retweet Tweet post 5. Complete the Survey 6. Submit BSC Address 7. Complete MMIX Points Program Evaluatio…",
+  "summarySource": "rule",
+  "links": [
+    {
+      "url": "https://hub.mmix.io/points",
+      "known": false
+    },
+    {
+      "url": "https://x.com/MMIX_io/status/2135377316939473261",
+      "known": false
+    }
+  ],
+  "linkAttribution": "project",
+  "sources": [
+    {
+      "platform": "telegram",
+      "handle": "infomindao",
+      "postUrl": "https://t.me/infomindao/42619",
+      "postedAt": 1798800715000
+    },
+    {
+      "platform": "telegram",
+      "handle": "PemulungAirdropID",
+      "postUrl": "https://t.me/PemulungAirdropID/96366",
+      "postedAt": 1798788612000
+    },
+    {
+      "platform": "telegram",
+      "handle": "airdropfind",
+      "postUrl": "https://t.me/airdropfind/131093",
+      "postedAt": 1798785910000
+    },
+    {
+      "platform": "telegram",
+      "handle": "airdropblogspot",
+      "postUrl": "https://t.me/airdropblogspot/6647",
+      "postedAt": 1796454513000
+    },
+    {
+      "platform": "telegram",
+      "handle": "airdropblogspot",
+      "postUrl": "https://t.me/airdropblogspot/6644",
+      "postedAt": 1796276733000
+    }
+  ],
+  "sourceCount": 4,
+  "score": 0.8773,
+  "risk": {
+    "level": "ok",
+    "reasons": []
+  },
+  "firstSeen": 1796276733000,
+  "lastSeen": 1798800715000,
+  "domain": "mmix.io",
+  "verifiedDomain": false,
+  "cost": "Free",
+  "steps": [
+    "Complete now",
+    "Connect your wallet",
+    "Bind X account",
+    "Claim free testnet gas"
+  ]
+}

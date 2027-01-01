@@ -1,12 +1,9 @@
 import { useState } from 'react';
 import type { AgentProfile, Card, FeedItem } from '../../shared/types';
 import {
-  buildFeedTimeline,
   cleanFeedSteps,
   dedupeFeedSources,
   dedupeStrings,
-  filterUncoveredSummaryBullets,
-  formatFeedSummary,
   formatProjectTitle,
   formatRiskReasons,
   matchRadarCard,
@@ -23,9 +20,11 @@ import {
   DropsDetailRadarLink,
   DropsDetailSafety,
   DropsDetailSteps,
-  DropsDetailTimeline,
 } from './DropsDetailSections';
 import { ModalDrawer } from './ModalDrawer';
+import { DropsSourceEvidence } from './DropsSourceEvidence';
+import { useDropSourceDetails } from '../hooks/useDropSourceDetails';
+import { sourceDetailIdentity } from '../lib/dropSourceDetails';
 import { RecapContext } from './RecapContext';
 import { TrackerStatusControl } from './TrackerStatusControl';
 import type { TrackerEntry, TrackerStatus } from '../lib/trackerTypes';
@@ -34,6 +33,7 @@ const EMPTY_INDEX: ReadonlyMap<string, Card> = new Map();
 
 interface Props {
   item: FeedItem | null;
+  sourceDetailsLive?: boolean;
   /** Optional independently validated roundup review artifact; absent means no disclosure. */
   recapContext?: unknown;
   /** Curated cards keyed by id, used to resolve the Radar cross-link. */
@@ -55,6 +55,7 @@ interface Props {
 
 interface BodyProps {
   item: FeedItem;
+  sourceDetailsLive: boolean;
   recapContext?: unknown;
   radarIndex: ReadonlyMap<string, Card>;
   profile: AgentProfile;
@@ -68,8 +69,14 @@ interface BodyProps {
   onStatusChange?: (status: TrackerStatus) => void;
 }
 
+function SourceEvidenceForDrop({ item, live }: { item: FeedItem; live: boolean }) {
+  const state = useDropSourceDetails(item, live ? undefined : '');
+  return <DropsSourceEvidence state={state} />;
+}
+
 function DropsDetailBody({
   item,
+  sourceDetailsLive,
   recapContext,
   radarIndex,
   profile,
@@ -84,11 +91,9 @@ function DropsDetailBody({
 }: BodyProps) {
   const [showBrief, setShowBrief] = useState(false);
   const title = formatProjectTitle(item.project);
-  const steps = cleanFeedSteps(item.steps);
-  const summary = formatFeedSummary(item.summary, title);
-  const summaryBullets = filterUncoveredSummaryBullets(summary.bullets, steps);
+  const steps = cleanFeedSteps(item.steps, Number.POSITIVE_INFINITY);
   const riskNotes = formatRiskReasons(item);
-  const links = prepareFeedLinks(item, { max: 12 });
+  const links = prepareFeedLinks(item, { max: item.links.length });
   const chains = dedupeStrings(item.chains);
   const taskTypes = dedupeStrings(item.taskTypes);
   const radarCard = matchRadarCard(item, radarIndex);
@@ -137,23 +142,18 @@ function DropsDetailBody({
 
         {showBrief && renderedBrief && <pre className="brief-preview mono">{renderedBrief}</pre>}
 
-        {(summary.lead || summaryBullets.length > 0) && (
+        {item.summary.trim() && (
           <div className="dlg-summary">
-            {summary.lead && <p className="dlg-description">{summary.lead}</p>}
-            {summaryBullets.length > 0 && (
-              <ul className="feed-bullets" aria-label="Summary details">
-                {summaryBullets.map(bullet => (
-                  <li key={bullet}>{bullet}</li>
-                ))}
-              </ul>
-            )}
+            <h3 className="drop-summary-heading">Cluster summary</h3>
+            <p className="note">Collected summary, not the original post; it may be incomplete.</p>
+            <p className="dlg-description drop-source-text" dir="auto">{item.summary}</p>
           </div>
         )}
 
         <DropsDetailMeta item={item} title={title} chains={chains} taskTypes={taskTypes} />
+        <SourceEvidenceForDrop key={JSON.stringify([sourceDetailsLive, sourceDetailIdentity(item)])} item={item} live={sourceDetailsLive} />
         <DropsDetailSteps steps={steps} />
         <DropsDetailLinks links={links} />
-        <DropsDetailTimeline entries={buildFeedTimeline(item)} />
         <RecapContext report={recapContext} itemSources={item.sources} />
         <DropsDetailSafety level={item.risk.level} notes={riskNotes} />
         {radarCard && <DropsDetailRadarLink card={radarCard} onOpen={() => onOpenRadar(radarCard)} />}
@@ -165,6 +165,7 @@ function DropsDetailBody({
 /** Right-side drawer with everything known about a single live drop. */
 export function DropsDetailDialog({
   item,
+  sourceDetailsLive = true,
   recapContext,
   radarIndex = EMPTY_INDEX,
   profile,
@@ -185,6 +186,7 @@ export function DropsDetailDialog({
           <DropsDetailBody
             key={item.id}
             item={item}
+            sourceDetailsLive={sourceDetailsLive}
             recapContext={recapContext}
             radarIndex={radarIndex}
             profile={profile}

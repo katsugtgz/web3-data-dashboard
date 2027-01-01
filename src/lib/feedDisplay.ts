@@ -1332,9 +1332,10 @@ function usdCompact(value: number | null | undefined): string | null {
 /** Structured pills for the offer facts a drop carries. Missing facts are omitted, never guessed. */
 export function buildFeedMeta(
   item: Pick<FeedItem, 'rewardPool' | 'deadline' | 'cost' | 'tvlUsd' | 'funding'>,
+  maxTextLength = 48,
 ): FeedMetaPill[] {
   const pill = (id: FeedMetaId, label: string, raw: string | null | undefined): FeedMetaPill[] => {
-    const value = cleanMetaText(raw, 48);
+    const value = cleanMetaText(raw, maxTextLength);
     return value ? [{ id, label, value }] : [];
   };
   const tvl = usdCompact(item.tvlUsd);

@@ -33,3 +33,14 @@ test('context carries safe names of omitted provided cost/deadline fields, never
  expect(JSON.stringify(r)).not.toContain('API token example');
  expect(JSON.stringify(r)).not.toContain('https://example.test');
 });
+
+test('context does not silently choose the last conflicting same-id observation',()=>{
+ for(const inverted of [false,true]){
+   const c=collectDashboardContext();
+   const a={...item('a','Join the free testnet.'),cost:'Free',score:0.9};
+   const b={...a,cost:'Required deposit $5',score:0.1};
+   c.observe(inverted?a:b);c.observe(inverted?b:a);
+   c.observe(item('b','Separate free testnet.'));
+   expect(c.finish(report()).cards.map(x=>x.id)).toEqual(['b']);
+ }
+});

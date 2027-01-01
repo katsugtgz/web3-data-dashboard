@@ -36,3 +36,20 @@ test('partial or absent reports never claim recovery; malformed fails closed',()
   expect(repairPlan(report([],[{surface:'live:feed:score',status:'unavailable'}])).status).toBe('coverage_unavailable');
   expect(repairPlan({...report([]),schema_version:2} as unknown as Report).status).toBe('invalid_report');
 });
+
+test('material disagreement and fidelity reviews only request source review; bounded coverage stays blocked',()=>{
+ const fs=[f('cross_sort_material_conflict','live:feed:cross-sort','same'),f('feed_fidelity_review','live:feed:score','other','b')];
+ const checks=[{surface:'live:feed:score',status:'observed',complete:true,sha256:'a'.repeat(64)},{surface:'live:feed:new',status:'observed',complete:true,sha256:'b'.repeat(64)}] as Report['checks'];
+ const complete=repairPlan(report(fs,checks));expect(complete.actions).toEqual([]);expect(complete.incidents).toHaveLength(2);
+ expect(complete.incidents.every(x=>x.status==='requires_source_review')).toBe(true);
+ const bounded=repairPlan(report(fs,[checks[0]!,{...checks[1]!,complete:false}]));
+ expect(bounded.incidents.find(x=>x.rule==='cross_sort_material_conflict')?.status).toBe('blocked_unknown_or_stale');
+ expect(bounded.actions).toEqual([]);
+});
+
+test('schema-valid unavailable cross-sort finding cannot claim complete review evidence even when both sort checks observed',()=>{
+  const checks=[{surface:'live:feed:score',status:'observed',complete:true,sha256:'a'.repeat(64)},{surface:'live:feed:new',status:'observed',complete:true,sha256:'b'.repeat(64)}] as Report['checks'];
+  const p=repairPlan(report([{...f('cross_sort_material_conflict','live:feed:cross-sort','same'),severity:'unavailable'}],checks));
+  expect(p.incidents[0]?.status).toBe('blocked_unknown_or_stale');
+  expect(p.actions).toEqual([]);
+});

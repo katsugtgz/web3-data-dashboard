@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { changeToneClass, formatClock, isHttpUrl, isStaleTimestamp, normalizeExternalUrl, sortVal } from './format';
+import { changeToneClass, formatCardUpdatedLabel, formatClock, isHttpUrl, isReportedTgeDateConflict, isStaleTimestamp, normalizeExternalUrl, parseUpdatedDays, sortVal } from './format';
 
 test('parses legacy magnitude suffixes and negative arrows', () => {
   expect(sortVal('1.5\u4e07')).toBe(15_000);
@@ -73,4 +73,34 @@ describe('changeToneClass', () => {
     expect(changeToneClass('—')).toBe('');
     expect(changeToneClass('')).toBe('');
   });
+});
+
+test('future updated timestamps cannot outrank real historical updates as recent', () => {
+  const nowMs = Date.parse('2027-01-01T13:00:00Z');
+  const future = Date.UTC(2027, 2, 4) / 1000;
+  expect(parseUpdatedDays('today', future, nowMs)).toBe(Number.MAX_SAFE_INTEGER);
+  expect(parseUpdatedDays('today', Date.UTC(2026, 11, 31) / 1000, nowMs)).toBeGreaterThan(1);
+});
+
+test('legacy snapshot date labels are derived from the observation and explicit future dates are reported, not made current', () => {
+  const nowMs = Date.parse('2027-01-01T13:00:00Z');
+  const future = Date.UTC(2027, 2, 4) / 1000;
+  expect(formatCardUpdatedLabel('today', future, nowMs)).toBe('Future date · Review');
+  expect(formatCardUpdatedLabel('today', Date.UTC(2026, 11, 31) / 1000, nowMs)).toBe('1d');
+  expect(formatCardUpdatedLabel('today', Date.UTC(2027, 0, 1) / 1000, nowMs)).toBe('Today');
+  expect(formatCardUpdatedLabel('—', undefined, nowMs)).toBe('—');
+  expect(formatCardUpdatedLabel('5d', undefined, nowMs)).toBe('5d');
+});
+
+test('TGE guards only an explicit future date against a reported historical Token live status', () => {
+  const now = Date.parse('2027-01-01T13:00:00Z');
+  expect(isReportedTgeDateConflict('Token live', '2027-03-04', now)).toBe(true);
+  expect(isReportedTgeDateConflict('Token live', '2027-03', now)).toBe(true);
+  expect(isReportedTgeDateConflict('Token live', '2028', now)).toBe(true);
+  expect(isReportedTgeDateConflict('Token live', '2027-01-01', now)).toBe(false);
+  expect(isReportedTgeDateConflict('Token live', '2026-12-31', now)).toBe(false);
+  expect(isReportedTgeDateConflict('Token live', '2027-02-29', now)).toBe(false);
+  expect(isReportedTgeDateConflict('Token live', 'TBA', now)).toBe(false);
+  expect(isReportedTgeDateConflict('Upcoming', '2027-03-04', now)).toBe(false);
+  expect(isReportedTgeDateConflict('Claimable', '2027-03-04', now)).toBe(false);
 });

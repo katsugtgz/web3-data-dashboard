@@ -241,6 +241,10 @@ describe('API routing', () => {
       [...API_PATHS].map(path => ({ method: 'GET', path, etag: '"v1"' })),
     );
 
+    const detail = '/drops/' + 'a'.repeat(40) + '/sources.json';
+    await handle(new Request('http://radar.test' + detail));
+    expect(calls.at(-1)?.path).toBe(detail);
+
     const head = await handle(new Request('http://radar.test/feed.json', { method: 'HEAD' }));
     expect(head.status).toBe(200);
     expect(head.headers.get('etag')).toBe('"v1"');

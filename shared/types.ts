@@ -168,6 +168,22 @@ export interface FeedSourceRef {
   postedAt: number;
 }
 
+/** On-demand, per-post evidence, never a synthetic cluster-level checklist. */
+export interface FeedSourceDetail extends FeedSourceRef {
+  status: 'captured' | 'partial' | 'unavailable';
+  text?: string;
+  steps: string[];
+  stepsTruncated: boolean;
+  reason?: string;
+}
+
+export interface FeedSourceDetailResponse {
+  schemaVersion: 1;
+  id: string;
+  scope: 'displayed-public-references';
+  sources: FeedSourceDetail[];
+}
+
 export interface FeedItem {
   id: string;
   project: string;

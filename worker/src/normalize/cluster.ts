@@ -1951,6 +1951,7 @@ export async function prepareFeedRender(
       const anyPostDrop = legacyPosts.some(lp =>
         classifyDropRelevance({
           text: lp.text || c.summary,
+          textOrigin: lp.text?.trim() ? 'captured-source' : 'public-summary',
           urls: lp.urls.length > 0 ? lp.urls : rawUrls,
           projectDomain: domLower,
           taskTypes,

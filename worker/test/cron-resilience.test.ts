@@ -2275,7 +2275,7 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
       expect(cold304.status).toBe(304);
       expect(cold304.headers.get('Vary')).toBe('Accept-Encoding');
       expect(cold304.headers.get('Access-Control-Max-Age')).toBe('86400');
-      expect(store.has('https://radar.test/airdrops.json?__radar_public=8')).toBe(true);
+      expect(store.has('https://radar.test/airdrops.json?__radar_public=9')).toBe(true);
 
       // 5. Subsequent GET with different query param hits canonical cache key with 0 D1 queries & Vary: Accept-Encoding
       const beforeHit = queries.length;
@@ -2294,12 +2294,12 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
       expect(headHit.status).toBe(200);
       expect(await headHit.text()).toBe('');
       expect(Number(headHit.headers.get('Content-Length'))).toBe(new TextEncoder().encode(snapRow!.body).byteLength);
-      expect(cancelledKeys).toContain('https://radar.test/airdrops.json?__radar_public=8');
+      expect(cancelledKeys).toContain('https://radar.test/airdrops.json?__radar_public=9');
 
       // 7. /feed.json canonicalizes query params deterministically and ignores unknown params
       await worker.fetch(new Request('https://radar.test/feed.json?sort=new&limit=20&utm=spam'), { DB: db }, ctx);
       await Promise.all(pendingWaits.splice(0));
-      expect(store.has('https://radar.test/feed.json?__radar_public=12&limit=20&sort=new')).toBe(true);
+      expect(store.has('https://radar.test/feed.json?__radar_public=13&limit=20&sort=new')).toBe(true);
 
       const beforeFeedHit = queries.length;
       const feedHit = await worker.fetch(
@@ -2314,11 +2314,11 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
       // Default params collapse to bare /feed.json; limit<=0 clamps to 1
       await worker.fetch(new Request('https://radar.test/feed.json?limit=100&sort=score&risk=include&since=0&x=y'), { DB: db }, ctx);
       await Promise.all(pendingWaits.splice(0));
-      expect(store.has('https://radar.test/feed.json?__radar_public=12')).toBe(true);
+      expect(store.has('https://radar.test/feed.json?__radar_public=13')).toBe(true);
 
       await worker.fetch(new Request('https://radar.test/feed.json?limit=0'), { DB: db }, ctx);
       await Promise.all(pendingWaits.splice(0));
-      expect(store.has('https://radar.test/feed.json?__radar_public=12&limit=1')).toBe(true);
+      expect(store.has('https://radar.test/feed.json?__radar_public=13&limit=1')).toBe(true);
     } finally {
       if (hadCaches) g.caches = prevCaches;
       else delete g.caches;

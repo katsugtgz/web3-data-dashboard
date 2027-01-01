@@ -237,7 +237,8 @@ function gradeFromScore(sc: number): Grade {
 
 function agoLabel(updatedTsSec: number | undefined, nowMs: number): string {
   if (!updatedTsSec || !Number.isFinite(updatedTsSec) || updatedTsSec <= 0) return '—';
-  const days = Math.max(0, (nowMs / 1000 - updatedTsSec) / 86_400);
+  const days = (nowMs / 1000 - updatedTsSec) / 86_400;
+  if (days < 0) return 'Future date';
   if (days < 1) return 'today';
   return days < 30 ? `${Math.floor(days)}d` : `${Math.floor(days / 30)}mo`;
 }
@@ -635,7 +636,7 @@ export function parseAsso7878Sheet(csv: string, nowMs = Date.now()): AirdropFeed
       seenTgeKeys.add(tgeKey);
 
       const raiseNum = parseCjkRaiseUsd(row[3]);
-      const bookmark = parseAssoBookmarkDate(row[9], sheetYear);
+      const bookmark = parseAssoBookmarkDate(row[9], sheetYear, nowMs);
       const stars = countStars(row[10]);
       const attention = parseAssoAttention(row[11]);
       const cost = isEcosystemLayout ? translateAssoCost(row[23]) : translateAssoCost(row[20]);
@@ -661,7 +662,7 @@ export function parseAsso7878Sheet(csv: string, nowMs = Date.now()): AirdropFeed
     const raiseNum = parseCjkRaiseUsd(row[3]);
     const investors = translateAssoInvestor(row[5] || row[4] || row[6]);
     const ecosystem = translateAssoEcosystem(row[7]);
-    const bookmark = parseAssoBookmarkDate(row[9], sheetYear);
+    const bookmark = parseAssoBookmarkDate(row[9], sheetYear, nowMs);
     const stars = countStars(row[10]);
     const attention = parseAssoAttention(row[11]);
 
@@ -743,7 +744,10 @@ export function parseAsso7878Sheet(csv: string, nowMs = Date.now()): AirdropFeed
       inferChainFromLabel(name) ??
       (ecosystem ? inferChainFromLabel(ecosystem) : undefined) ??
       (catInfo?.label ? inferChainFromLabel(catInfo.label) : undefined);
-    const updatedTs = bookmark.updatedTs ?? sheetUpdatedSec;
+    // Blank bookmark may use the sheet's published observation time. A malformed
+    // non-empty bookmark is unknown, not an invitation to invent a date.
+    const hasBookmark = Boolean(row[9]?.trim() && row[9].trim() !== '/');
+    const updatedTs = bookmark.updatedTs ?? (hasBookmark ? undefined : sheetUpdatedSec);
     const launchSub = Math.max(1, Math.min(10, Math.round(potential.scoreBonus / 2) + (stars >= 4 ? 1 : 0)));
     const valueSub = Math.max(1, Math.min(10, Math.round((cost.isZero ? 8 : 5) + (raiseBonus >= 8 ? 2 : 0))));
 

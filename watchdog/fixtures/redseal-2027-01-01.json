@@ -1,0 +1,48 @@
+{
+  "id": "bfb2ce6d3cdcf0d0896494f3f8ef7041467a01a0",
+  "project": "RedSeal",
+  "chains": [],
+  "taskTypes": [
+    "waitlist",
+    "mint",
+    "social"
+  ],
+  "summary": "RedSeal ( 1 WL ) 💰 $ n/a 🛠 Twitter, 1. Open Website 2. Fill your BTC Address 3. Follow RedSeal on X 4. Retweet Tweet Post 5. Paste your Post 6. Evaluation : NFT free mint for the \"chosen\" and OG Bitcoin NFT holders, with the whitelist now open.",
+  "summarySource": "rule",
+  "links": [
+    {
+      "url": "https://x.com/intent/follow?screen_name=RedSealBTC",
+      "known": false
+    },
+    {
+      "url": "https://t.co/kxqvN886U2",
+      "known": false
+    }
+  ],
+  "linkAttribution": "project",
+  "sources": [
+    {
+      "platform": "telegram",
+      "handle": "uangdrop",
+      "postUrl": "https://t.me/uangdrop/46752",
+      "postedAt": 1798621897000
+    }
+  ],
+  "sourceCount": 1,
+  "score": 0.1905,
+  "risk": {
+    "level": "warn",
+    "reasons": [
+      "URL shortener used: t.co"
+    ]
+  },
+  "firstSeen": 1798621897000,
+  "lastSeen": 1798621897000,
+  "cost": "Free",
+  "steps": [
+    "Open Website",
+    "Fill your BTC Address",
+    "Follow RedSeal on X",
+    "Retweet Tweet Post"
+  ]
+}

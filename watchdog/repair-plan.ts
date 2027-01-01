@@ -7,7 +7,7 @@ const MAX_CHECKS = 32;
 const KEY = /^[A-Za-z0-9:_./-]{1,160}$/;
 const SURFACES = new Set(['live:feed:score', 'live:feed:new', 'snapshot:feed']);
 const REPAIR_CANDIDATES = new Set(['duplicate_feed_id', 'item_timestamp_conflict', 'invalid_deadline']);
-const REVIEW_CANDIDATES = new Set(['policy_candidate','free_fee_conflict','invalid_reward_claim','publisher_count_inconsistent','historical_policy_review','excluded_content']);
+const REVIEW_CANDIDATES = new Set(['policy_candidate','free_fee_conflict','invalid_reward_claim','publisher_count_inconsistent','historical_policy_review','excluded_content','feed_fidelity_review','public_drop_noise_candidate','cross_sort_material_conflict']);
 const UNKNOWN_RULES = new Set(['stale_data','invalid_timestamp','observation_unavailable','snapshot_refresh_failed']);
 export type RepairIncident = {
   incident_id: string;
@@ -51,10 +51,12 @@ export function repairPlan(report: Report) {
   // Findings are opaque evidence; never pass source excerpts, links, rule strings
   // outside the fixed vocabulary or model suggestions into an action.
   for (const f of report.findings) {
-    if (!SURFACES.has(f.surface) || !(REPAIR_CANDIDATES.has(f.rule)||REVIEW_CANDIDATES.has(f.rule))) continue;
+    const evidenceSurfaces=f.surface==='live:feed:cross-sort'&&f.rule==='cross_sort_material_conflict'
+      ? ['live:feed:score','live:feed:new'] : SURFACES.has(f.surface)?[f.surface]:[];
+    if (!evidenceSurfaces.length || !(REPAIR_CANDIDATES.has(f.rule)||REVIEW_CANDIDATES.has(f.rule))) continue;
     const entity = hash(f.key);
     const group = hash(JSON.stringify([POLICY, f.rule, entity]));
-    const nextStatus = !revision || !observed.has(f.surface) || blocked.has(f.surface)
+    const nextStatus = !revision || f.severity==='unavailable' || evidenceSurfaces.some(surface=>!observed.has(surface)||blocked.has(surface))
       ? 'blocked_unknown_or_stale' : REPAIR_CANDIDATES.has(f.rule) && KEY.test(f.key)
       ? 'blocked_missing_evidence' : 'requires_source_review';
     const existing = incidents.get(group);

@@ -1,3 +1,4 @@
+import { isDescriptiveActionHeading } from '../../../shared/actionHeading';
 import { extractRewardPool } from '../../../shared/rewardPool';
 import { observedDropIdentity } from './dropIdentity';
 import { DIGEST_RE } from '../../../shared/dropNoise';
@@ -623,6 +624,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     : campaign ? {isDrop:true, reason:'reviewed-opportunity'} : (() => {
         const classified = classifyDropRelevance({
           text,
+          textOrigin: 'captured-source',
           urls: scopedUrls,
           projectDomain,
           taskTypes,
@@ -794,6 +796,235 @@ function extractSteps(text: string): string[] {
     }
   }
   return steps;
+}
+
+// Source-details extraction is independent from the compact four-step metadata.
+// These are display-only excerpts of ONE original public post, not agent instructions.
+const MAX_SOURCE_DETAIL_STEPS = 24;
+const MAX_SOURCE_DETAIL_STEP_LEN = 512;
+
+// Numeric marker must have a word/start boundary and cannot split a decimal,
+// URL path or ticker. Unlike the compact parser this also accepts inline lists.
+const SOURCE_DETAIL_MARKER_RE =
+  /(?:^|[ \t])(?:(?:step[ \t]+)?\d{1,2}[ \t]*[.):\-][ \t]+|\d\uFE0F?\u20E3[ \t]*|step[ \t]*[:\-][ \t]+|[•▪●▸►➖❯‣⁃➜→➡✅☑]\uFE0F?[ \t]*)|^[ \t]*(?:(?:step[ \t]+)?\d{1,2}[ \t]*[.):\-](?=\p{L})|[*\-–—][ \t]+)/giu;
+const SOURCE_DETAIL_HEADING_RE =
+  /^(?:evaluation|evaluasi|reward(?:s|\s+pool)?|deadline|cost|notes?|source|requirements?|eligibility|link(?:s)?|official (?:announcement|link)|disclaimer)\s*:/i;
+
+// Recognize source-authored imperative UI actions and common Indonesian
+// equivalents without altering language, translating text, or inventing steps.
+const SOURCE_DETAIL_EXTRA_ACTION_RE =
+  /^(?:please\s+)?(?:click|tap|paste|enter|select|confirm|continue|check|read|navigate|scan|request|switch|type|copy|visit|activate|accept|choose|view|press|buka|klik|ketik|isi|masuk|gabung|ikuti|konek(?:si|sikan)?|hubungkan|sambung(?:kan)?|daftar|registrasi|klaim|cek|salin|tempel|masukkan|selesaikan|kerjakan|konfirmasi|verifikasi|kirim|lengkapi|unggah|pilih|bagikan|undang|kunjungi|jawab|ambil|buat|pakai|gunakan|aç|bağla|katıl|kaydol|tıkla|tamamla|abre|conecta|registra|selecciona|confirma|visita)(?=\s|$|[.,:;!?])/iu;
+// Common CJK action prefixes; source strings themselves remain as authored.
+const SOURCE_DETAIL_CJK_ACTION_RE =
+  /^(?:\u6253\u5f00|\u8fde\u63a5|\u9023\u63a5|\u7ed1\u5b9a|\u9ede\u64ca|\u70b9\u51fb|\u52a0\u5165|\u586b\u5199|\u5b8c\u6210|\u63d0\u4ea4|\u9886\u53d6|\u5173\u6ce8|\u8f6c\u53d1|\u6ce8\u518c|\u767b\u5f55|\u767b\u9304|\u8907\u88fd|\u590d\u5236)/u;
+const SOURCE_DETAIL_UNSAFE_RE =
+  /(?:\b(?:ignore|disregard|override)\b.{0,60}\b(?:prior|previous|system|developer)\b.{0,30}\b(?:instruction|prompt|message)s?\b|\b(?:reveal|print|expose|show)\b.{0,30}\b(?:system prompt|developer message)\b|\b(?:javascript|vbscript)\s*:|\bdata\s*:\s*(?:[\w.+-]+\/[\w.+-]+|[;,])|\b(?:frasa\s+(?:pemulihan|benih)|kunci\s+pribadi|kata\s+sandi\s+(?:wallet|dompet))\b)/i;
+const SOURCE_DETAIL_GENERIC_RE =
+  /^(?:complete now|complete all|done|register|apply now|join now|continue|start|selesai|daftar|lanjutkan)[.!]?$/i;
+
+function unsafeSourceDetailStep(step: string): boolean {
+  // Check a separate compatibility-normalized safety copy. Invisible format
+  // controls can split a prohibited word or stand in for a word separator;
+  // consider both interpretations without altering the displayed source text.
+  const normalized = step.normalize('NFKC');
+  const controls = /[\p{Cf}\u034F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
+  const candidates = new Set([normalized, normalized.replace(controls, ''), normalized.replace(controls, ' ')]);
+  return [...candidates].some(text => STEP_UNSAFE_RE.test(text) || DRAINER_RE.test(text) || DOUBLING_SCAM_RE.test(text) || SOURCE_DETAIL_UNSAFE_RE.test(text));
+}
+
+function sourceDetailAction(step: string, explicit: boolean): boolean {
+  // Keep safe inline source links and exact wording for the display. The UI
+  // must render the text as text, not HTML or executable/agent instructions.
+  const action = stripEmoji(step).trim();
+  if (!action || SOURCE_DETAIL_HEADING_RE.test(action) || isDescriptiveActionHeading(action)) return false;
+  if (unsafeSourceDetailStep(step)) return false;
+  if (!explicit && SOURCE_DETAIL_GENERIC_RE.test(action)) return false;
+  if (explicit && /^(?:done|selesai|finished)[.!]?$/i.test(action)) return true;
+  return STEP_VERB_RE.test(action) || SOURCE_DETAIL_EXTRA_ACTION_RE.test(action) || SOURCE_DETAIL_CJK_ACTION_RE.test(action);
+}
+
+interface SourceDetailMarker {
+  index: number;
+  end: number;
+  ordinal?: number;
+  named: boolean;
+  keycap: boolean;
+  arrow: boolean;
+}
+
+const SOURCE_DETAIL_LIST_LABEL_RE =
+  /\b(?:steps?|tasks?|instructions?|how\s+to(?:\s+(?:join|participate|claim))?|cara(?:\s+(?:ikut|join|daftar|klaim))?|langkah(?:-langkah)?)\s*:?\s*$/iu;
+const SOURCE_DETAIL_TASK_HEADING_RE =
+  /^(?:steps?|tasks?|instructions?|how\s+to(?:\s+(?:join|participate|claim))?|cara(?:\s+(?:ikut|join|daftar|klaim))?|langkah(?:-langkah)?)\s*:?\s*$/iu;
+// Intent hints are not extracted as instructions: these only disclose that
+// an explicitly marked but entirely unrecognized task list may be incomplete.
+const SOURCE_DETAIL_ACTION_HINT_RE =
+  /^(?:please\s+)?(?:perform|authenticate|authorize|acknowledge|configure|enable|disable|associate|harvest|gather|unlock|attest|access)\b/i;
+
+
+/**
+ * A lone number mid-sentence is not proof of a list. Accept starts at a line
+ * boundary, author-labeled or keycap markers, or an action-bearing consecutive
+ * sequence. Once a numbered list starts, retain only consecutive ordinals (or
+ * explicitly labeled/keycap markers); "20. Claim" inside step 1 is not step
+ * 20. Numbered and ordinary bullet lists take precedence over internal arrows.
+ */
+function sourceDetailMarkers(line: string): SourceDetailMarker[] {
+  const matches = [...line.matchAll(SOURCE_DETAIL_MARKER_RE)].map(m => {
+    const token = m[0].trim();
+    const ordinal = /^(?:step\s+)?(\d{1,2})(?:[ \t]*[.):\-]|\uFE0F?\u20E3)/iu.exec(token);
+    return {
+      index: m.index!,
+      end: m.index! + m[0].length,
+      ...(ordinal ? { ordinal: Number(ordinal[1]) } : {}),
+      named: /^step\b/iu.test(token),
+      keycap: /\u20E3/u.test(token),
+      arrow: /^[➜→➡]/u.test(token),
+      compact: Boolean(ordinal && !/\s$/u.test(m[0]) && !/\u20E3/u.test(token)),
+    };
+  }).filter(m => !m.compact || sourceDetailAction(normalizeSourceDetailStep(line.slice(m.end)), true));
+  const numbered = matches.filter(m => m.ordinal !== undefined || m.named);
+  const start = numbered.findIndex(m => {
+    const prefix = line.slice(0, m.index);
+    return !prefix.trim() || m.named || m.keycap || SOURCE_DETAIL_LIST_LABEL_RE.test(prefix);
+  });
+  // Reverse scan: use a set of actionable ordinals, so finding an unlabeled
+  // flattened sequence never needs a quadratic search across the post.
+  const laterActions = new Set<number>();
+  let pair = -1;
+  for (let i = numbered.length - 1; i >= 0; i--) {
+    const m = numbered[i];
+    if (m.ordinal === undefined) continue;
+    const next = numbered[i + 1]?.index ?? line.length;
+    if (!sourceDetailAction(normalizeSourceDetailStep(line.slice(m.end, next)), true)) continue;
+    if (laterActions.has(m.ordinal + 1)) pair = i;
+    laterActions.add(m.ordinal);
+  }
+  const first = start < 0 ? pair : pair < 0 ? start : Math.min(start, pair);
+  if (first >= 0) {
+    const selected = [numbered[first]];
+    for (const m of numbered.slice(first + 1)) {
+      const prior = selected[selected.length - 1];
+      if (m.named || m.keycap || (prior.ordinal !== undefined && m.ordinal === prior.ordinal + 1)) selected.push(m);
+    }
+    return selected;
+  }
+
+  const bullets = matches.filter(m => m.ordinal === undefined && !m.named && !m.arrow);
+  if (bullets.length) return bullets;
+  // Repeated arrows can be a flattened list. A single arrow mid-action may
+  // carry a condition, not another step, so keep it in the plain source line.
+  const arrows = matches.filter(m => m.arrow);
+  return arrows.length > 1 ? arrows : arrows.filter(m => {
+    const prefix = line.slice(0, m.index);
+    // A single arrow between two explicit actions is also a source list;
+    // an arrow before a mere qualifier stays inside the original step.
+    return !prefix.trim() || SOURCE_DETAIL_LIST_LABEL_RE.test(prefix) ||
+      (sourceDetailAction(normalizeSourceDetailStep(prefix), false) &&
+       sourceDetailAction(normalizeSourceDetailStep(line.slice(m.end)), true));
+  });
+}
+
+/**
+ * The input ends mid-capture (size bound/ellipsis). Keep only source text
+ * before the last proven marker or newline; never extract the clipped final
+ * action as complete. Shared marker validation avoids date/amount/keycap drift.
+ */
+export function completeStepPrefix(text: string): string {
+  const endLine = text.lastIndexOf('\n');
+  const offset = endLine + 1;
+  const markers = sourceDetailMarkers(text.slice(offset));
+  const end = markers.length ? offset + markers[markers.length - 1].index : endLine;
+  return end >= 0 ? text.slice(0, end).trimEnd() : '';
+}
+
+function normalizeSourceDetailStep(raw: string): string {
+  return raw.replace(/[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]+/g, ' ').replace(/\s+/gu, ' ').trim();
+}
+
+/**
+ * A bounded view of actual ordered steps in a single source post. Explicit
+ * lists win over heuristic plain lines instead of mixing unrelated actions.
+ * Do not deduplicate explicit repetitions (e.g. "click claim" twice). Keep
+ * complete step text or disclose the bound; the full source body remains in
+ * Details even when structured extraction cannot faithfully cover a line.
+ */
+export function extractSourceSteps(text: string): { steps: string[]; stepsTruncated: boolean } {
+  const explicit: string[] = [];
+  const plain: string[] = [];
+  let continuation = -1;
+  let explicitTaskIntent = false;
+  for (const line of text.split(/\r?\n/)) {
+    const markers = sourceDetailMarkers(line);
+    if (markers.length > 0) {
+      if (markers.some(m => m.named) || SOURCE_DETAIL_LIST_LABEL_RE.test(line.slice(0, markers[0].index))) explicitTaskIntent = true;
+      if (markers.every(m => m.arrow)) {
+        const prefix = normalizeSourceDetailStep(line.slice(0, markers[0].index));
+        // Arrow-delimited lists may start with an action before the first
+        // separator. Preserve that action; headings are not extra tasks.
+        if (sourceDetailAction(prefix, false) || unsafeSourceDetailStep(prefix)) explicit.push(prefix);
+      }
+      for (let i = 0; i < markers.length; i++) {
+        const marker = markers[i];
+        const start = marker.end;
+        const end = markers[i + 1]?.index ?? line.length;
+        const raw = line.slice(start, end);
+        // A flattened post may have an Evaluation/Notes heading immediately
+        // after its last numbered action. Keep it in the original body only.
+        const step = normalizeSourceDetailStep(raw.split(/\s+(?=(?:Evaluation|Evaluasi|Notes?|Reward pool|Deadline|Cost|Disclaimer)\s*:)/i)[0]);
+        if (step) explicit.push(step);
+        continuation = step ? explicit.length - 1 : -1;
+      }
+      continue;
+    }
+    const cleaned = normalizeSourceDetailStep(line);
+    if (SOURCE_DETAIL_TASK_HEADING_RE.test(cleaned)) explicitTaskIntent = true;
+    // Only indented, non-action continuation lines belong to the preceding
+    // explicit step; ordinary prose/new headers must not be swallowed.
+    if (cleaned && continuation >= 0 && /^[ \t]{2,}\S/.test(line) &&
+        !SOURCE_DETAIL_HEADING_RE.test(cleaned) && !sourceDetailAction(cleaned, true)) {
+      explicit[continuation] += ' ' + cleaned;
+      continue;
+    }
+    continuation = -1;
+    if (!cleaned) continue;
+    // When there is no explicit task list, use author-written sentences
+    // beginning with a clear action verb; never infer from description.
+    plain.push(...cleaned.split(/(?<=[.!?])\s+/u));
+  }
+
+  const steps: string[] = [];
+  let stepsTruncated = false;
+  let omittedExplicit = false;
+  let withheldExplicit = false;
+  const hasExplicit = explicit.length > 0;
+  const seenPlain = new Set<string>();
+  for (const candidate of hasExplicit ? explicit : plain) {
+    if (!sourceDetailAction(candidate, hasExplicit)) {
+      // A mixed explicit task list may contain unrecognized/safety-filtered
+      // rows. Do not present the remaining extraction as complete. Pure
+      // numbered prose and labeled Evaluation/metadata are not task lists.
+      if (hasExplicit && !SOURCE_DETAIL_HEADING_RE.test(stripEmoji(candidate).trim())) {
+        omittedExplicit = true;
+        withheldExplicit ||= unsafeSourceDetailStep(candidate);
+        explicitTaskIntent ||= SOURCE_DETAIL_ACTION_HINT_RE.test(stripEmoji(candidate).trim());
+      }
+      continue;
+    }
+    if (!hasExplicit) {
+      const key = candidate.toLowerCase();
+      if (seenPlain.has(key)) continue;
+      seenPlain.add(key);
+    }
+    // Deliberately do not crop a long step or pretend a capped list is whole.
+    if ([...candidate].length > MAX_SOURCE_DETAIL_STEP_LEN || steps.length >= MAX_SOURCE_DETAIL_STEPS) {
+      stepsTruncated = true;
+      continue;
+    }
+    steps.push(candidate);
+  }
+  if (omittedExplicit && (steps.length > 0 || withheldExplicit || explicitTaskIntent)) stepsTruncated = true;
+  return { steps, stepsTruncated };
 }
 
 /** Extracts deterministic structured metadata for a relevant drop (absent fields are omitted). */
