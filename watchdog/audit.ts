@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { MARKET_SECTIONS_ORDER } from '../shared/constants';
 import { freshness } from '../shared/freshness';
 import { findGamblingAirdropViolations, isGamblingFeedItem } from '../shared/gamblingFilter';
-import { countPublishers } from '../shared/publishers';
+import { countPublishers, publisherOf } from '../shared/publishers';
+import { tokenomicsAllocationEvidence } from '../shared/numericProjectTitle';
 import { filterPublicMarkets } from '../shared/publicMarkets';
 import type { AirdropFeed, FeedItem, MarketsResponse } from '../shared/types';
 import { publicFeedItem, publicCard, publicTge } from './public-shape';
@@ -133,6 +134,11 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       add('stale_data',surface,snapshot?'review':'fail',key,{age_minutes:Math.floor((now-time)/60_000),refresh_failed:failed});
     else if (snapshot && failed) add('snapshot_refresh_failed',surface,'review',key);
   };
+  // Review only, not a deduplication decision. Same normalized tokenomics
+  // wording repeated under distinct IDs by one publisher may be a cross-post;
+  // neither card nor its source refs are changed or merged.
+  type TokenomicsGroup = {ids:Set<string>; refs:Set<string>; issuer:string; publisher:string};
+  const tokenomicsGroups = new Map<string, Map<string, TokenomicsGroup>>();
   const inspectItems = (surface:string,values:unknown[],seen:Set<string>) => {
     for (const raw of values) {
       const item=publicFeedItem(raw);
@@ -166,6 +172,19 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
         add('policy_candidate',surface,'review',id,{project:text(item.project),summary_excerpt:text(item.summary,240),cost:text(item.cost),untrusted_source_text:true});
       if(surface.startsWith('live:feed:')&&item.risk?.level==='ok'&&!prohibited&&!noise&&!fidelity.issues.length&&!REVIEW_IDS.has(item.id))observeItem?.(item);
       const knownPublishers=countPublishers(item.sources.map(s=>s.platform+':'+s.handle));
+      const titleEvidence=item.summarySource==='rule'&&!item.domain&&!item.ticker&&!item.links.length&&item.summary.length<=1200&&item.sources.length<=10
+        ? tokenomicsAllocationEvidence(item.summary) : undefined;
+      if(titleEvidence && (item.project===titleEvidence.issuer||item.project===titleEvidence.allocation) &&
+          item.sourceCount===1 && knownPublishers===1 && item.sources.length>0){
+        const publisher=publisherOf(item.sources[0].platform+':'+item.sources[0].handle);
+        const key=digest([publisher,item.summary].join('|')).slice(0,24);
+        const groups=tokenomicsGroups.get(surface)??new Map<string,TokenomicsGroup>();
+        tokenomicsGroups.set(surface,groups);
+        const group=groups.get(key)??{ids:new Set<string>(),refs:new Set<string>(),issuer:titleEvidence.issuer,publisher};
+        group.ids.add(id);
+        for(const source of item.sources) if(source.postUrl.length<=2048) group.refs.add(digest(source.postUrl));
+        groups.set(key,group);
+      }
       if (!Number.isInteger(item.sourceCount)||item.sourceCount<knownPublishers)
         add('publisher_count_inconsistent',surface,'review',id,{declared:item.sourceCount,visible_publisher_lower_bound:knownPublishers});
       const claims=[item.summary,...(item.steps??[])].join(' ');
@@ -297,6 +316,14 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
   }
   await check('ui:html',new URL(SITE),value=>{if(typeof value!=='string'||!/<div\s+id=["']root["']/.test(value)||!/<script[^>]+type=["']module["']/.test(value))add('ui_shell_missing','ui:html','fail','html');},'html');
   await check('ui:origin',new URL('radar-origin.json',SITE),value=>{const b=obj(value);if(typeof b.apiBase!=='string'||b.apiBase.replace(/\/+$/,'')!==WORKER.replace(/\/+$/,''))add('ui_origin_mismatch','ui:origin','fail','origin',{configured_origin:text(b.apiBase)});});
+  for(const [surface,groups] of tokenomicsGroups) for(const [key,group] of groups){
+    if(group.ids.size<2||group.refs.size<2) continue;
+    add('tokenomics_crosspost_review',surface,'review',key,{
+      issuer:group.issuer,publisher:stableKey(group.publisher,'publisher'),
+      cluster_ids:[...group.ids].sort().slice(0,10), distinct_cluster_count:group.ids.size,
+      distinct_source_ref_count:group.refs.size, untrusted_source_text:true,
+    });
+  }
   report.findings.sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint));
   report.status=report.findings.some(f=>f.severity==='fail')?'fail':report.findings.some(f=>f.severity==='unavailable')?'incomplete':report.findings.some(f=>f.severity==='review')?'review':'pass';
   return report;

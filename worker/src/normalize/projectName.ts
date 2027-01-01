@@ -44,12 +44,12 @@ const PROSE_WORDS = new Set(
     'major market markets max media meeting member members message method million minimum minute minutes mission missions mode money month ' +
     'months more morning multiple name need network night note number offer old onchain opportunity option options order overview page part ' +
     'participants participate participation partner partners partnership people period perps person phase place plan platform player players ' +
-    'plus point popular portfolio possible post potential premium price private pro problem product products profile program progress project ' +
+    'percent percentage plus point popular portfolio possible post potential premium price private pro problem product products profile program progress project ' +
     'projects promo promotion proof protocol public purchase quality quantum quest question questions quests quiz radar rank ranking rate raw ready ' +
     'reason recap reddit referral registration release remaining requirement requirements research review rewarded right risk roadmap role roles ' +
     'round route rule rules safe sale schedule score screenshot season second section security senior series server service session short sign ' +
     'similar simple single site small smart social special sponsor staked stage status still stock stocks story strong success summary supply ' +
-    'support supported system team technology telegram temporary term terms test testers testing text third thread ticket tier time times tip ' +
+    'support supported system team technology telegram temporary term terms test testers testing text third thread ticket tier time times tip tokenomics ' +
     'tips title tool tools topic total touch traders transaction transactions trending twitter type ultimate unclaimed upcoming upgrade user ' +
     'users utility validator verification version vesting video virtual volume voucher vouchers wait wallet wallets watchlist wave way ' +
     'website week weeks weird winner winter wl world worldwide worth year years xmas calculator checklist content costs deadlines falling funded group incentives snapshots ticking groups labs jan feb mar apr jun jul aug sep sept oct nov dec ' +

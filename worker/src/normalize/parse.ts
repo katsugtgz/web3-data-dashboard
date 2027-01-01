@@ -1,5 +1,6 @@
 import { isDescriptiveActionHeading } from '../../../shared/actionHeading';
 import { extractRewardPool } from '../../../shared/rewardPool';
+import { isNumericQuantityLabel, tokenomicsAllocationEvidence } from '../../../shared/numericProjectTitle';
 import { observedDropIdentity } from './dropIdentity';
 import { DIGEST_RE } from '../../../shared/dropNoise';
 import { observedCampaigns } from '../../../shared/opportunities';
@@ -471,12 +472,20 @@ function sanitizeCandidateName(raw: string): string | undefined {
  */
 function extractStructuredProjectName(text: string): string | undefined {
   const stripped = text.replace(/https?:\/\/\S+/g, ' ').replace(/\r/g, '');
-  const firstLines = stripped
+  const lines = stripped
     .split('\n')
     .map(l => l.trim())
     .filter(Boolean)
-    .slice(0, 3)
-    .join(' ');
+    .slice(0, 3);
+  const firstLines = lines.join(' ');
+  // A line containing only an explicitly named numeric title is independent
+  // evidence. Check before joining lines, which could otherwise append the
+  // capitalized first instruction ("1234 Connect") to the project.
+  const first = lines[0] ?? '';
+  const standalone = /^(?:\u3010(\d{1,12})\u3011|(?:New\s+)?(?:Airdrops?|Waitlist|Whitelist|Testnet|Quest|Campaign|Mint|Checker|Project)\s*(?:NFT\s*)?[:|]\s*(\d{1,12}))$/iu.exec(first);
+  if (standalone && !/^(?:%|percent\b|thousand\b|million\b|billion\b|trillion\b|tokens?\b|points?\b|of supply\b)/i.test(lines[1] ?? '')) {
+    return standalone[1] ?? standalone[2];
+  }
 
   const patterns: RegExp[] = [
     // Localized Telegram posts often put the ASCII issuer inside full-width brackets.
@@ -495,7 +504,16 @@ function extractStructuredProjectName(text: string): string | undefined {
     const m = firstLines.match(re);
     if (!m?.[1]) continue;
     const candidate = sanitizeCandidateName(m[1]);
-    if (candidate) return candidate;
+    if (!candidate) continue;
+    if (isNumericQuantityLabel(candidate)) {
+      // "Airdrop: 32% (320 million)" is allocation evidence, not a name.
+      // A separate literal issuer+ticker headline can establish the project.
+      const evidence = tokenomicsAllocationEvidence(text);
+      if (evidence?.allocation === candidate) return evidence.issuer;
+      // A number followed by a unit or other prose is not a title.
+      continue;
+    }
+    return candidate;
   }
   return undefined;
 }

@@ -1,4 +1,5 @@
 import { repairLegacyRewardPool } from './rewardPool';
+import { repairLegacyNumericProjectTitle } from './numericProjectTitle';
 import { applyReviewedClaimStatus } from './reviewedClaimStatus';
 import { applyReviewedX1LastEpoch } from './reviewedX1Status';
 import { filterLegacyProjectLinks } from '../worker/src/normalize/linkAttribution';
@@ -44,7 +45,7 @@ function distinctSourceCount(sources: FeedSourceRef[]): number {
 /** Last-mile policy shared by live renders, cached rows and snapshot fallback.
  * Reapply safely without mutating the upstream evidence or stored cluster. */
 export function applyDropEvidence(item: FeedItem): FeedItem {
-  return applyReviewedX1LastEpoch(applyReviewedClaimStatus(repairLegacyRewardPool(item)));
+  return repairLegacyNumericProjectTitle(applyReviewedX1LastEpoch(applyReviewedClaimStatus(repairLegacyRewardPool(item))));
 }
 
 // Exact JSON equality only. Work is bounded and never follows links, normalizes
