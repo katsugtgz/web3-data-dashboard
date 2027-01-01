@@ -35,7 +35,9 @@ function publicReference(ref: FeedSourceRef): boolean {
   // Other sources are registered public feeds; do not follow or discover new URLs.
   return ref.platform==='feed' && !u.search && !u.hash && u.hostname.includes('.') && !isBlockedHost(u.hostname) && !/^(?:\d+\.){3}\d+$/.test(u.hostname) && !/\.(?:local|internal|localhost)$/i.test(u.hostname);
 }
-const SENSITIVE = /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:gh[pousr]_[\w]{20,}|sk-(?:proj-)?[\w-]{24,})|\b(?:private[_ -]?key|seed[_ -]?phrase|mnemonic|access[_ -]?token|api[_ -]?key|password|authorization)\s*[:=]\s*\S{6,}/i;
+// Examine a normalized policy-only copy; never log candidate content.
+const policyText = (s:string) => s.normalize('NFKC').replace(/[\p{Cf}\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/gu,'');
+const SENSITIVE = /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:gh[pousr]_[\w]{20,}|sk-(?:proj-)?[\w-]{24,})|\b(?:private[_ -]?key|(?:seed|recovery|backup)[_ -]?(?:phrase|words)|mnemonic|(?:access|refresh|auth)[_ -]?token|api[_ -]?key|password|authorization)\s*(?::|=|\bis\b|\bare\b|\bwas\b|\bequals\b)\s*\S+|\bBearer\s+[A-Za-z0-9._~-]{8,}|https?:\/\/[^\s/@:]+:[^\s/@]+@/i;
 
 function sourceDetail(item:FeedItem,ref:FeedSourceRef,row:SourceRow|undefined):FeedSourceDetail {
   if(!publicReference(ref) || !row || row.n!==1) return missing(ref,'source-unavailable');
@@ -47,7 +49,7 @@ function sourceDetail(item:FeedItem,ref:FeedSourceRef,row:SourceRow|undefined):F
     urls=x;
   } catch { return missing(ref,'unverified-source'); }
   const original=row.text;
-  if (SENSITIVE.test(original) || /<\/?(?:script|iframe|html|body|style)(?:\s|>)/i.test(original)
+  if (SENSITIVE.test(policyText(original)) || /<\/?(?:script|iframe|html|body|style)(?:\s|>)/i.test(original)
       || row.is_roundup===1 || isRoundupPost(original) || isMultiProjectRoundup(original,urls)
       || isReviewedBadgerWebsite(item) || isReviewedX1LastEpoch(item)
       || isGamblingPost({project:item.project,domain:item.domain,text:original,urls})

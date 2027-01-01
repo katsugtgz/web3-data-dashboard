@@ -13,7 +13,7 @@ describe('cache-miss ETag stability across worker restarts', () => {
 
   test('buildCacheKey strips arbitrary query params on static routes and canonicalizes /feed.json params deterministically', () => {
     for (const path of ['/airdrops.json', '/markets.json', '/sources.json', '/sources/candidates.json']) {
-      const revision = path === '/airdrops.json' ? '8' : path === '/markets.json' ? '7' : '6';
+      const revision = path === '/airdrops.json' ? '9' : path === '/markets.json' ? '7' : '6';
       expect(buildCacheKey(`https://radar.test${path}?cb=123&utm=abc`).url).toBe(`https://radar.test${path}?__radar_public=${revision}`);
     }
     expect(buildCacheKey('https://radar.test/feed.json?sort=score&risk=include&limit=100&since=0&cb=1').url).toBe(

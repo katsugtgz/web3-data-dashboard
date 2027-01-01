@@ -51,7 +51,7 @@ describe('read-only on-demand public source evidence',()=>{
   });
   test('withholds source secrets, injected markup, and raw gambling content on eligible cluster',async()=>{
     seed();
-    for(const text of ['API key: synthetic-test-token-do-not-use', '<script>exampleMarkup()</script>', 'Join our betting casino']){
+    for(const text of ['API key: synthetic-test-token-do-not-use', '<script>exampleMarkup()</script>', 'Join our betting casino','Recovery phrase is SYNTHETIC PLACEHOLDER ONLY', 'pri\u200bvate key is FAKE-FOR-TEST-ONLY', 'API\u0000 key = DEMO-ONLY','Authorization: Bearer DEMO-ONLY']){
       t.sqlite.query('UPDATE posts SET text=?').run(text);
       const res=await request();expect(res.status).toBe(200);
       const record=(await res.json() as FeedSourceDetailResponse).sources[0];
