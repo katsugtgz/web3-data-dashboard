@@ -1,0 +1,18 @@
+src/hooks/useCopyBriefController.test.ts
+  h_cc1f32aec57e6b 2,155-161
+src/lib/agentBrief.test.ts
+  h_cc1f32aec57e6b 7,891-903,931
+src/lib/agentBrief.ts
+  h_cc1f32aec57e6b 257,264,344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3cbf7da7823c81dbb642fcc24fad1a41d8266547",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
