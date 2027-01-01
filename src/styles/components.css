@@ -2865,6 +2865,25 @@ table.demo thead th:first-child {
   flex-wrap: nowrap;
 }
 
+/* Keep result text and controls readable at narrow widths, including active filters. */
+@media (max-width: 480px) {
+  .airdrop-results-bar {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    row-gap: var(--spacing-2);
+  }
+
+  .airdrop-results-bar > [role="status"] {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .airdrop-results-bar > .view-toggle {
+    margin-inline-start: auto;
+  }
+}
+
+
 /* Domain trust badges: green = verified, muted = not verified yet (never an alert color) */
 .pill-verified {
   background: var(--color-status-success-bg);
