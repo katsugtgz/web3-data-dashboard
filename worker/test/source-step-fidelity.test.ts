@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { extractRichMetadata, extractSourceSteps } from '../src/normalize/parse';
+import { completeStepPrefix, extractRichMetadata, extractSourceSteps } from '../src/normalize/parse';
 
 // Reproduces the seven numbered actions observed in the public MMIX summary.
 // The surrounding raw layout and Evaluation text are synthetic fixtures, not a
@@ -62,6 +62,53 @@ describe('source-specific detail steps', () => {
     });
   });
 
+  test('does not mistake a lone inline amount or calendar date for an ordinal list', () => {
+    expect(extractSourceSteps('Deposit 20. Claim test points\nConnect wallet')).toEqual({
+      steps: ['Deposit 20.', 'Claim test points', 'Connect wallet'],
+      stepsTruncated: false,
+    });
+    expect(extractSourceSteps('On January 1. Open the portal\nComplete every task')).toEqual({
+      steps: ['Open the portal', 'Complete every task'],
+      stepsTruncated: false,
+    });
+    expect(extractSourceSteps('Steps: 1. Deposit 20. Claim test points 2. Complete quests')).toEqual({
+      steps: ['Deposit 20. Claim test points', 'Complete quests'],
+      stepsTruncated: false,
+    });
+  });
+
+  test('does not split numeric compounds or domains, but supports line-initial compact ordinals', () => {
+    expect(extractSourceSteps('1. Complete the 2-step verification\n2. Submit the survey')).toEqual({
+      steps: ['Complete the 2-step verification', 'Submit the survey'],
+      stepsTruncated: false,
+    });
+    expect(extractSourceSteps('1. Open 1.example.xyz\n2. Complete the survey')).toEqual({
+      steps: ['Open 1.example.xyz', 'Complete the survey'],
+      stepsTruncated: false,
+    });
+    expect(extractSourceSteps('1.Open Website\n2)Click Points')).toEqual({
+      steps: ['Open Website', 'Click Points'],
+      stepsTruncated: false,
+    });
+  });
+
+  test('a numbered or bulleted step preserves its internal arrow condition', () => {
+    expect(extractSourceSteps('1. Connect wallet → use a new account\n2. Complete quests')).toEqual({
+      steps: ['Connect wallet → use a new account', 'Complete quests'],
+      stepsTruncated: false,
+    });
+    expect(extractSourceSteps('• Connect wallet → use a new account\n• Complete quests')).toEqual({
+      steps: ['Connect wallet → use a new account', 'Complete quests'],
+      stepsTruncated: false,
+    });
+  });
+
+  test('market metric nouns are not imperative steps', () => {
+    expect(extractSourceSteps('Market data:\n1. Open interest grew 5%.\n2. The trading volume rose.')).toEqual({
+      steps: [], stepsTruncated: false,
+    });
+  });
+
   test('preserves original multilingual explicitly listed words without translation', () => {
     const source = ['\u6253\u5f00 website', '\u70b9\u51fb Points', '\u5b8c\u6210 quest'];
     expect(extractSourceSteps(source.map((s, i) => (i + 1) + '. ' + s).join('\n'))).toEqual({
@@ -97,8 +144,27 @@ describe('source-specific detail steps', () => {
       '7. Complete the survey',
     ].join('\n'))).toEqual({
       steps: ['Open Website', 'Follow Twitter', 'Complete the survey'],
+      stepsTruncated: true,
+    });
+  });
+
+  test('discloses a mixed explicit list with an unsupported action instead of claiming completeness', () => {
+    expect(extractSourceSteps('1. Open Website\n2. Perform the required alternative action\n3. Complete the survey')).toEqual({
+      steps: ['Open Website', 'Complete the survey'],
+      stepsTruncated: true,
+    });
+    expect(extractSourceSteps('1. Open Website\n2. Evaluation: commentary only')).toEqual({
+      steps: ['Open Website'],
       stepsTruncated: false,
     });
+  });
+
+  test('partial capture shares marker validation and keeps only intact preceding steps', () => {
+    expect(completeStepPrefix('MMIX 1. Open Website 2. Connect wallet 3. Finish the evalu…')).toBe('MMIX 1. Open Website 2. Connect wallet');
+    expect(completeStepPrefix('1️⃣ Open Website 2️⃣ Click Poi…')).toBe('1️⃣ Open Website');
+    expect(completeStepPrefix('Connect wallet\nOn January 1. Open the port…')).toBe('Connect wallet');
+    expect(completeStepPrefix('Steps: 1. Open Website 2. Deposit 20. Claim poin…')).toBe('Steps: 1. Open Website');
+    expect(completeStepPrefix('1. Connect wallet → use a new account\n2. Complete ques…')).toBe('1. Connect wallet → use a new account');
   });
 
   test('discloses count/length bounds without silently clipping source steps', () => {

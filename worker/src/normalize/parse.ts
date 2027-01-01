@@ -804,7 +804,7 @@ const MAX_SOURCE_DETAIL_STEP_LEN = 512;
 // Numeric marker must have a word/start boundary and cannot split a decimal,
 // URL path or ticker. Unlike the compact parser this also accepts inline lists.
 const SOURCE_DETAIL_MARKER_RE =
-  /(?:^|[ \t])(?:(?:step[ \t]+)?\d{1,2}[ \t]*[.):\-](?:[ \t]+|(?=\p{L}))|\d\uFE0F?\u20E3[ \t]*|step[ \t]*[:\-][ \t]+|[•▪●▸►➖❯‣⁃➜→➡✅☑]\uFE0F?[ \t]*)|^[ \t]*[*\-–—][ \t]+/giu;
+  /(?:^|[ \t])(?:(?:step[ \t]+)?\d{1,2}[ \t]*[.):\-][ \t]+|\d\uFE0F?\u20E3[ \t]*|step[ \t]*[:\-][ \t]+|[•▪●▸►➖❯‣⁃➜→➡✅☑]\uFE0F?[ \t]*)|^[ \t]*(?:(?:step[ \t]+)?\d{1,2}[ \t]*[.):\-](?=\p{L})|[*\-–—][ \t]+)/giu;
 const SOURCE_DETAIL_HEADING_RE =
   /^(?:evaluation|evaluasi|reward(?:s|\s+pool)?|deadline|cost|notes?|source|requirements?|eligibility|link(?:s)?|official (?:announcement|link)|disclaimer)\s*:/i;
 
@@ -820,15 +820,103 @@ const SOURCE_DETAIL_UNSAFE_RE =
 const SOURCE_DETAIL_GENERIC_RE =
   /^(?:complete now|complete all|done|register|apply now|join now|continue|start|selesai|daftar|lanjutkan)[.!]?$/i;
 
+function unsafeSourceDetailStep(step: string): boolean {
+  return STEP_UNSAFE_RE.test(step) || DRAINER_RE.test(step) || DOUBLING_SCAM_RE.test(step) || SOURCE_DETAIL_UNSAFE_RE.test(step);
+}
+
 function sourceDetailAction(step: string, explicit: boolean): boolean {
   // Keep safe inline source links and exact wording for the display. The UI
   // must render the text as text, not HTML or executable/agent instructions.
   const action = stripEmoji(step).trim();
-  if (!action || SOURCE_DETAIL_HEADING_RE.test(action)) return false;
-  if (STEP_UNSAFE_RE.test(step) || DRAINER_RE.test(step) || DOUBLING_SCAM_RE.test(step) || SOURCE_DETAIL_UNSAFE_RE.test(step)) return false;
+  if (!action || SOURCE_DETAIL_HEADING_RE.test(action) || /^open\s+interest\b/i.test(action)) return false;
+  if (unsafeSourceDetailStep(step)) return false;
   if (!explicit && SOURCE_DETAIL_GENERIC_RE.test(action)) return false;
   if (explicit && /^(?:done|selesai|finished)[.!]?$/i.test(action)) return true;
   return STEP_VERB_RE.test(action) || SOURCE_DETAIL_EXTRA_ACTION_RE.test(action) || SOURCE_DETAIL_CJK_ACTION_RE.test(action);
+}
+
+interface SourceDetailMarker {
+  index: number;
+  end: number;
+  ordinal?: number;
+  named: boolean;
+  keycap: boolean;
+  arrow: boolean;
+}
+
+const SOURCE_DETAIL_LIST_LABEL_RE =
+  /\b(?:steps?|tasks?|instructions?|how\s+to(?:\s+(?:join|participate|claim))?|cara(?:\s+(?:ikut|join|daftar|klaim))?|langkah(?:-langkah)?)\s*:?\s*$/iu;
+
+/**
+ * A lone number mid-sentence is not proof of a list. Accept starts at a line
+ * boundary, author-labeled or keycap markers, or an action-bearing consecutive
+ * sequence. Once a numbered list starts, retain only consecutive ordinals (or
+ * explicitly labeled/keycap markers); "20. Claim" inside step 1 is not step
+ * 20. Numbered and ordinary bullet lists take precedence over internal arrows.
+ */
+function sourceDetailMarkers(line: string): SourceDetailMarker[] {
+  const matches = [...line.matchAll(SOURCE_DETAIL_MARKER_RE)].map(m => {
+    const token = m[0].trim();
+    const ordinal = /^(?:step\s+)?(\d{1,2})(?:[ \t]*[.):\-]|\uFE0F?\u20E3)/iu.exec(token);
+    return {
+      index: m.index!,
+      end: m.index! + m[0].length,
+      ...(ordinal ? { ordinal: Number(ordinal[1]) } : {}),
+      named: /^step\b/iu.test(token),
+      keycap: /\u20E3/u.test(token),
+      arrow: /^[➜→➡]/u.test(token),
+      compact: Boolean(ordinal && !/\s$/u.test(m[0]) && !/\u20E3/u.test(token)),
+    };
+  }).filter(m => !m.compact || sourceDetailAction(normalizeSourceDetailStep(line.slice(m.end)), true));
+  const numbered = matches.filter(m => m.ordinal !== undefined || m.named);
+  const start = numbered.findIndex(m => {
+    const prefix = line.slice(0, m.index);
+    return !prefix.trim() || m.named || m.keycap || SOURCE_DETAIL_LIST_LABEL_RE.test(prefix);
+  });
+  // Reverse scan: use a set of actionable ordinals, so finding an unlabeled
+  // flattened sequence never needs a quadratic search across the post.
+  const laterActions = new Set<number>();
+  let pair = -1;
+  for (let i = numbered.length - 1; i >= 0; i--) {
+    const m = numbered[i];
+    if (m.ordinal === undefined) continue;
+    const next = numbered[i + 1]?.index ?? line.length;
+    if (!sourceDetailAction(normalizeSourceDetailStep(line.slice(m.end, next)), true)) continue;
+    if (laterActions.has(m.ordinal + 1)) pair = i;
+    laterActions.add(m.ordinal);
+  }
+  const first = start < 0 ? pair : pair < 0 ? start : Math.min(start, pair);
+  if (first >= 0) {
+    const selected = [numbered[first]];
+    for (const m of numbered.slice(first + 1)) {
+      const prior = selected[selected.length - 1];
+      if (m.named || m.keycap || (prior.ordinal !== undefined && m.ordinal === prior.ordinal + 1)) selected.push(m);
+    }
+    return selected;
+  }
+
+  const bullets = matches.filter(m => m.ordinal === undefined && !m.named && !m.arrow);
+  if (bullets.length) return bullets;
+  // Repeated arrows can be a flattened list. A single arrow mid-action may
+  // carry a condition, not another step, so keep it in the plain source line.
+  const arrows = matches.filter(m => m.arrow);
+  return arrows.length > 1 ? arrows : arrows.filter(m => {
+    const prefix = line.slice(0, m.index);
+    return !prefix.trim() || SOURCE_DETAIL_LIST_LABEL_RE.test(prefix);
+  });
+}
+
+/**
+ * The input ends mid-capture (size bound/ellipsis). Keep only source text
+ * before the last proven marker or newline; never extract the clipped final
+ * action as complete. Shared marker validation avoids date/amount/keycap drift.
+ */
+export function completeStepPrefix(text: string): string {
+  const endLine = text.lastIndexOf('\n');
+  const offset = endLine + 1;
+  const markers = sourceDetailMarkers(text.slice(offset));
+  const end = markers.length ? offset + markers[markers.length - 1].index : endLine;
+  return end >= 0 ? text.slice(0, end).trimEnd() : '';
 }
 
 function normalizeSourceDetailStep(raw: string): string {
@@ -847,11 +935,11 @@ export function extractSourceSteps(text: string): { steps: string[]; stepsTrunca
   const plain: string[] = [];
   let continuation = -1;
   for (const line of text.split(/\r?\n/)) {
-    const markers = [...line.matchAll(SOURCE_DETAIL_MARKER_RE)];
+    const markers = sourceDetailMarkers(line);
     if (markers.length > 0) {
       for (let i = 0; i < markers.length; i++) {
         const marker = markers[i];
-        const start = marker.index! + marker[0].length;
+        const start = marker.end;
         const end = markers[i + 1]?.index ?? line.length;
         const raw = line.slice(start, end);
         // A flattened post may have an Evaluation/Notes heading immediately
@@ -879,10 +967,21 @@ export function extractSourceSteps(text: string): { steps: string[]; stepsTrunca
 
   const steps: string[] = [];
   let stepsTruncated = false;
+  let omittedExplicit = false;
+  let withheldExplicit = false;
   const hasExplicit = explicit.length > 0;
   const seenPlain = new Set<string>();
   for (const candidate of hasExplicit ? explicit : plain) {
-    if (!sourceDetailAction(candidate, hasExplicit)) continue;
+    if (!sourceDetailAction(candidate, hasExplicit)) {
+      // A mixed explicit task list may contain unrecognized/safety-filtered
+      // rows. Do not present the remaining extraction as complete. Pure
+      // numbered prose and labeled Evaluation/metadata are not task lists.
+      if (hasExplicit && !SOURCE_DETAIL_HEADING_RE.test(stripEmoji(candidate).trim())) {
+        omittedExplicit = true;
+        withheldExplicit ||= unsafeSourceDetailStep(candidate);
+      }
+      continue;
+    }
     if (!hasExplicit) {
       const key = candidate.toLowerCase();
       if (seenPlain.has(key)) continue;
@@ -895,6 +994,7 @@ export function extractSourceSteps(text: string): { steps: string[]; stepsTrunca
     }
     steps.push(candidate);
   }
+  if (omittedExplicit && (steps.length > 0 || withheldExplicit)) stepsTruncated = true;
   return { steps, stepsTruncated };
 }
 
