@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import paidPackSnapshot from './test-fixtures/pack-paid-draw-2026-12-31.json';
 import type { AirdropFeed, Card, FeedItem, Tge } from './types';
 import {
   filterGamblingAirdropFeed,
@@ -597,4 +598,53 @@ test('excludes rewarded price-line prediction games and keeps Binance Wallet red
   expect(isGamblingText('Play a weather prediction game for weekly rewards.')).toBe(false);
   expect(isGamblingText('Claim a free gacha pack for your card collection.')).toBe(false);
   expect(filterGamblingFeedItems([redemption, pulsar, referral])).toEqual([redemption, referral]);
+});
+
+// Verbatim historical feed row: snapshot Git blob 8d87b488c7042cea4f87ae7d8c973c22ce0e8a4e.
+// Free describes the voucher, not the required prior pack draws.
+test('excludes the historical Pack voucher for prior paid draws at ingestion and serving', () => {
+  const item = paidPackSnapshot as FeedItem;
+  expect(item.id).toBe('6a72652d3d98e5a2078286ef5d47dd2c660a8a01');
+  expect(item.cost).toBe('Free');
+  expect(item.risk.level).toBe('ok');
+  expect(isGamblingPost({ text: item.summary })).toBe(true);
+  expect(isGamblingFeedItem(item)).toBe(true);
+  expect(filterGamblingFeedItems([item])).toEqual([]);
+  expect(findGamblingFeedViolations({ items: [item] })).toHaveLength(1);
+});
+
+test('recognizes paid pack participation without relying on an ID, brand, or the word gacha', () => {
+  const conditions = [
+    'Complete 3 draws on the $4.44 VICE PACK before Friday to qualify.',
+    'To claim the voucher, make two pulls from a $2.50 Stardust pack.',
+    'At least 1 draw on the $0.01 collector pack is required.',
+  ];
+  for (const text of conditions) {
+    expect(isGamblingText(text)).toBe(true);
+    expect(isGamblingFeedItem(makeFeedItem({ id: 'different-id', project: 'Voucher', steps: [text], cost: 'Free' }))).toBe(true);
+  }
+});
+
+test('retains free entries, prize/merchandise amounts, unrelated prices, and nonmonetary quests', () => {
+  for (const text of [
+    'Free raffle: three draws for a $4.44 VICE PACK; $50,000 worth of prizes.',
+    'Complete three free draws on the $4.44 VICE PACK. No purchase required.',
+    'You may join with 0 draws on the $4.44 pack.',
+    'Three draws on the $4.44 pack are not required for this raffle.',
+    'Three complimentary draws on the $4.44 pack with no purchase necessary.',
+    'Complete three draws on the $0.00 starter pack to unlock the free testnet quest.',
+    'Claim a free gacha voucher. The $4.44 VICE PACK is optional merchandise.',
+    'Complete three testnet quests for points to unlock a $4.44 equipment pack.',
+    'Free gacha with three draws on the testnet. A $4.44 sticker pack is on sale.',
+    'You do not need to complete three draws on the $4.44 VICE PACK to enter the free raffle.',
+  ]) {
+    expect(isGamblingText(text), text).toBe(false);
+  }
+});
+
+test('long single-campaign eligibility is blocked without discarding a mixed project digest', () => {
+  const requirement = 'Eligible users who completed at least 3 draws on the $4.44 VICE PACK can claim a voucher.';
+  const description = 'Collect your eligible voucher during the campaign. '.repeat(14);
+  expect(isGamblingPostDigestAware({ text: ['Another pack on the house!', 'We have free Gacha vouchers.', requirement, description].join('\n\n') })).toBe(true);
+  expect(isGamblingPostDigestAware({ text: ['Weekly project roundup', description, '1. ' + requirement].join('\n') })).toBe(false);
 });
