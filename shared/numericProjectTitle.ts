@@ -15,7 +15,7 @@ export type TokenomicsAllocationEvidence = { issuer: string; ticker: string; all
  */
 export function tokenomicsAllocationEvidence(raw: string): TokenomicsAllocationEvidence | undefined {
   const text = raw.slice(0, 2048);
-  const title = /^[^A-Za-z0-9]{0,12}([A-Z][A-Za-z0-9.-]{2,30})\s+\$?([A-Z][A-Z0-9]{2,9})\s+[Tt]okenomics\s+(?:&|and|AND)\s+TGE\s+[Ss]chedule\b/u.exec(text);
+  const title = /^[^A-Za-z0-9]{0,12}([A-Z][A-Za-z0-9.-]{2,30})\s+\$?([A-Z][A-Z0-9]{2,9})\s+[Tt]okenomics\s+(?:&|[Aa][Nn][Dd])\s+TGE\s+[Ss]chedule\b/u.exec(text);
   if (!title) return undefined;
   const issuer = title[1]!, ticker = title[2]!;
   // Require visibly matching prefix evidence (e.g. Variational / VAR).

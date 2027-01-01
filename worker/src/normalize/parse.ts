@@ -483,7 +483,11 @@ function extractStructuredProjectName(text: string): string | undefined {
   // capitalized first instruction ("1234 Connect") to the project.
   const first = lines[0] ?? '';
   const standalone = /^(?:\u3010(\d{1,12})\u3011|(?:New\s+)?(?:Airdrops?|Waitlist|Whitelist|Testnet|Quest|Campaign|Mint|Checker|Project)\s*(?:NFT\s*)?[:|]\s*(\d{1,12}))$/iu.exec(first);
-  if (standalone && !/^(?:%|percent\b|thousand\b|million\b|billion\b|trillion\b|tokens?\b|points?\b|of supply\b)/i.test(lines[1] ?? '')) {
+  // A line break may precede a parenthesized quantity rather than a
+  // separate instruction. Strip opening punctuation but retain a % sign.
+  const next = (lines[1] ?? '').replace(/^[\s\p{Ps}\p{Pi}\p{Pd}"':;]+/u, '');
+  const quantityContinuation = /^(?:[0-9]+(?:[.,][0-9]+)*\s*)?(?:%|percent\b|thousand\b|million\b|billion\b|trillion\b|tokens?\b|points?\b|of supply\b)/i.test(next);
+  if (standalone && !quantityContinuation) {
     return standalone[1] ?? standalone[2];
   }
 

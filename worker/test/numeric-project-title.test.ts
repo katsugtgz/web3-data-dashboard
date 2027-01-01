@@ -148,3 +148,16 @@ test('old edge numeric-title body and its ETag cannot survive the projection rev
     t.sqlite.close();
   }
 });
+
+test('title case And tokenomics heading repairs exact numeric allocation without guessing issuer', () => {
+  const item = {...observed[0]!, summary: observed[0]!.summary.replace('Tokenomics & TGE', 'Tokenomics And TGE')};
+  expect(parseDropPost(item.summary).project).toBe('Variational');
+  expect(publicDropItems([item])[0]?.project).toBe('Variational');
+});
+
+test('numeric project header followed by parenthesized allocation is not an issuer', () => {
+  expect(parseDropPost('New Airdrops: 32\n(320 million tokens)\nClaim eligible points.').project).toBe('Web3 Project');
+  expect(parseDropPost('New Airdrops: 32\n(32% of supply)\nClaim eligible points.').project).toBe('Web3 Project');
+  expect(parseDropPost('New Waitlist: 1234\n(Registration opens today)\nConnect wallet and register for testnet.').project).toBe('1234');
+  expect(parseDropPost('New Waitlist: 1234\nConnect wallet and register for testnet.').project).toBe('1234');
+});
