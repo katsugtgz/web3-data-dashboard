@@ -1,0 +1,22 @@
+scripts/check-drop-source-browser.cjs
+  h_cc1f32aec57e6b 26,67,71
+src/components/DropsSourceEvidence.test.tsx
+  h_cc1f32aec57e6b 18-19,36-37,42-43,54
+src/components/DropsSourceEvidence.tsx
+  h_cc1f32aec57e6b 3,23,41,47-49,59,61-66
+src/lib/dropSourceDetails.test.ts
+  h_cc1f32aec57e6b 34-44
+src/lib/dropSourceDetails.ts
+  h_cc1f32aec57e6b 11-33,82,86,89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "28062edce8973aab2c2d2f21a452a7340de370ca",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
