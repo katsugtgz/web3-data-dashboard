@@ -80,6 +80,17 @@ describe('read-only on-demand public source evidence',()=>{
     }
     t.sqlite.exec("UPDATE sources SET handle='definvestor_substack';UPDATE posts SET post_url='https://www.thedefinvestor.com/p/top-airdrops'");
     expect((await get())[0].text).toBe(raw);
+    // Other configured drops publishers: observed RSS/Galxe fixture routes,
+    // plus a representative article on the registered second Substack origin.
+    for(const [handle,url] of [
+      ['airdrops_io_rss','https://airdrops.io/ondo-perps'],
+      ['threading_substack','https://threadingontheedge.substack.com/p/top-airdrops'],
+      ['galxe_trending','https://app.galxe.com/quest/Overlayer/GCAfktZwyH'],
+    ]){
+      t.sqlite.query('UPDATE sources SET handle=?').run(handle);
+      t.sqlite.query('UPDATE posts SET post_url=?').run(url);
+      expect((await get())[0]?.text).toBe(raw);
+    }
     t.sqlite.exec("UPDATE sources SET handle='airdropalert_calendar';UPDATE posts SET post_url='https://airdropalert.com/?aa_calendar_event=river-season-7-ends'");
     expect((await get())[0].text).toBe(raw);
     for(const url of ['https://airdropalert.com/calendar/treehouse-s2-claim/', 'https://airdropalert.com/calendar/nado', 'https://airdropalert.com/?aa_calendar_event=fresh']){
