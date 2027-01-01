@@ -939,7 +939,7 @@ describe('ASSO7878 historical bookmark date across a UTC year boundary', () => {
     const byName = new Map(feed.cards.map(c => [c.n, c]));
     expect(byName.get('Invalid')?.updatedTs).toBeUndefined();
     expect(byName.get('Invalid')?.u).toBe('—');
-    expect(byName.get('Blank')?.updatedTs).toBeDefined();
+    expect(byName.get('Blank')?.updatedTs).toBe(Date.UTC(2026, 11, 31, 1, 50, 11) / 1000);
   });
 
   test('valid previous leap day is inferred once at the boundary, not rolled forward or guessed across years', () => {

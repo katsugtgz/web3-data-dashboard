@@ -5,6 +5,7 @@ import { FIT } from '../../shared/constants';
 import { DetailDialog } from './DetailDialog';
 import { ProjectCard } from './ProjectCard';
 import { TgeCarousel } from './TgeCarousel';
+import { createHookHarness } from './hookTestHarness';
 
 const NOW = Date.parse('2027-01-01T13:00:00Z');
 const noop = () => {};
@@ -56,6 +57,30 @@ test('TGE stale snapshot preserves the reported historical status/date conflict 
     expect(html).toContain('>Upcoming<');
     expect(html).toContain('May 20, 2026');
   } finally {
+    clock.mockRestore();
+  }
+});
+
+
+test('same mounted TGE items recompute date conflict and ordering when the UTC day rolls over', () => {
+  const clock = spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-01T23:59:59Z'));
+  const harness = createHookHarness();
+  const entries: Tge[] = [
+    { n: 'Live Tomorrow', t: '', s: 'Token live', d: '2027-01-02' },
+    { n: 'Scheduled Later', t: '', s: 'Upcoming', d: '2027-01-03' },
+  ];
+  try {
+    const before = harness.renderTree(TgeCarousel, {items: entries});
+    expect(before.elements.some(el => el.text === 'Token live · date conflict')).toBe(true);
+    const beforeNames = before.elements.filter(el => el.text === 'Live Tomorrow' || el.text === 'Scheduled Later');
+    expect(beforeNames[0]?.text).toBe('Scheduled Later');
+    clock.mockReturnValue(Date.parse('2027-01-02T00:00:01Z'));
+    const after = harness.renderTree(TgeCarousel, {items: entries});
+    expect(after.elements.some(el => el.text === 'Token live · date conflict')).toBe(false);
+    const afterNames = after.elements.filter(el => el.text === 'Live Tomorrow' || el.text === 'Scheduled Later');
+    expect(afterNames[0]?.text).toBe('Live Tomorrow');
+  } finally {
+    harness.unmount();
     clock.mockRestore();
   }
 });

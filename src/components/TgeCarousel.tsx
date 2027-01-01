@@ -19,9 +19,11 @@ export function TgeCarousel({ items, logoIndex }: { items: Tge[]; logoIndex?: Pr
   const [filter, setFilter] = useState<TgeFilter>('all');
   const railRef = useRef<HTMLDivElement>(null);
 
+  // The dashboard already re-renders each minute; include its current clock
+  // observation so an unchanged items reference cannot freeze TGE date labels.
+  const now = Date.now();
   const normalized = useMemo(() => {
     const seen = new Map<string, number>();
-    const now = Date.now();
     return items.map(it => {
       const st = formatTgeStatus(it.s);
       const dateConflict = isReportedTgeDateConflict(it.s, it.d, now);
@@ -53,7 +55,7 @@ export function TgeCarousel({ items, logoIndex }: { items: Tge[]; logoIndex?: Pr
           : describeTgeDate(it.d, now),
       };
     });
-  }, [items]);
+  }, [items, now]);
 
   const claimableCount = useMemo(() => normalized.filter(i => i.statusKind === 'claimable').length, [normalized]);
   const verifyCount = useMemo(() => normalized.filter(i => i.statusKind === 'verify').length, [normalized]);
