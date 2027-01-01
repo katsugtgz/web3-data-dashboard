@@ -38,11 +38,11 @@ const airdrops = {
             feedRequests.api++;
             return mode === 'fallback' ? route.fulfill({ status: 503 }) : route.fulfill({ json: airdrops });
           }
-          if (url.pathname === '/web3-data-dashboard/data/airdrops.json') {
+          if (file === 'data/airdrops.json') {
             feedRequests.snapshot++;
             return route.fulfill({ json: airdrops });
           }
-          if (file === 'airdrops.json' || file === 'data/airdrops.json') return route.fulfill({ status: 404 });
+          if (file === 'airdrops.json') return route.fulfill({ status: 404 });
           if (file === 'feed.json' || file === 'data/feed.json') return route.fulfill({ json: { items: [], generatedAt: now, cursor: null } });
           if (file === 'sources.json' || file === 'data/sources.json') return route.fulfill({ json: [] });
           const local = path.resolve('dist', file);
