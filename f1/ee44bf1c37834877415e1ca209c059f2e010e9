@@ -1,0 +1,16 @@
+shared/dropNoise.ts
+  h_cc1f32aec57e6b 77,106,117
+worker/test/relevance-noise.test.ts
+  h_cc1f32aec57e6b 106-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f1ee44bf1c37834877415e1ca209c059f2e010e9",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
