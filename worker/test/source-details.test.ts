@@ -71,8 +71,20 @@ describe('read-only on-demand public source evidence',()=>{
     t.sqlite.exec("UPDATE sources SET platform='feed',handle='test-news';UPDATE posts SET post_url='https://news.example/item?id=12#article'");
     const get=async()=>(await (await request()).json() as FeedSourceDetailResponse).sources;
     const refs=await get();expect(refs).toHaveLength(1);expect(refs[0].text).toBe(raw);
+    for(const q of ['id=Bearer%20synthetic.placeholder','slug=eyJfake.scope.fake','ref=opaque-bearer-fixture','id=1&id=2']) {
+      t.sqlite.query('UPDATE posts SET post_url=?').run('https://news.example/item?'+q);
+      expect(await get()).toEqual([]);
+    }
+    t.sqlite.exec("UPDATE sources SET handle='airdropalert_calendar';UPDATE posts SET post_url='https://airdropalert.com/?aa_calendar_event=river-season-7-ends'");
+    expect((await get())[0].text).toBe(raw);
     t.sqlite.exec("UPDATE posts SET post_url='https://news.example/item?signature=synthetic-not-a-token'");
     expect(await get()).toEqual([]);
+  });
+  test('the citation is not an action link when applying captured-source policy',async()=>{
+    seed(first,'Happy New Year to our community!');
+    t.sqlite.exec("UPDATE posts SET urls='[\"https://t.me/s/publicchan/11\"]'");
+    const rec=(await (await request()).json() as FeedSourceDetailResponse).sources[0];
+    expect(rec.status).toBe('unavailable');expect(rec.reason).toBe('source-policy');
   });
   test('aggregate scan budget yields explicit unavailability instead of classifying an unchecked prefix',async()=>{
     // 32 KiB is the per-source ceiling. Three 20,000-byte bodies plus URL metadata

@@ -1,3 +1,4 @@
+import { isDescriptiveActionHeading } from '../../../shared/actionHeading';
 import { extractRewardPool } from '../../../shared/rewardPool';
 import { observedDropIdentity } from './dropIdentity';
 import { DIGEST_RE } from '../../../shared/dropNoise';
@@ -835,7 +836,7 @@ function sourceDetailAction(step: string, explicit: boolean): boolean {
   // Keep safe inline source links and exact wording for the display. The UI
   // must render the text as text, not HTML or executable/agent instructions.
   const action = stripEmoji(step).trim();
-  if (!action || SOURCE_DETAIL_HEADING_RE.test(action) || /^open\s+interest\b/i.test(action)) return false;
+  if (!action || SOURCE_DETAIL_HEADING_RE.test(action) || isDescriptiveActionHeading(action)) return false;
   if (unsafeSourceDetailStep(step)) return false;
   if (!explicit && SOURCE_DETAIL_GENERIC_RE.test(action)) return false;
   if (explicit && /^(?:done|selesai|finished)[.!]?$/i.test(action)) return true;

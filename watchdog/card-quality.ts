@@ -1,3 +1,4 @@
+import { isDescriptiveActionHeading } from '../shared/actionHeading';
 import { createHash } from 'node:crypto';
 import type { FeedItem, FeedSourceRef } from '../shared/types';
 
@@ -27,7 +28,7 @@ export function orderedStepCount(text: string): number | null {
     if(Number(m[1])!==i+1) return null;
     const start=m.index!+m[0].length;
     const body=text.slice(start,markers[i+1]?.index??text.length).replace(/^[\s\p{Extended_Pictographic}\uFE0F\u200D]+/u,'').trim();
-    if((!ACTION.test(body)&&!CJK_ACTION.test(body))||/^open\s+interest\b/i.test(body)){
+    if((!ACTION.test(body)&&!CJK_ACTION.test(body))||isDescriptiveActionHeading(body)){
       // A trailing explicitly labeled note is not a task. The preceding
       // consecutive actions remain a conservative lower bound.
       if(i===markers.length-1&&i>=2&&TRAILING_META.test(body))return i;

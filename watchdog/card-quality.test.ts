@@ -108,5 +108,5 @@ test('ordered gap checks recognize source-detail parser action verbs but not des
   expect(orderedStepCount('1. Stake test tokens\n2. Confirm the amount\n3. Continue')).toBe(3);
   expect(orderedStepCount('1. Delegate tokens\n2. Restake the rewards\n3. Copy the identifier')).toBe(3);
   expect(orderedStepCount('1. Koneksikan akun\n2. Konfirmasi pilihan\n3. Pilih jaringan')).toBe(3);
-  expect(orderedStepCount('1. Stake is a protocol concept\n2. Rewards: unknown\n3. Metrics')).toBeNull();
+  expect(orderedStepCount('1. Stake is a protocol concept\n2. Confirm your network\n3. Submit the form')).toBeNull();
 });

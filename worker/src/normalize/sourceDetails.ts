@@ -1,6 +1,6 @@
 import { isCapturedSourceNoise } from '../../../shared/dropNoise';
 import { isGamblingPost, isGamblingSourceHandle } from '../../../shared/gamblingFilter';
-import { publicDropItems } from '../../../shared/publicDrops';
+import { publicDropItems, xStatusId } from '../../../shared/publicDrops';
 import { isReviewedBadgerWebsite } from '../../../shared/reviewedClaimStatus';
 import { isReviewedX1LastEpoch } from '../../../shared/reviewedX1Status';
 import { telegramMessageReference } from '../../../shared/telegramRecap';
@@ -32,15 +32,15 @@ function publicReference(ref: FeedSourceRef): boolean {
     const m=/^https:\/\/(?:www\.)?(?:twitter|x)\.com\/([a-z0-9_]+)\/status\/[1-9]\d{4,24}\/?$/i.exec(ref.postUrl);
     return Boolean(m && m[1].toLowerCase()===ref.handle.replace(/^@/,'').toLowerCase());
   }
-  // Other sources are registered public feeds; do not follow or discover new URLs.
-  // Permit conventional article IDs, language/tracking parameters and section
-  // fragments. Do not echo signed or opaque credential-bearing feed URLs.
+  // Only demonstrably public permalink forms. An arbitrary slug/ref/UTM
+  // value can be a credential even if its parameter name seems innocuous.
   const query=[...u.searchParams];
-  const safeQuery=query.length<=8 && query.every(([key,value])=>
-    /^(?:id|p|post|post_id|article|article_id|slug|page|lang|ref|utm_(?:source|medium|campaign|content|term))$/i.test(key)
-    && /^[a-z0-9_. -]{0,96}$/i.test(value));
-  const safeFragment=!u.hash || /^#[a-z][a-z0-9_-]{0,95}$/i.test(u.hash);
-  return ref.platform==='feed' && safeQuery && safeFragment && u.hostname.includes('.') && !isBlockedHost(u.hostname) && !/^(?:\d+\.){3}\d+$/.test(u.hostname) && !/\.(?:local|internal|localhost)$/i.test(u.hostname);
+  const calendarSlug=query.length===1 && u.pathname==='/' && u.hostname==='airdropalert.com' && ref.handle==='airdropalert_calendar' &&
+    query[0][0]==='aa_calendar_event' && query[0][1].length<=96 && /^[a-z][a-z0-9]{0,19}(?:-[a-z0-9]{1,20}){1,14}$/.test(query[0][1]);
+  const safeQuery=calendarSlug || (query.length<=2 && new Set(query.map(([k])=>k)).size===query.length &&
+    query.every(([k,v])=> /^(?:id|p|post|post_id|article|article_id|page)$/.test(k) && /^[1-9]\d{0,11}$/.test(v)));
+  const safeFragment=!u.hash || /^(?:#article|#comments|#content|#details|#overview)$/.test(u.hash);
+  return ref.platform==='feed' && safeQuery && safeFragment && u.hostname.includes('.') && (calendarSlug || !isBlockedHost(u.hostname)) && !/^(?:\d+\.){3}\d+$/.test(u.hostname) && !/\.(?:local|internal|localhost)$/i.test(u.hostname);
 }
 // Examine a normalized policy-only copy; never log candidate content.
 const policyText = (s:string) => s.normalize('NFKC').replace(/[\p{Cf}\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/gu,'');
@@ -56,12 +56,24 @@ function sourceDetail(item:FeedItem,ref:FeedSourceRef,row:SourceRow|undefined):F
     if(!Array.isArray(x) || x.length>256 || !x.every(v=>typeof v==='string' && v.length<=2048)) return missing(ref,'unverified-source');
     urls=x;
   } catch { return missing(ref,'unverified-source'); }
+  const evidenceLinks=urls.filter(url=>{
+    if(url===ref.postUrl)return false;
+    if(ref.platform==='telegram'){
+      const origin=telegramMessageReference(ref.postUrl)?.url;
+      if(origin && telegramMessageReference(url)?.url===origin)return false;
+    }
+    if(ref.platform==='x'){
+      const origin=xStatusId(ref.postUrl);
+      if(origin && xStatusId(url)===origin)return false;
+    }
+    return true;
+  });
   const original=row.text;
   if (SENSITIVE.test(policyText(original)) || /<\/?(?:script|iframe|html|body|style)(?:\s|>)/i.test(original)
       || row.is_roundup===1 || isRoundupPost(original) || isMultiProjectRoundup(original,urls)
       || isReviewedBadgerWebsite(item) || isReviewedX1LastEpoch(item)
       || isGamblingPost({project:item.project,domain:item.domain,text:original,urls})
-      || isCapturedSourceNoise({...item,sources:[ref],summary:original,steps:[],links:urls.map(url=>({url,known:false}))})) {
+      || isCapturedSourceNoise({...item,sources:[ref],summary:original,steps:[],links:evidenceLinks.map(url=>({url,known:false}))})) {
     return missing(ref,'source-policy');
   }
   // No markdown, HTML or source actions are executed. Preserve line boundaries.
