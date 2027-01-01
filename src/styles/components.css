@@ -164,6 +164,12 @@
     background-color var(--duration-fast) var(--ease-standard);
 }
 
+/* Anchor clipped screen-reader hints to their own scrollable KPI card.
+   A viewport-relative off-screen hint otherwise widens the mobile document. */
+.kpi-strip > .kpi-card:has(> .sr) {
+  position: relative;
+}
+
 .kpi-card:hover {
   border-color: var(--color-border-emphasized);
   box-shadow: var(--shadow-low);

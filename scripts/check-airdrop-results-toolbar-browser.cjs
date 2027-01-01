@@ -54,6 +54,7 @@ const airdrops = {
               bar: { left: r.left, right: r.right }, buttons, table: table?.width, wrapper: wrapper?.width };
           });
           assert.equal(result.viewport, width);
+          assert.equal(result.document, width, 'document overflow');
           assert.ok(result.body <= width + 1, 'body overflow');
           for (const btn of result.buttons) {
             assert.ok(btn.width > 0 && btn.left >= result.bar.left - 1 && btn.right <= result.bar.right + 1, JSON.stringify(btn));
@@ -65,6 +66,12 @@ const airdrops = {
           return { doc: result.document, body: result.body, toggleRight: result.buttons.at(-1)?.right, table: result.table, wrapper: result.wrapper };
         };
         const base = await measure('cards');
+        const kpiHint = await page.locator('.kpi-strip .kpi-card').filter({hasText:'S-Tier Projects'}).evaluate(button => {
+          const hint = [...button.querySelectorAll('.sr')].find(e => e.textContent.includes('Filters to S-Tier.'));
+          return { described: Boolean(hint && button.getAttribute('aria-describedby')?.split(/\s+/).includes(hint.id)), anchored: hint?.offsetParent === button };
+        });
+        assert.deepEqual(kpiHint, { described: true, anchored: true }, 'screen-reader hint remains associated and contained');
+
         await page.getByRole('searchbox').first().fill('Arc');
         const reset = page.getByRole('button', {name:'Reset filters', exact:true});
         await reset.waitFor();
@@ -78,7 +85,7 @@ const airdrops = {
         await page.getByRole('button', {name:'Details for Other fixture',exact:true}).waitFor();
         const resetCompact = await measure('compact');
         assert.deepEqual(errors,[]);
-        console.log(JSON.stringify({mode,width,base,filtered,compact,resetCompact,errors}));
+        console.log(JSON.stringify({mode,width,base,filtered,compact,resetCompact,kpiHint,errors}));
         await ctx.close();
       }
     }
