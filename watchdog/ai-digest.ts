@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { cleanPublicText as clean } from './public-text';
+import { cleanPublicText as clean, feedTermNames, sanitizeFeedTerms, type FeedTermName, type FeedTerms } from './public-text';
 
 export const MODEL = '@cf/google/gemma-4-26b-a4b-it';
-export const POLICY = 'extractive-card-editor-v1';
+export const POLICY = 'extractive-card-editor-v2';
 export const LIMITS = { batches: 6, cards: 24, requestBytes: 12_000, outputTokens: 1_000, responseBytes: 64_000, inputCards: 2_000 } as const;
 const repo = 'katsugtgz/web3-data-dashboard';
 const groups = ['opportunities','updates','review'] as const;
@@ -31,10 +31,38 @@ const features = [
   ['milestone', /\b(?:released?|launched?|completed|announced|mainnet|upgrade|milestone|update|rilis)\b/i],
 ] as const;
 const risk = new Set(['negative','eligibility','cost','uncertain']);
-const tagsFor = (p: string) => features.filter(([,re]) => re.test(p)).map(([tag])=>tag);
-type Card = {id:string; title:string; phrases:string[]; signals:string[][]; digest:string};
+
+// A local ambiguity signal, not a conclusion that payment is actually required.
+// Match a fee requirement or an activity explicitly priced per attempt, not a
+// standalone reward amount, funding round, or ordinary date/count.
+const currency=String.raw`(?:dollars?|usd|usdc|usdt|euros?|eur|pounds?|gbp|rupiah|idr|dai|eth|sol|btc|bnb|ton|sui|matic|arb|op|avax|ftm|near|apt|sei|tia|hype)`;
+const amount=String.raw`(?:[$€£]\s*\d+(?:[.,]\d+)?|(?:\d+(?:[.,]\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|fifty|hundred)\s+${currency}\b)`;
+const attempts=String.raw`(?:draws?|spins?|entries|entry|tickets?|attempts?)`;
+const activity=String.raw`(?:${attempts}|participation|registration|access|membership)`;
+const fee=String.raw`(?:(?:entry|registration|participation|membership|access|gas|network|service|processing|transaction)\s+)?fee\b`;
+const label=String.raw`(?:${fee}|deposit\b|(?:price|cost)\s+per\s+${attempts}\b|(?:entry|participation|registration|access|membership)\s+(?:price|cost)\b)`;
+const zeroCost=new RegExp(String.raw`^(?:free(?:\s*mint)?|(?:no|zero) fee|[$€£]?0(?:[.,]0+)?(?:\s*${currency})?)$`,'i');
+const explicitlyFree=(p:string)=>zeroCost.test(p);
+const amountPattern=new RegExp(amount,'gi');
+const obligation=new RegExp(String.raw`\b(?:(?:fee|deposit|payment|purchase|biaya)(?:\s+of\s+${amount})?\s+(?:(?:is|are|may be)\s+)?(?:required|mandatory|needed|wajib)\b|(?:must|need to|required to|have to)\s+(?:pay|deposit|spend|purchase)\b)`,'gi');
+const pricedCondition=new RegExp(String.raw`(?:\b(?:pay|deposit|spend|purchase)\s+${amount}|\b${activity}\s+(?:costs?|is|are)\s+${amount}|\b${attempts}\s+(?:for|at)\s+${amount}\s*(?:each\b|per\s+${attempts}\b)|\b${label}\s*(?:(?:is|are|of|:)\s*)?${amount}|(?<!\w)${amount}\s+${fee}(?!\s+(?:rebate|refund|reimbursement|reward)\b))`,'gi');
+const unwaived=(p:string,m:RegExpMatchArray)=>
+  // An immediate explicit waiver negates only its own match; another
+  // positive obligation in the same sentence still triggers review.
+  !/\b(?:no|zero|without|not(?:\s+a)?)\s+$/i.test(p.slice(0,m.index));
+// A trailing unconditional waiver only applies to that matched price.
+// Conditional/uncertain waiver wording stays reviewable.
+const waivedAfter=(p:string,m:RegExpMatchArray)=>/^\s*[,:(]?\s*(?:(?:is|are|was|were)\s+)?waived\b\s*\)?\s*(?:$|[.!?;]|(?:,\s*)?(?:and|but)\b)/i.test(p.slice((m.index??0)+m[0].length));
+const possibleCharge=(p:string)=>[...p.matchAll(obligation)].some(m=>unwaived(p,m))||
+  [...p.matchAll(pricedCondition)].some(m=>unwaived(p,m)&&!waivedAfter(p,m)&&[...m[0].matchAll(amountPattern)].some(a=>!explicitlyFree(a[0])));
+const tagsFor = (p: string):string[] => {
+  const tags:string[]=features.filter(([,re]) => re.test(p)).map(([tag])=>tag);
+  if(possibleCharge(p)&&!tags.includes('cost'))tags.push('cost');
+  return tags;
+};
+type Card = {id:string; title:string; source_summary:string; phrases:string[]; signals:string[][]; feed_terms:FeedTerms; omitted_feed_terms:FeedTermName[]; reviewRequired:boolean; digest:string};
 type Choice = {pick:number; group:Group};
-type Entry = { id:string; title:string; excerpt:string; group:Group; selection:'ai'|'reused_ai'|'deterministic'; pick:number; digest:string };
+type Entry = { id:string; title:string; excerpt:string; source_summary:string; feed_terms:FeedTerms; omitted_feed_terms:FeedTermName[]; group:Group; selection:'ai'|'reused_ai'|'deterministic'; pick:number; digest:string };
 type FinishReason = 'stop'|'length'|'content_filter'|'tool_calls'|'function_call'|'other';
 type FailureReason = 'http_quota'|'http_error'|'network_error'|'missing_body'|'response_read_error'|'response_too_large'|
   'invalid_envelope_json'|'invalid_envelope_shape'|'provider_not_successful'|'invalid_result'|'model_mismatch'|
@@ -57,18 +85,30 @@ function makeCard(row: unknown): Card|null {
   const all=text.split(/(?<=[.!?])\s+(?=[\p{Lu}\p{Lo}\d])/u);
   if (all.length>8 || all.some(x=>x.length>480)) return null;
   const phrases=[...new Set(all)];
-  const signals=phrases.map(tagsFor);
-  return {id:v.id,title,phrases,signals,digest:hash([POLICY,MODEL,v.id,title,text])};
+  const signals=phrases.map(tagsFor), {feed_terms,omitted_feed_terms:localOmitted}=sanitizeFeedTerms(v);
+  const priorOmitted=v.omitted_feed_terms;
+  if(priorOmitted!==undefined&&(!Array.isArray(priorOmitted)||priorOmitted.length>feedTermNames.length||
+    priorOmitted.some(name=>!feedTermNames.some(k=>k===name))))return null;
+  const omitted=new Set([...localOmitted,...(priorOmitted??[])]);
+  const omitted_feed_terms=feedTermNames.filter(name=>omitted.has(name));
+  // Preserve the WHOLE bounded summary, not just terms our vocabulary knows.
+  // Separately show observed normalized feed terms as claims, never facts.
+  // Unusable provided fields, a nonfree/unknown cost field or a potential
+  // monetary requirement warrant review regardless of the model's choice.
+  const reviewRequired=omitted_feed_terms.length>0||
+    (feed_terms.cost!==undefined&&!explicitlyFree(feed_terms.cost))||phrases.some(possibleCharge);
+  return {id:v.id,title,source_summary:text,phrases,signals,feed_terms,omitted_feed_terms,reviewRequired,
+    digest:hash([POLICY,MODEL,v.id,title,text,feed_terms,omitted_feed_terms])};
 }
 const legalPicks=(c:Card)=>{
-  // Negative/eligibility/fee statements are never hidden by a positive quote:
-  // if present prefer those sentences, while full source remains canonical.
+  // Prefer a detected condition as the editorial lead; every phrase in the
+  // bounded source summary is also retained, even when no feature matches.
   const guarded=c.signals.flatMap((t,i)=>t.some(s=>risk.has(s))?[i]:[]);
   return guarded.length?guarded:c.phrases.map((_,i)=>i);
 };
 const legalGroups=(c:Card):Group[]=>{
   const tags=c.signals.flat();
-  if(tags.includes('negative')||tags.includes('uncertain')) return ['review'];
+  if(c.reviewRequired||tags.includes('negative')||tags.includes('uncertain')) return ['review'];
   const out:Group[]=['review'];
   if(tags.includes('milestone')||tags.includes('development')||tags.includes('timing')) out.push('updates');
   if(tags.includes('participation')||tags.includes('testnet')||tags.includes('reward_claim')) out.push('opportunities');
@@ -77,13 +117,18 @@ const legalGroups=(c:Card):Group[]=>{
 const fallback=(c:Card):Choice=>({pick:legalPicks(c)[0]!,group:legalGroups(c).at(-1)!});
 const valid=(c:Card,p:unknown,g:unknown):boolean=>whole(p)&&legalPicks(c).includes(p)&&group(g)&&legalGroups(c).includes(g);
 function entry(c:Card, choice:Choice, selection:Entry['selection']):Entry {
-  return {id:c.id,title:c.title,excerpt:c.phrases[choice.pick]!,group:choice.group,selection,pick:choice.pick,digest:c.digest};
+  return {id:c.id,title:c.title,excerpt:c.phrases[choice.pick]!,source_summary:c.source_summary,feed_terms:c.feed_terms,
+    omitted_feed_terms:c.omitted_feed_terms,group:choice.group,selection,pick:choice.pick,digest:c.digest};
 }
 function priorIndex(prior:unknown):Map<string,Record<string,unknown>>|null{
   const m=new Map<string,Record<string,unknown>>();
   if(prior===undefined)return m;
   const r=obj(prior);
-  if(!r||r.mode!=='shadow_only'||r.schema_version!==1||r.model!==MODEL||r.policy!==POLICY||!Array.isArray(r.cards)||r.cards.length>LIMITS.inputCards)return null;
+  if(!r||r.mode!=='shadow_only'||r.schema_version!==1||r.model!==MODEL||!Array.isArray(r.cards)||r.cards.length>LIMITS.inputCards)return null;
+  // v1 did not bind observed terms or preserve the complete source summary.
+  // Drop all v1 choices once, not all inference indefinitely.
+  if(r.policy==='extractive-card-editor-v1')return m;
+  if(r.policy!==POLICY)return null;
   for(const item of r.cards){
     const row=obj(item);
     if(row&&(row.selection==='ai'||row.selection==='reused_ai')&&typeof row.digest==='string'&&/^[a-f\d]{64}$/.test(row.digest)&&!m.has(row.digest))m.set(row.digest,row);
@@ -234,7 +279,13 @@ export function preview(d:Summary){
  const names={opportunities:'Aktivitas',updates:'Perkembangan',review:'Perlu ditinjau'};
  const facts=(m:Record<string,number>)=>Object.entries(m).map(([k,v])=>esc(k)+': '+v).join(' · ')||'belum tersedia';
  const counts=groups.map(g=>[g,d.cards.filter(c=>c.group===g)] as const);
- return `<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Radar | Ringkasan editorial</title><style>body{max-width:78rem;margin:auto;padding:2rem;font:1rem/1.5 system-ui;background:#091b25;color:#edf8fb}header{border-bottom:2px solid #55dcbc}small,footer{color:#adc5cd}ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:.85rem;list-style:none;padding:0}li{background:#122e3b;border-radius:.7rem;padding:1rem;overflow-wrap:anywhere}li p{margin:.35rem 0}h2{font-size:1.2rem}h1{line-height:1.1}</style><header><small>WEB3 RADAR · PRATINJAU</small><h1>Ringkasan editorial</h1><p>Petikan sumber, bukan fakta terverifikasi atau ringkasan semua syarat. Feed asli tidak berubah.</p></header><p><strong>Kondisi sumber:</strong> ${facts(d.source_health)}<br><strong>Baris pasar teramati:</strong> ${facts(d.market_rows)}</p><p>${d.ai} dipilih AI · ${d.reused} pilihan AI sebelumnya · ${d.deterministic} pilihan otomatis · ${d.excluded} entri tidak ditampilkan.</p>${counts.map(([g,cards])=>`<section><h2>${names[g]} (${cards.length})</h2>${cards.length?`<ul>${cards.map(c=>`<li><strong>${esc(c.title)}</strong><p>${esc(c.excerpt)}</p><small>${c.selection==='ai'?'Pilihan AI':c.selection==='reused_ai'?'Pilihan AI tersimpan':'Tanpa AI'}</small></li>`).join('')}</ul>`:'<p>Tidak ada kartu.</p>'}</section>`).join('')}<footer>${esc(d.observed_at??'Waktu tidak tersedia')} · ${esc(d.status)} · ${d.calls} permintaan</footer></html>`;
+ const evidence=(c:Entry)=>{
+   const summary=c.source_summary===c.excerpt?'':`<p><small>Konteks ringkasan feed lengkap:</small><br>${esc(c.source_summary)}</p>`;
+   const terms=feedTermNames.flatMap(k=>c.feed_terms[k]?[esc(k==='cost'?'Biaya':'Tenggat')+': '+esc(c.feed_terms[k]!)]:[]).join(' · ');
+   return summary+(terms?`<p><small>Nilai feed, belum diverifikasi:</small><br>${terms}</p>`:'')+
+     (c.omitted_feed_terms.length?'<p><small>Ada nilai feed yang tidak dapat ditampilkan. Tinjau feed asli.</small></p>':'');
+ };
+ return `<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Radar | Ringkasan editorial</title><style>body{max-width:78rem;margin:auto;padding:2rem;font:1rem/1.5 system-ui;background:#091b25;color:#edf8fb}header{border-bottom:2px solid #55dcbc}small,footer{color:#adc5cd}ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:.85rem;list-style:none;padding:0}li{background:#122e3b;border-radius:.7rem;padding:1rem;overflow-wrap:anywhere}li p{margin:.35rem 0}h2{font-size:1.2rem}h1{line-height:1.1}</style><header><small>WEB3 RADAR · PRATINJAU</small><h1>Ringkasan editorial</h1><p>Petikan dan konteks lengkap ringkasan feed yang tersedia, bukan fakta terverifikasi atau seluruh syarat sumber asli. Biaya/tenggat yang tidak tersedia bukan berarti gratis atau tanpa batas waktu. Feed asli tidak berubah.</p></header><p><strong>Kondisi sumber:</strong> ${facts(d.source_health)}<br><strong>Baris pasar teramati:</strong> ${facts(d.market_rows)}</p><p>${d.ai} dipilih AI · ${d.reused} pilihan AI sebelumnya · ${d.deterministic} pilihan otomatis · ${d.excluded} entri tidak ditampilkan.</p>${counts.map(([g,cards])=>`<section><h2>${names[g]} (${cards.length})</h2>${cards.length?`<ul>${cards.map(c=>`<li><strong>${esc(c.title)}</strong><p>${esc(c.excerpt)}</p>${evidence(c)}<small>${c.selection==='ai'?'Pilihan AI':c.selection==='reused_ai'?'Pilihan AI tersimpan':'Tanpa AI'}</small></li>`).join('')}</ul>`:'<p>Tidak ada kartu.</p>'}</section>`).join('')}<footer>${esc(d.observed_at??'Waktu tidak tersedia')} · ${esc(d.status)} · ${d.calls} permintaan</footer></html>`;
 }
 async function readJson(path:string,max:number){
  const f=await open(path,'r');try{
@@ -249,7 +300,7 @@ if(import.meta.main){
   if(!input||!output||extra.length||!output.endsWith('digest.json'))throw new Error('args');
   const html=join(dirname(output),'digest.html');const paths=[input,output,html,...(prior?[prior]:[])].map(p=>resolve(p));
   if(new Set(paths).size!==paths.length)throw new Error('paths');
-  const context=await readJson(input,4_000_000);const history=prior?await readJson(prior,4_000_000):undefined;
+  const context=await readJson(input,4_000_000);const history=prior?await readJson(prior,8_000_000):undefined;
   const d=await runDigest(context,process.env,fetch,history);await mkdir(dirname(output),{recursive:true});
   await writeFile(output,JSON.stringify(d)+'\n',{flag:'wx',mode:0o600});await writeFile(html,preview(d),{flag:'wx',mode:0o600});
   console.log(JSON.stringify({mode:d.mode,status:d.status,calls:d.calls,selected:d.ai,reused:d.reused,deterministic:d.deterministic}));

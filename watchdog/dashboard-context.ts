@@ -1,9 +1,9 @@
 import type { FeedItem } from '../shared/types';
 import type { Report } from './audit';
-import { cleanPublicText as clean } from './public-text';
+import { cleanPublicText as clean, sanitizeFeedTerms, type FeedTermName } from './public-text';
 
 const MAX = 1600;
-type ContextCard={id:string;project:string;summary:string;cost?:string;deadline?:string;rewardPool?:string;taskTypes?:string[];score?:number};
+type ContextCard={id:string;project:string;summary:string;cost?:string;deadline?:string;rewardPool?:string;omitted_feed_terms?:FeedTermName[];taskTypes?:string[];score?:number};
 export function collectDashboardContext(){
   const cards=new Map<string,ContextCard>();
   const observe=(item:FeedItem)=>{
@@ -11,10 +11,10 @@ export function collectDashboardContext(){
     if(!/^[a-zA-Z0-9:_-]{1,160}$/.test(item.id))return;
     const summary=clean(item.summary,1200),project=clean(item.project,100);
     if(!project||!summary||item.risk?.level!=='ok')return;
-    const cost=clean(item.cost,80),deadline=clean(item.deadline,80),rewardPool=clean(item.rewardPool,80);
+    const {feed_terms,omitted_feed_terms}=sanitizeFeedTerms(item),rewardPool=clean(item.rewardPool,80);
     cards.set(item.id,{id:item.id,project,summary,
-      ...(cost?{cost}:{}),
-      ...(deadline?{deadline}:{}),
+      ...feed_terms,
+      ...(omitted_feed_terms.length?{omitted_feed_terms}:{}),
       ...(rewardPool?{rewardPool}:{}),
       ...(Array.isArray(item.taskTypes)?{taskTypes:item.taskTypes.filter(x=>typeof x==='string'&&/^[a-z-]{1,24}$/.test(x)).slice(0,12)}:{}),
       ...(Number.isFinite(item.score)?{score:item.score}:{})});

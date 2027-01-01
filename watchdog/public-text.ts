@@ -5,3 +5,19 @@ export function cleanPublicText(x:unknown, max:number) {
   const t=x.normalize('NFKC').replace(/\s+/gu,' ').trim();
   return t && [...t].length<=max && !sensitive.test(t) ? t : null;
 }
+
+// Preserve a safe marker when a provided feed term cannot be displayed.
+// An absent term is not evidence that the activity is free or has no deadline.
+export const feedTermNames=['cost','deadline'] as const;
+export type FeedTermName=typeof feedTermNames[number];
+export type FeedTerms=Partial<Record<FeedTermName,string>>;
+export function sanitizeFeedTerms(v:Partial<Record<FeedTermName,unknown>>){
+  const feed_terms:FeedTerms={}, omitted_feed_terms:FeedTermName[]=[];
+  for(const name of feedTermNames){
+    if(v[name]===undefined||v[name]===null)continue;
+    const safe=cleanPublicText(v[name],80);
+    if(safe)feed_terms[name]=safe;
+    else omitted_feed_terms.push(name);
+  }
+  return {feed_terms,omitted_feed_terms};
+}
