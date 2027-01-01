@@ -68,13 +68,18 @@ describe('read-only on-demand public source evidence',()=>{
   });
   test('registered public feed permalinks support article parameters but never publish signed query values',async()=>{
     seed();
-    t.sqlite.exec("UPDATE sources SET platform='feed',handle='test-news';UPDATE posts SET post_url='https://news.example/item?id=12#article'");
+    t.sqlite.exec("UPDATE sources SET platform='feed',handle='airdroptracker_rss';UPDATE posts SET post_url='https://www.airdroptracker.io/megaeth-guide?id=12#article'");
     const get=async()=>(await (await request()).json() as FeedSourceDetailResponse).sources;
     const refs=await get();expect(refs).toHaveLength(1);expect(refs[0].text).toBe(raw);
     for(const q of ['id=Bearer%20synthetic.placeholder','slug=eyJfake.scope.fake','ref=opaque-bearer-fixture','id=1&id=2']) {
-      t.sqlite.query('UPDATE posts SET post_url=?').run('https://news.example/item?'+q);
+      t.sqlite.query('UPDATE posts SET post_url=?').run('https://www.airdroptracker.io/megaeth-guide?'+q);
       expect(await get()).toEqual([]);
     }
+    for(const unsafe of ['https://www.airdroptracker.io/private/fixture-only-bearer','https://www.airdroptracker.io/fixtureOnlyOpaqueValue1234567890', 'https://www.airdroptracker.io/private/../megaeth-guide','https://wrong.example/megaeth-guide']) {
+      t.sqlite.query('UPDATE posts SET post_url=?').run(unsafe);expect(await get()).toEqual([]);
+    }
+    t.sqlite.exec("UPDATE sources SET handle='definvestor_substack';UPDATE posts SET post_url='https://www.thedefinvestor.com/p/top-airdrops'");
+    expect((await get())[0].text).toBe(raw);
     t.sqlite.exec("UPDATE sources SET handle='airdropalert_calendar';UPDATE posts SET post_url='https://airdropalert.com/?aa_calendar_event=river-season-7-ends'");
     expect((await get())[0].text).toBe(raw);
     t.sqlite.exec("UPDATE posts SET post_url='https://news.example/item?signature=synthetic-not-a-token'");

@@ -7,7 +7,6 @@ import { telegramMessageReference } from '../../../shared/telegramRecap';
 import type { FeedItem, FeedSourceDetail, FeedSourceDetailResponse, FeedSourceRef } from '../../../shared/types';
 import { prepareFeedRender, type ClusterFeedRow, type FeedRenderContext } from './cluster';
 import { isMultiProjectRoundup } from './linkAttribution';
-import { isBlockedHost } from '../safety';
 import { completeStepPrefix, extractSourceSteps } from './parse';
 import { isRoundupPost } from './projectName';
 
@@ -21,6 +20,21 @@ interface SourceRow {
 }
 const missing = (ref: FeedSourceRef, reason:string):FeedSourceDetail =>
   ({...ref, status:'unavailable', steps:[], stepsTruncated:false, reason});
+
+// Source bodies may be released only for permalink families whose public routes
+// are established by the configured adapters; unknown feeds stay unavailable.
+const ARTICLE_SLUG=/^[a-z][a-z0-9]{0,19}(?:-[a-z0-9]{1,20}){0,14}$/;
+function registeredFeedPath(handle:string,u:URL,calendar:boolean):boolean {
+  if(calendar) return true;
+  const path=u.pathname, parts=path.split('/').filter(Boolean);
+  const article=(value:string)=>value.length<=96 && ARTICLE_SLUG.test(value);
+  if(handle==='pendle_points')return u.origin==='https://app.pendle.finance' && path==='/points';
+  if(handle==='galxe_trending')return u.origin==='https://app.galxe.com' && /^\/quest\/[A-Za-z0-9][A-Za-z0-9_-]{0,31}\/GC[A-Za-z0-9_]{2,24}$/.test(path);
+  const rss=(handle==='airdroptracker_rss' && u.origin==='https://www.airdroptracker.io') || (handle==='airdrops_io_rss' && u.origin==='https://airdrops.io');
+  if(rss)return parts.length===1 && /^\/[^/]+\/?$/.test(path) && article(parts[0]);
+  const substack=(handle==='definvestor_substack' && u.origin==='https://www.thedefinvestor.com') || (handle==='threading_substack' && u.origin==='https://threadingontheedge.substack.com');
+  return substack && /^\/p\/[^/]+\/?$/.test(path) && article(parts[1]);
+}
 
 function publicReference(ref: FeedSourceRef): boolean {
   if (ref.handle.length>256 || ref.postUrl.length>2048 || isGamblingSourceHandle(ref.handle) || SENSITIVE.test(policyText(ref.handle+' '+ref.postUrl))) return false;
@@ -40,7 +54,8 @@ function publicReference(ref: FeedSourceRef): boolean {
   const safeQuery=calendarSlug || (query.length<=2 && new Set(query.map(([k])=>k)).size===query.length &&
     query.every(([k,v])=> /^(?:id|p|post|post_id|article|article_id|page)$/.test(k) && /^[1-9]\d{0,11}$/.test(v)));
   const safeFragment=!u.hash || /^(?:#article|#comments|#content|#details|#overview)$/.test(u.hash);
-  return ref.platform==='feed' && safeQuery && safeFragment && u.hostname.includes('.') && (calendarSlug || !isBlockedHost(u.hostname)) && !/^(?:\d+\.){3}\d+$/.test(u.hostname) && !/\.(?:local|internal|localhost)$/i.test(u.hostname);
+  return ref.platform==='feed' && u.href===ref.postUrl && safeQuery && safeFragment &&
+    registeredFeedPath(ref.handle,u,calendarSlug);
 }
 // Examine a normalized policy-only copy; never log candidate content.
 const policyText = (s:string) => s.normalize('NFKC').replace(/[\p{Cf}\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/gu,'');
