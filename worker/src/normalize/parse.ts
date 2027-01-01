@@ -796,6 +796,108 @@ function extractSteps(text: string): string[] {
   return steps;
 }
 
+// Source-details extraction is independent from the compact four-step metadata.
+// These are display-only excerpts of ONE original public post, not agent instructions.
+const MAX_SOURCE_DETAIL_STEPS = 24;
+const MAX_SOURCE_DETAIL_STEP_LEN = 512;
+
+// Numeric marker must have a word/start boundary and cannot split a decimal,
+// URL path or ticker. Unlike the compact parser this also accepts inline lists.
+const SOURCE_DETAIL_MARKER_RE =
+  /(?:^|[ \t])(?:(?:step[ \t]+)?\d{1,2}[ \t]*[.):\-](?:[ \t]+|(?=\p{L}))|\d\uFE0F?\u20E3[ \t]*|step[ \t]*[:\-][ \t]+|[•▪●▸►➖❯‣⁃➜→➡✅☑]\uFE0F?[ \t]*)|^[ \t]*[*\-–—][ \t]+/giu;
+const SOURCE_DETAIL_HEADING_RE =
+  /^(?:evaluation|evaluasi|reward(?:s|\s+pool)?|deadline|cost|notes?|source|requirements?|eligibility|link(?:s)?|official (?:announcement|link)|disclaimer)\s*:/i;
+
+// Recognize source-authored imperative UI actions and common Indonesian
+// equivalents without altering language, translating text, or inventing steps.
+const SOURCE_DETAIL_EXTRA_ACTION_RE =
+  /^(?:please\s+)?(?:click|tap|paste|enter|select|confirm|continue|check|read|navigate|scan|request|switch|type|copy|visit|activate|accept|choose|view|press|buka|klik|ketik|isi|masuk|gabung|ikuti|konek(?:si|sikan)?|hubungkan|sambung(?:kan)?|daftar|registrasi|klaim|cek|salin|tempel|masukkan|selesaikan|kerjakan|konfirmasi|verifikasi|kirim|lengkapi|unggah|pilih|bagikan|undang|kunjungi|jawab|ambil|buat|pakai|gunakan|aç|bağla|katıl|kaydol|tıkla|tamamla|abre|conecta|registra|selecciona|confirma|visita)(?=\s|$|[.,:;!?])/iu;
+// Common CJK action prefixes; source strings themselves remain as authored.
+const SOURCE_DETAIL_CJK_ACTION_RE =
+  /^(?:\u6253\u5f00|\u8fde\u63a5|\u9023\u63a5|\u7ed1\u5b9a|\u9ede\u64ca|\u70b9\u51fb|\u52a0\u5165|\u586b\u5199|\u5b8c\u6210|\u63d0\u4ea4|\u9886\u53d6|\u5173\u6ce8|\u8f6c\u53d1|\u6ce8\u518c|\u767b\u5f55|\u767b\u9304|\u8907\u88fd|\u590d\u5236)/u;
+const SOURCE_DETAIL_UNSAFE_RE =
+  /(?:\b(?:ignore|disregard|override)\b.{0,60}\b(?:prior|previous|system|developer)\b.{0,30}\b(?:instruction|prompt|message)s?\b|\b(?:reveal|print|expose|show)\b.{0,30}\b(?:system prompt|developer message)\b|\b(?:javascript|vbscript)\s*:|\bdata\s*:\s*(?:[\w.+-]+\/[\w.+-]+|[;,])|\b(?:frasa\s+(?:pemulihan|benih)|kunci\s+pribadi|kata\s+sandi\s+(?:wallet|dompet))\b)/i;
+const SOURCE_DETAIL_GENERIC_RE =
+  /^(?:complete now|complete all|done|register|apply now|join now|continue|start|selesai|daftar|lanjutkan)[.!]?$/i;
+
+function sourceDetailAction(step: string, explicit: boolean): boolean {
+  // Keep safe inline source links and exact wording for the display. The UI
+  // must render the text as text, not HTML or executable/agent instructions.
+  const action = stripEmoji(step).trim();
+  if (!action || SOURCE_DETAIL_HEADING_RE.test(action)) return false;
+  if (STEP_UNSAFE_RE.test(step) || DRAINER_RE.test(step) || DOUBLING_SCAM_RE.test(step) || SOURCE_DETAIL_UNSAFE_RE.test(step)) return false;
+  if (!explicit && SOURCE_DETAIL_GENERIC_RE.test(action)) return false;
+  if (explicit && /^(?:done|selesai|finished)[.!]?$/i.test(action)) return true;
+  return STEP_VERB_RE.test(action) || SOURCE_DETAIL_EXTRA_ACTION_RE.test(action) || SOURCE_DETAIL_CJK_ACTION_RE.test(action);
+}
+
+function normalizeSourceDetailStep(raw: string): string {
+  return raw.replace(/[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]+/g, ' ').replace(/\s+/gu, ' ').trim();
+}
+
+/**
+ * A bounded view of actual ordered steps in a single source post. Explicit
+ * lists win over heuristic plain lines instead of mixing unrelated actions.
+ * Do not deduplicate explicit repetitions (e.g. "click claim" twice). Keep
+ * complete step text or disclose the bound; the full source body remains in
+ * Details even when structured extraction cannot faithfully cover a line.
+ */
+export function extractSourceSteps(text: string): { steps: string[]; stepsTruncated: boolean } {
+  const explicit: string[] = [];
+  const plain: string[] = [];
+  let continuation = -1;
+  for (const line of text.split(/\r?\n/)) {
+    const markers = [...line.matchAll(SOURCE_DETAIL_MARKER_RE)];
+    if (markers.length > 0) {
+      for (let i = 0; i < markers.length; i++) {
+        const marker = markers[i];
+        const start = marker.index! + marker[0].length;
+        const end = markers[i + 1]?.index ?? line.length;
+        const raw = line.slice(start, end);
+        // A flattened post may have an Evaluation/Notes heading immediately
+        // after its last numbered action. Keep it in the original body only.
+        const step = normalizeSourceDetailStep(raw.split(/\s+(?=(?:Evaluation|Evaluasi|Notes?|Reward pool|Deadline|Cost|Disclaimer)\s*:)/i)[0]);
+        if (step) explicit.push(step);
+        continuation = step ? explicit.length - 1 : -1;
+      }
+      continue;
+    }
+    const cleaned = normalizeSourceDetailStep(line);
+    // Only indented, non-action continuation lines belong to the preceding
+    // explicit step; ordinary prose/new headers must not be swallowed.
+    if (cleaned && continuation >= 0 && /^[ \t]{2,}\S/.test(line) &&
+        !SOURCE_DETAIL_HEADING_RE.test(cleaned) && !sourceDetailAction(cleaned, true)) {
+      explicit[continuation] += ' ' + cleaned;
+      continue;
+    }
+    continuation = -1;
+    if (!cleaned) continue;
+    // When there is no explicit task list, use author-written sentences
+    // beginning with a clear action verb; never infer from description.
+    plain.push(...cleaned.split(/(?<=[.!?])\s+/u));
+  }
+
+  const steps: string[] = [];
+  let stepsTruncated = false;
+  const hasExplicit = explicit.length > 0;
+  const seenPlain = new Set<string>();
+  for (const candidate of hasExplicit ? explicit : plain) {
+    if (!sourceDetailAction(candidate, hasExplicit)) continue;
+    if (!hasExplicit) {
+      const key = candidate.toLowerCase();
+      if (seenPlain.has(key)) continue;
+      seenPlain.add(key);
+    }
+    // Deliberately do not crop a long step or pretend a capped list is whole.
+    if ([...candidate].length > MAX_SOURCE_DETAIL_STEP_LEN || steps.length >= MAX_SOURCE_DETAIL_STEPS) {
+      stepsTruncated = true;
+      continue;
+    }
+    steps.push(candidate);
+  }
+  return { steps, stepsTruncated };
+}
+
 /** Extracts deterministic structured metadata for a relevant drop (absent fields are omitted). */
 export function extractRichMetadata(text: string): RichDropMeta {
   const rewardPool = extractRewardPool(text);
