@@ -1,0 +1,22 @@
+watchdog/ai-digest.test.ts
+  h_cc1f32aec57e6b 38-42
+watchdog/ai-digest.ts
+  h_cc1f32aec57e6b 4,45
+watchdog/dashboard-context.test.ts
+  h_cc1f32aec57e6b 7-8,12-22
+watchdog/dashboard-context.ts
+  h_cc1f32aec57e6b 3,14,16-18
+watchdog/public-text.ts
+  h_cc1f32aec57e6b 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3e07b03217afa7c5d902e9fd62cfc1810e13a466",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
