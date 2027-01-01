@@ -1,0 +1,23 @@
+watchdog/audit.test.ts
+  s_7fbce7192e86c2::t_408263849962cf 2-3,18,23-24,85-117
+watchdog/audit.ts
+  s_7fbce7192e86c2::t_2e377172f90b79 42,80-81,173-178,187
+watchdog/report.schema.json
+  s_7fbce7192e86c2::t_b58f598643190f 119-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3a4d1e2c2de094455091ec0172733d483c6d21c4",
+  "prompts": {},
+  "sessions": {
+    "s_7fbce7192e86c2": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2d07a-ec6a-72a6-b458-c2ea5f700687",
+        "model": "deepseek-v4.1-flash-1214"
+      },
+      "human_author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
