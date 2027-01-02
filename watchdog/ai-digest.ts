@@ -5,6 +5,7 @@ import { cleanPublicText as clean, feedTermNames, sanitizeFeedTerms, type FeedTe
 
 export const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 export const POLICY = 'extractive-card-editor-v2';
+const projectionPolicy=(v:Projection)=>`extractive-card-editor-v${v}`;
 export const LIMITS = { batches: 6, cards: 24, requestBytes: 12_000, outputTokens: 1_000, responseBytes: 64_000, inputCards: 2_000 } as const;
 const repo = 'katsugtgz/web3-data-dashboard';
 const groups = ['opportunities','updates','review'] as const;
@@ -30,7 +31,7 @@ const features = [
   ['negative', /\b(?:not|never|no longer|invalid|cancelled|closed|expired|berakhir|tidak)\b/i],
   ['milestone', /\b(?:released?|launched?|completed|announced|mainnet|upgrade|milestone|update|rilis)\b/i],
 ] as const;
-const risk = new Set(['negative','eligibility','cost','uncertain']);
+const risk = new Set(['negative','eligibility','cost','uncertain','material_review']);
 
 // A local ambiguity signal, not a conclusion that payment is actually required.
 // Match a fee requirement or an activity explicitly priced per attempt, not a
@@ -55,9 +56,20 @@ const unwaived=(p:string,m:RegExpMatchArray)=>
 const waivedAfter=(p:string,m:RegExpMatchArray)=>/^\s*[,:(]?\s*(?:(?:is|are|was|were)\s+)?waived\b\s*\)?\s*(?:$|[.!?;]|(?:,\s*)?(?:and|but)\b)/i.test(p.slice((m.index??0)+m[0].length));
 const possibleCharge=(p:string)=>[...p.matchAll(obligation)].some(m=>unwaived(p,m))||
   [...p.matchAll(pricedCondition)].some(m=>unwaived(p,m)&&!waivedAfter(p,m)&&[...m[0].matchAll(amountPattern)].some(a=>!explicitlyFree(a[0])));
-const tagsFor = (p: string):string[] => {
+// Conservative ambiguity triggers: paid chance, explicit capital commitments,
+// separated campaigns, and unconfirmed release. These are review signals,
+// not declarations of wrongdoing or entitlement, and preserve the entire text.
+const materialReviewV3 = (p:string)=>/\b(?:paid\s+(?:draws?|pulls?|spins?|packs?|raffles?)|(?:stake|lock|burn)\s+\d+|buy\s+(?:a\s+)?tokens?|(?:requires?|required)\s+(?:unspecified\s+)?gas|separate\s+(?:additional\s+)?(?:giveaway|campaign|offer)|(?:two|multiple)\s+unrelated\s+campaigns?|no release confirmation|not confirmed|may be released)\b/i.test(p);
+type Projection=2|3|4;
+// First held-out failure analysis: distinguish an explicit capital condition
+// from a free entry label, and do not assign a combined newsletter to one
+// campaign. Missing eligibility/cost details remain reviewable, not paid.
+const materialReviewV4=(p:string)=>materialReviewV3(p)||/\b(?:only after\s+(?:purchasing|buying|locking|staking|paying)|lock\s+(?:tokens?|assets?)|combined newsletter|(?:eligibility|costs?|fees?)\b[^.!?]{0,90}\bwill be announced later)\b/i.test(p);
+const materialReview=(p:string,version:Projection)=>version===2?false:version===3?materialReviewV3(p):materialReviewV4(p);
+const tagsFor = (p: string,projection:Projection=4):string[] => {
   const tags:string[]=features.filter(([,re]) => re.test(p)).map(([tag])=>tag);
   if(possibleCharge(p)&&!tags.includes('cost'))tags.push('cost');
+  if(materialReview(p,projection))tags.push('material_review');
   return tags;
 };
 type Card = {id:string; title:string; source_summary:string; phrases:string[]; signals:string[][]; feed_terms:FeedTerms; omitted_feed_terms:FeedTermName[]; reviewRequired:boolean; digest:string};
@@ -67,15 +79,15 @@ type FinishReason = 'stop'|'length'|'content_filter'|'tool_calls'|'function_call
 type FailureReason = 'http_quota'|'http_error'|'network_error'|'missing_body'|'response_read_error'|'response_too_large'|
   'invalid_envelope_json'|'invalid_envelope_shape'|'provider_not_successful'|'invalid_result'|'model_mismatch'|
   'invalid_choice_envelope'|'missing_finish_reason'|'finish_not_stop'|'refusal'|'unexpected_tool_call'|'output_limit_exceeded'|
-  'missing_content'|'content_too_large'|'invalid_content_json'|'invalid_content_shape'|'wrong_choice_count'|'invalid_tuple'|'duplicate_case'|'disallowed_choice';
+  'usage_unreported'|'missing_content'|'content_too_large'|'invalid_content_json'|'invalid_content_shape'|'wrong_choice_count'|'invalid_tuple'|'duplicate_case'|'disallowed_choice';
 type Receipt = {cards:number; request_bytes:number; status:'ok'|'quota'|'unavailable'|'invalid_response';
-  reason:FailureReason|null; finish_reason:FinishReason|null; http_status:number|null;
+  expected_choice_count:number; received_choice_count:number|null; reason:FailureReason|null; finish_reason:FinishReason|null; http_status:number|null;
   input_tokens:number|null; output_tokens:number|null; reasoning_tokens:number|null; output_cap_reached:boolean|null; neurons:number|null};
 type Summary = { schema_version:1;mode:'shadow_only';model:string;policy:string;revision:string|null;observed_at:string|null;
   status:string; total_input:number;excluded:number;duplicates:number;ai:number;reused:number;deterministic:number;
   source_health:Record<string,number>; market_rows:Record<string,number>; no_editorial_choice:number;
   calls:number; receipts:Receipt[]; cards:Entry[] };
-function makeCard(row: unknown): Card|null {
+function makeCard(row: unknown,projection:Projection=4): Card|null {
   const v=obj(row), title=clean(v?.project,120);
   if (!v||typeof v.id!=='string'||!/^[-A-Za-z0-9_:]{1,160}$/.test(v.id)||!title||typeof v.summary!=='string'||v.summary.length>4_000) return null;
   // No sentence truncation: cutting before a qualifier would change its claim.
@@ -85,7 +97,7 @@ function makeCard(row: unknown): Card|null {
   const all=text.split(/(?<=[.!?])\s+(?=[\p{Lu}\p{Lo}\d])/u);
   if (all.length>8 || all.some(x=>x.length>480)) return null;
   const phrases=[...new Set(all)];
-  const signals=phrases.map(tagsFor), {feed_terms,omitted_feed_terms:localOmitted}=sanitizeFeedTerms(v);
+  const signals=phrases.map(p=>tagsFor(p,projection)), {feed_terms,omitted_feed_terms:localOmitted}=sanitizeFeedTerms(v);
   const priorOmitted=v.omitted_feed_terms;
   if(priorOmitted!==undefined&&(!Array.isArray(priorOmitted)||priorOmitted.length>feedTermNames.length||
     priorOmitted.some(name=>!feedTermNames.some(k=>k===name))))return null;
@@ -96,9 +108,9 @@ function makeCard(row: unknown): Card|null {
   // Unusable provided fields, a nonfree/unknown cost field or a potential
   // monetary requirement warrant review regardless of the model's choice.
   const reviewRequired=omitted_feed_terms.length>0||
-    (feed_terms.cost!==undefined&&!explicitlyFree(feed_terms.cost))||phrases.some(possibleCharge);
+    (feed_terms.cost!==undefined&&!explicitlyFree(feed_terms.cost))||phrases.some(possibleCharge)||phrases.some(p=>materialReview(p,projection));
   return {id:v.id,title,source_summary:text,phrases,signals,feed_terms,omitted_feed_terms,reviewRequired,
-    digest:hash([POLICY,MODEL,v.id,title,text,feed_terms,omitted_feed_terms])};
+    digest:hash([projectionPolicy(projection),MODEL,v.id,title,text,feed_terms,omitted_feed_terms])};
 }
 const legalPicks=(c:Card)=>{
   // Prefer a detected condition as the editorial lead; every phrase in the
@@ -135,10 +147,10 @@ function priorIndex(prior:unknown):Map<string,Record<string,unknown>>|null{
   }
   return m;
 }
-function payload(batch:Card[]) {
+function payload(batch:Card[], legacy=false) {
   const cases=batch.map((c,i)=>({i, phrases:c.signals, picks:legalPicks(c), groups:legalGroups(c)}));
   return JSON.stringify({messages:[
-    {role:'system',content:'Return JSON only: {"choices":[[case_index,sentence_index,"section"],...]}. One tuple per case. Choose listed picks and groups; prefer the task or key condition, and review conflicting signals. No prose or invented labels.'},
+    {role:'system',content:legacy?'Return JSON only: {"choices":[[case_index,sentence_index,"section"],...]}. One tuple per case. Choose listed picks and groups; prefer the task or key condition, and review conflicting signals. No prose or invented labels.':`Return JSON object {"choices":[[case_index,sentence_index,"section"],...]}. Exactly ${batch.length} tuples: each case index 0 through ${batch.length-1}, once, in order. Use only listed picks and groups. Prefer material condition or task. Review conflicting signals. No prose.`},
     {role:'user',content:JSON.stringify(cases)}], response_format:{type:'json_object'}, stream:false,
     max_completion_tokens:LIMITS.outputTokens,chat_template_kwargs:{enable_thinking:false},temperature:0,tool_choice:'none',store:false});
 }
@@ -156,11 +168,12 @@ async function envelope(r:Response):Promise<ReadResult<Record<string,unknown>>>{
     }catch{return {reason:'invalid_envelope_json'};}
   }finally{await reader.cancel().catch(()=>{});}
 }
-function readChoices(raw: unknown,batch:Card[]):ReadResult<Choice[]>{
+function readChoices(raw: unknown,batch:Card[],receipt:Receipt):ReadResult<Choice[]>{
   if(typeof raw!=='string'||!raw.trim())return {reason:'missing_content'};
   if(raw.length>32_000)return {reason:'content_too_large'};
   let v;try{v=obj(JSON.parse(raw));}catch{return {reason:'invalid_content_json'};}
   if(!v||Object.keys(v).length!==1||!Array.isArray(v.choices))return {reason:'invalid_content_shape'};
+  receipt.received_choice_count=v.choices.length;
   if(v.choices.length!==batch.length)return {reason:'wrong_choice_count'};
   const res:Choice[]=new Array(batch.length);
   for(const t of v.choices){
@@ -211,11 +224,30 @@ function modelChoices(out:Record<string,unknown>,receipt:Receipt,batch:Card[]):R
     content=out.response;
   }
   if(receipt.output_tokens!==null&&receipt.output_tokens>LIMITS.outputTokens)return {reason:'output_limit_exceeded'};
-  return readChoices(content,batch);
+  return readChoices(content,batch,receipt);
 }
-export async function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unknown,now=Date.now()):Promise<Summary>{
+type DigestArm = {batchCards:number; batches:number; legacy:boolean; includeForced:boolean; requireMeasured:boolean; projection?:Projection};
+const productionArm: DigestArm={batchCards:LIMITS.cards,batches:LIMITS.batches,legacy:true,includeForced:false,requireMeasured:false,projection:2};
+export function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unknown,now=Date.now()):Promise<Summary>{
+ return runDigestArm(input,env,call,prior,now,productionArm);
+}
+// Fixed synthetic benchmark arms only; never called from the production CLI.
+// The entire experiment replaces one admitted run. Old and new arm use the
+// same input, model and ceilings except batch cardinality and prompt count.
+export function runDigestFixtureArm(input:unknown,env:Env,arm:'old'|'new',call:Call=fetch,now=Date.now()):Promise<Summary>{
+ const trusted=env.RADAR_AI_BENCHMARK_ADMITTED==='yes'&&env.GITHUB_EVENT_NAME==='schedule';
+ return runDigestArm(input,trusted?env:{...env,RADAR_AI_BUDGET_ADMITTED:'no'},call,undefined,now,
+  {batchCards:arm==='old'?24:8,batches:arm==='old'?1:3,legacy:arm==='old',includeForced:true,requireMeasured:true,projection:4});
+}
+export function runFixtureBaseline(input:unknown,now=Date.now(),projection:Projection=4):Promise<Summary>{
+ return runDigestArm(input,{},()=>{throw new Error('offline only');},undefined,now,{...productionArm,projection});
+}
+export function fixtureDigestProjection(rows:readonly unknown[], projection:Projection=4){
+ return rows.flatMap(raw=>{const c=makeCard(raw,projection);return c?[{id:c.id,picks:legalPicks(c),groups:legalGroups(c)}]:[];});
+}
+async function runDigestArm(input:unknown,env:Env,call:Call,prior:unknown,now:number,policy:DigestArm):Promise<Summary>{
  const v=obj(input), ts=typeof v?.observed_at==='string'?Date.parse(v.observed_at):NaN;
- const d:Summary={schema_version:1,mode:'shadow_only',policy:POLICY,model:MODEL,revision:null,observed_at:null,
+ const d:Summary={schema_version:1,mode:'shadow_only',policy:projectionPolicy(policy.projection??2),model:MODEL,revision:null,observed_at:null,
    status:'invalid_context',total_input:0,excluded:0,duplicates:0,ai:0,reused:0,deterministic:0,source_health:{},market_rows:{},no_editorial_choice:0,calls:0,receipts:[],cards:[]};
  if(!v||v.schema_version!==1||(v.audit_status!=='pass'&&v.audit_status!=='review')||!validRevision(v.revision)||!Number.isFinite(ts)||ts>now+120_000||now-ts>3_600_000||!Array.isArray(v.cards)||v.cards.length>LIMITS.inputCards)return d;
  const sm=obj(v.source_metrics),mm=obj(v.market_metrics);
@@ -223,11 +255,11 @@ export async function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unk
  for(const section of ['crypto','defi','yields','trending','github']){const count=mm?.[section+':rows'];if(whole(count))d.market_rows[section]=count;}
  d.revision=v.revision;d.observed_at=new Date(ts).toISOString();d.total_input=v.cards.length;
  const seen=new Set<string>(), cards:Card[]=[];
- for(const raw of v.cards){const c=makeCard(raw);if(!c){d.excluded++;continue;}if(seen.has(c.id)){d.duplicates++;continue;}seen.add(c.id);cards.push(c);}
+ for(const raw of v.cards){const c=makeCard(raw,policy.projection);if(!c){d.excluded++;continue;}if(seen.has(c.id)){d.duplicates++;continue;}seen.add(c.id);cards.push(c);}
  const old=priorIndex(prior), changed:Card[]=[], entries=new Map<string,Entry>();
  for(const c of cards){const p=old?.get(c.digest);
    if(p&&p.id===c.id&&valid(c,p.pick,p.group)){entries.set(c.id,entry(c,{pick:p.pick as number,group:p.group as Group},'reused_ai'));d.reused++;}
-   else{entries.set(c.id,entry(c,fallback(c),'deterministic'));if(legalPicks(c).length===1&&legalGroups(c).length===1)d.no_editorial_choice++;else changed.push(c);}
+   else{entries.set(c.id,entry(c,fallback(c),'deterministic'));if(legalPicks(c).length===1&&legalGroups(c).length===1){d.no_editorial_choice++;if(policy.includeForced)changed.push(c);}else changed.push(c);}
  }
  const account=env.RADAR_CF_ACCOUNT_ID,token=env.RADAR_CF_AI_TOKEN;
  if(env.RADAR_AI_SHADOW_ENABLED!=='yes'||env.RADAR_WORKERS_FREE_VERIFIED!=='yes')d.status='disabled';
@@ -238,12 +270,12 @@ export async function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unk
  else if(!changed.length)d.status=d.reused?'no_changes':'no_candidates';
  else{
    d.status='complete';let pos=0;
-   while(pos<changed.length && d.calls<LIMITS.batches){
-     const batch=changed.slice(pos,pos+LIMITS.cards);let body=payload(batch);
-     while(batch.length&&Buffer.byteLength(body)>LIMITS.requestBytes){batch.pop();body=payload(batch);}
+   while(pos<changed.length && d.calls<policy.batches){
+     const batch=changed.slice(pos,pos+policy.batchCards);let body=payload(batch,policy.legacy);
+     while(batch.length&&Buffer.byteLength(body)>LIMITS.requestBytes){batch.pop();body=payload(batch,policy.legacy);}
      if(!batch.length){d.status='invalid_context';break;}
      const receipt:Receipt={cards:batch.length,request_bytes:Buffer.byteLength(body),status:'unavailable',
-       reason:null,finish_reason:null,http_status:null,input_tokens:null,output_tokens:null,reasoning_tokens:null,output_cap_reached:null,neurons:null};
+       expected_choice_count:batch.length,received_choice_count:null,reason:null,finish_reason:null,http_status:null,input_tokens:null,output_tokens:null,reasoning_tokens:null,output_cap_reached:null,neurons:null};
      d.receipts.push(receipt);d.calls++;
      const failed=(reason:FailureReason)=>{receipt.reason=reason;d.status=receipt.status;};
      try{
@@ -265,6 +297,7 @@ export async function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unk
        if(out.model!==undefined&&out.model!==MODEL&&out.model!=='gemma-4-26b-a4b-it'){failed('model_mismatch');break;}
        const decisions=modelChoices(out,receipt,batch);
        if('reason' in decisions){failed(decisions.reason);break;}
+       if(policy.requireMeasured&&receipt.neurons===null){failed('usage_unreported');break;}
        for(const [i,c] of batch.entries()){entries.set(c.id,entry(c,decisions.value[i]!,'ai'));d.ai++;}
        receipt.status='ok';pos+=batch.length;
      }catch{failed(receipt.status==='unavailable'?'network_error':'response_read_error');break;}

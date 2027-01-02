@@ -58,6 +58,23 @@ class HistoryTest(unittest.TestCase):
         rows=[dict(row(i),run_started_at=(starts-dt.timedelta(hours=3*(i-1))).isoformat()) for i in range(1,9)]
         rows.append(dict(row(10),run_started_at=None,created_at=(starts-dt.timedelta(days=1)).isoformat(),status="queued"))
         self.assertEqual(admit(dict(workflow_runs=rows,total_count=9),1,starts)[:2],(False,9))
+    def test_benchmark_slot_single_scheduled_utc_hour_no_rerun_or_duplicates(self):
+        payload=lambda rows:dict(workflow_runs=rows,total_count=len(rows))
+        slot="2027-01-01T12"
+        self.assertTrue(history.benchmark_slot(payload([row(1)]),1,NOW,slot))
+        self.assertFalse(history.benchmark_slot(payload([row(1),row(2)]),1,NOW,slot))
+        self.assertFalse(history.benchmark_slot(payload([dict(row(1),run_attempt=2)]),1,NOW,slot))
+        self.assertFalse(history.benchmark_slot(payload([row(1)]),2,NOW,slot))
+        self.assertFalse(history.benchmark_slot(payload([row(1)]),1,NOW,"2027-01-01T13"))
+        self.assertFalse(history.benchmark_slot(payload([row(1)]),1,NOW+dt.timedelta(hours=1),slot))
+        self.assertFalse(history.benchmark_slot(payload([row(1)]),1,NOW,None))
+        with self.assertRaises(ValueError): history.benchmark_slot(dict(workflow_runs=[row(1)],total_count=2),1,NOW,slot)
+        self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"schedule",slot,False),"benchmark")
+        self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"schedule",slot,True),"benchmark")
+        self.assertEqual(history.admission_mode(False,payload([row(1)]),1,NOW,"schedule",slot,False),"none")
+        self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"schedule",None,False),"none")
+        self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"schedule",None,True),"production")
+        self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"workflow_dispatch",slot,False),"none")
     def test_incomplete_and_wrong_branch(self):
         with self.assertRaises(ValueError): admit(dict(workflow_runs=[row(1)],total_count=2),1,NOW)
         r=row(1);r["head_branch"]="pr"
