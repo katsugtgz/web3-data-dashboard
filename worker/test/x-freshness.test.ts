@@ -178,3 +178,91 @@ test('a combined backlog cannot exceed the D1 100-bind limit or jump an unresolv
     expect(requests.filter(r => r.startsWith('https://t.co/'))).toHaveLength(8);
   });
 });
+
+test('cached duplicate within 14 days cannot prove recent X coverage; fresh matching post recovers', async () => {
+  const { db, sqlite } = sourceDb([handle]);
+  const old = item('111110', 48);
+  await withResponses([
+    () => rss(old),
+    () => rss(item('111111', 1)),
+  ], async requests => {
+    const cached = await pollXBatch(db, 1, now, null, undefined, 'https://mirror.example');
+    expect(cached).toMatchObject({ polled: 1, insertedPosts: 0, degraded: 1, failures: { stale_evidence: 1 } });
+    expect(sqlite.query('SELECT status,last_ok_at,last_seen_id,next_poll_at FROM sources').get()).toEqual({
+      status: 'degraded', last_ok_at: now - hour, last_seen_id: '111110', next_poll_at: now + 300_000,
+    });
+    expect((await pollXBatch(db, 1, now + 60_000, null, undefined, 'https://mirror.example')).polled).toBe(0);
+    const recovered = await pollXBatch(db, 1, now + 300_000, null, undefined, 'https://mirror.example');
+    expect(recovered.degraded).toBe(0);
+    expect(sqlite.query('SELECT status,last_ok_at,last_seen_id,next_poll_at FROM sources').get()).toEqual({
+      status: 'ok', last_ok_at: now + 300_000, last_seen_id: '111111', next_poll_at: null,
+    });
+    expect(requests).toHaveLength(2);
+  });
+});
+
+test('reachable but quiet X source stays degraded rather than down; keeps historical backfill and healthy non-X rows', async () => {
+  const { db, sqlite } = sourceDb([handle]);
+  sqlite.query("UPDATE sources SET first_fail_at = ?, fail_count = 8 WHERE platform = 'x'").run(now - 25 * hour);
+  sqlite.query("INSERT INTO sources (id, platform, handle, trust, enabled, status, last_ok_at) VALUES ('telegram:control', 'telegram', 'control', 0.8, 1, 'ok', ?)").run(now - 60000);
+  await withResponses([
+    () => rss(item('111111', 48, 'Proto1 testnet airdrop quest live at https://xproto1.xyz/quest')),
+  ], async () => {
+    expect(await pollXBatch(db, 1, now, null, undefined, 'https://mirror.example')).toMatchObject({
+      insertedPosts: 1, degraded: 1, failures: { stale_evidence: 1 },
+    });
+    expect(sqlite.query("SELECT status,last_ok_at,last_seen_id,next_poll_at FROM sources WHERE platform = 'x'").get()).toEqual({
+      status: 'degraded', last_ok_at: now - hour, last_seen_id: '111111', next_poll_at: now + 6 * hour,
+    });
+    expect(sqlite.query("SELECT status,last_ok_at FROM sources WHERE platform = 'telegram'").get()).toEqual({
+      status: 'ok', last_ok_at: now - 60000,
+    });
+  });
+});
+
+test('reposts, GUID-only items and future-skewed items cannot establish current X coverage', async () => {
+  const { db, sqlite } = sourceDb([handle]);
+  const repost = item('111111', 1).replace(handle, 'OtherAuthor');
+  const guid = item('111112', 1).replace('<link>https://x.com/' + handle + '/status/111112</link>', '<guid>status/111112</guid>');
+  await withResponses([() => rss(repost, guid, item('111113', -0.1))], async () => {
+    expect(await pollXBatch(db, 1, now, null, undefined, 'https://mirror.example')).toMatchObject({
+      degraded: 1, failures: { stale_evidence: 1 },
+    });
+    expect(sqlite.query('SELECT status,last_ok_at,last_seen_id FROM sources').get()).toEqual({
+      status: 'degraded', last_ok_at: now - hour, last_seen_id: '111110',
+    });
+    expect(sqlite.query('SELECT COUNT(*) AS n FROM posts').get()).toEqual({ n: 0 });
+  });
+});
+
+
+test('unproven high IDs do not skip later own-account historical or fresh lower IDs', async () => {
+  const { db, sqlite } = sourceDb([handle]);
+  const repost = item('99999999', 1, 'FakeProto testnet airdrop at https://fakeproto.xyz/quest').replace(handle, 'OtherAuthor');
+  const future = item('99999998', -0.1, 'FutureProto testnet airdrop at https://futureproto.xyz/quest');
+  const real = item('111111', 1, 'RealProto testnet airdrop at https://realproto.xyz/quest');
+  await withResponses([() => rss(repost, future), () => rss(real)], async () => {
+    expect(await pollXBatch(db, 1, now, null, undefined, 'https://mirror.example')).toMatchObject({
+      insertedPosts: 0, degraded: 1,
+    });
+    expect(sqlite.query('SELECT last_seen_id FROM sources').get()).toEqual({ last_seen_id: '111110' });
+    expect(await pollXBatch(db, 1, now + 300_000, null, undefined, 'https://mirror.example')).toMatchObject({
+      insertedPosts: 1, degraded: 0,
+    });
+    expect(sqlite.query('SELECT last_seen_id FROM sources').get()).toEqual({ last_seen_id: '111111' });
+    expect(sqlite.query('SELECT post_url FROM posts').all()).toEqual([{ post_url: 'https://x.com/FixtureAlerts/status/111111' }]);
+  });
+});
+
+test('injected post with no explicit account evidence cannot ingest or advance the cursor', async () => {
+  const { db, sqlite } = sourceDb([handle]);
+  const result = await pollXBatch(db, 1, now, null, async () => [{
+    idStr: '99999999', postUrl: `https://x.com/${handle}/status/99999999`,
+    postedAt: now - hour, text: 'FakeProto testnet airdrop live at https://fakeproto.xyz/quest',
+    urls: ['https://fakeproto.xyz/quest'],
+  }]);
+  expect(result).toMatchObject({ insertedPosts: 0, degraded: 1, failures: { stale_evidence: 1 } });
+  expect(sqlite.query('SELECT last_seen_id,last_ok_at FROM sources').get()).toEqual({
+    last_seen_id: '111110', last_ok_at: now - hour,
+  });
+});

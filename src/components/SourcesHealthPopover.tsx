@@ -7,6 +7,7 @@ import { PlatformBadge } from './EntityVisual';
 import { ActivityIcon, ClockIcon, XIcon } from './Icons';
 
 type SourceFilter = 'all' | 'issues';
+const X_COVERAGE_NOTE = 'X coverage requires a recent attributable post. Degraded can mean quiet or stale data, not necessarily an upstream outage.';
 
 interface Props {
   sources: SourceHealth[];
@@ -93,6 +94,9 @@ function SourcesPopoverBody({
   }
   return (
     <ul className="sources-list">
+      {sources.some(s => s.platform === 'x' && s.status !== 'ok') && (
+        <li className="note source-item">{X_COVERAGE_NOTE}</li>
+      )}
       {failed && <li className="note source-item">Last refresh failed. Showing the last successful report.</li>}
       {!isLiveApi && (
         <li className="note source-item">Snapshot data — may be stale until the live API responds.</li>
@@ -141,6 +145,7 @@ export function SourcesHealthPopover({ sources, loading, isLiveApi, failed }: Pr
         ref={triggerRef}
         type="button"
         className="chip sources-trigger"
+        title={sources.some(s => s.platform === 'x' && s.status !== 'ok') ? X_COVERAGE_NOTE : undefined}
         aria-expanded={open}
         onClick={() => setOpen(v => !v)}
       >

@@ -6,6 +6,7 @@ import { getJson } from '../lib/api';
 import { deriveDashboardHeaderState } from '../hooks/useDashboardDerived';
 import { DashboardHeader } from './DashboardHeader';
 import { SourcesHealthPopover } from './SourcesHealthPopover';
+import { createHookHarness } from './hookTestHarness';
 import type { MarketsResponse, SourceHealth } from '../../shared/types';
 
 test('transport -> section timestamp -> visible header: live(stale), snapshot on timeout, live recovery', async () => {
@@ -46,4 +47,30 @@ test('Sources trigger identifies a failed refresh without relabeling retained li
   expect(live).not.toContain('Sources snapshot');
   const fallback = renderToStaticMarkup(<SourcesHealthPopover sources={sources} loading={false} isLiveApi={false} failed />);
   expect(fallback).toContain('Sources snapshot (1/1 ok) · Refresh failed');
+});
+
+test('X degraded labels explain unverified coverage without declaring a confirmed outage', () => {
+  const sources: SourceHealth[] = [
+    { id: 'x:fixture', platform: 'x', handle: 'fixture', status: 'degraded', lastOkAt: 1 },
+    { id: 'tg:fixture', platform: 'telegram', handle: 'fixture', status: 'ok', lastOkAt: 1 },
+  ];
+  const harness = createHookHarness();
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { addEventListener() {}, removeEventListener() {} },
+  });
+  try {
+    const props = { sources, loading: false, isLiveApi: true, failed: false };
+    let tree = harness.renderTree(SourcesHealthPopover, props);
+    const trigger = tree.find(el => el.type === 'button' && el.text.includes('Sources (1/2 ok)'));
+    expect(tree.elements.some(el => el.type === 'li' && el.text.includes('not necessarily an upstream outage.'))).toBe(false);
+    trigger.props.onClick();
+    tree = harness.renderTree(SourcesHealthPopover, props);
+    expect(tree.find(el => el.type === 'li' && el.text.includes('Degraded can mean quiet or stale data, not necessarily an upstream outage.'))).toBeDefined();
+  } finally {
+    harness.unmount();
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
 });

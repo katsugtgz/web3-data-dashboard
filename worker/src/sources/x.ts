@@ -26,6 +26,8 @@ export interface ParsedXPost {
   postedAt: number;
   text: string;
   urls: string[];
+  /** Whether the raw timeline item identifies the subscribed account, not a canonical URL we synthesized. */
+  accountMatch?: boolean;
 }
 
 interface NextTweetEntityUrl {
@@ -41,6 +43,7 @@ interface NextTweet {
   full_text?: string;
   text?: string;
   permalink?: string;
+  user?: { screen_name?: string };
   entities?: {
     urls?: NextTweetEntityUrl[];
   };
@@ -71,6 +74,29 @@ function extractTweetEntityUrls(entities?: NextTweetEntityUrl[]): string[] {
 }
 
 const MAX_FUTURE_SKEW_MS = 15 * 60_000;
+
+/** Evidence must come from an actual status URL or explicit author, not a generated permalink. */
+function matchesAccountStatus(raw: string, handle: string, id: string, isMirrorHost = (_host: string) => false): boolean {
+  try {
+    const link = new URL(raw);
+    if ((link.protocol !== 'https:' && link.protocol !== 'http:') || link.username || link.password) return false;
+    const author = link.pathname.match(/^\/([\w]+)\/status(?:es)?\/(\d+)\/?$/i);
+    return author?.[1].toLowerCase() === handle.toLowerCase() && author[2] === id &&
+      (/^(?:(?:www|mobile)\.)?(?:twitter|x)\.com$/.test(link.hostname) || isMirrorHost(link.hostname));
+  } catch {
+    return false;
+  }
+}
+
+function nextTweetAccountMatch(tweet: NextTweet, handle: string, id: string): boolean {
+  const author = typeof tweet.user?.screen_name === 'string' ? tweet.user.screen_name : null;
+  if (author && author.toLowerCase() !== handle.toLowerCase()) return false;
+  if (tweet.permalink) {
+    const raw = tweet.permalink.startsWith('/') ? `https://x.com${tweet.permalink}` : tweet.permalink;
+    return matchesAccountStatus(raw, handle, id);
+  }
+  return author?.toLowerCase() === handle.toLowerCase();
+}
 
 /**
  * Nitter rewrites outbound `t.co` links to `<mirror>/t.co/<slug>`. Stripping those
@@ -118,6 +144,7 @@ export function parseNextDataTimeline(html: string, handle: string, nowMs = Date
         postedAt: parsedTime,
         text,
         urls,
+        accountMatch: nextTweetAccountMatch(tweet, handle, idStr),
       });
     }
     return out;
@@ -135,7 +162,7 @@ export function parseCdnSyndication(body: string, handle: string, nowMs = Date.n
       const data = JSON.parse(trimmed) as { entries?: NextTweet[] } | NextTweet[];
       const list = Array.isArray(data) ? data : (data.entries ?? []);
       return list
-        .map(tweet => {
+        .map((tweet): ParsedXPost | null => {
           const idStr = String(tweet.id_str ?? tweet.id ?? '');
           const text = (tweet.full_text ?? tweet.text ?? '').trim();
           if (!idStr || !text) return null;
@@ -149,6 +176,7 @@ export function parseCdnSyndication(body: string, handle: string, nowMs = Date.n
             postedAt: parsedTime,
             text,
             urls,
+            accountMatch: nextTweetAccountMatch(tweet, handle, idStr),
           };
         })
         .filter((p): p is ParsedXPost => p !== null);
@@ -440,16 +468,8 @@ function readMirror(xml: string, handle: string, mirrorHost: string | string[] |
     // A repost can be useful, but a recent date on someone else's status
     // is not a reason to stop looking for this account. Check the raw link,
     // not the canonical feed URL we generate for the parser below.
-    if (!hasRecentMatch && statusMatch?.input && postedAt <= nowMs && nowMs - postedAt <= DROPS_MAX_AGE) {
-      try {
-        const link = new URL(statusMatch.input);
-        const author = link.pathname.match(/^\/([\w]+)\/status(?:es)?\/(\d+)\/?$/i);
-        hasRecentMatch = author?.[1].toLowerCase() === handle.toLowerCase() && author[2] === idStr &&
-          (/^(?:(?:www|mobile)\.)?(?:twitter|x)\.com$/.test(link.hostname) || isMirrorHost(link.hostname));
-      } catch {
-        // A bare GUID still works for ingestion, but provides no account evidence.
-      }
-    }
+    const accountMatch = Boolean(statusMatch?.input && matchesAccountStatus(statusMatch.input, handle, idStr, isMirrorHost));
+    if (accountMatch && postedAt <= nowMs && nowMs - postedAt <= DROPS_MAX_AGE) hasRecentMatch = true;
 
     out.push({
       idStr,
@@ -457,6 +477,7 @@ function readMirror(xml: string, handle: string, mirrorHost: string | string[] |
       postedAt,
       text,
       urls,
+      accountMatch,
     });
   }
 
@@ -592,7 +613,7 @@ export async function resolveTcoUrlsInPosts(
   return posts;
 }
 
-type XFailure = 'empty' | 'stale' | 'rate_limited' | 'upstream_http' | 'timeout' | 'transport' | 'processing';
+type XFailure = 'empty' | 'stale' | 'stale_evidence' | 'rate_limited' | 'upstream_http' | 'timeout' | 'transport' | 'processing';
 
 class XTimelineError extends Error {
   constructor(readonly failures: readonly XFailure[]) {
@@ -734,7 +755,10 @@ export async function fetchXTimelineBestEffort(
         continue;
       }
       for (const post of recentPosts(result.posts)) {
-        if (!selected.has(post.idStr)) selected.set(post.idStr, post);
+        const prior = selected.get(post.idStr);
+        // A later source with explicit account evidence is preferable to a
+        // canonical URL manufactured from a repost/GUID-only item.
+        if (!prior || (!prior.accountMatch && post.accountMatch)) selected.set(post.idStr, post);
       }
       if (result.hasRecentMatch) break;
       // Once we have a usable timeline, all optional comparisons share one deadline.
@@ -808,9 +832,19 @@ async function pollSingleXSource(
     const validPosts = posts.filter(p => Number.isFinite(p.postedAt) && p.postedAt <= maxAllowedTs);
     if (validPosts.length === 0) throw new XTimelineError(['empty']);
     if (!validPosts.some(p => p.postedAt >= cutoffMs)) throw new XTimelineError(['stale']);
+    // Receiving readable old content is not evidence that a timeline is fresh.
+    // Keep the 14-day backfill window, but require an attributable non-future
+    // post in the visible Drops window before resetting the source's health.
+    const attributablePosts = validPosts.filter(p =>
+      /^\d+$/.test(p.idStr) && p.postedAt <= nowMs &&
+      p.accountMatch === true
+    );
+    const hasFreshEvidence = attributablePosts.some(p => nowMs - p.postedAt <= DROPS_MAX_AGE);
 
+    // Do not use a repost/GUID-only or future-skewed high ID as this
+    // account's cursor, or manufacture source attribution for ingestion.
     let maxSeen = src.last_seen_id ?? '';
-    const newPosts = validPosts.filter(p => {
+    const newPosts = attributablePosts.filter(p => {
       if (!maxSeen || compareSnowflakeIds(p.idStr, maxSeen) > 0) maxSeen = p.idStr;
       if (src.last_seen_id && compareSnowflakeIds(p.idStr, src.last_seen_id) <= 0) return false;
       return p.postedAt >= cutoffMs;
@@ -902,6 +936,13 @@ async function pollSingleXSource(
       : committedId && (!maxSeen || compareSnowflakeIds(committedId, maxSeen) > 0)
         ? committedId
         : maxSeen;
+    // Historical ingestion/cursor progress is independent of current coverage.
+    // A quiet or cached timeline is degraded/unverified, not proof of outright
+    // transport failure. Reuse the bounded retry delay without refreshing last_ok_at.
+    if (!hasFreshEvidence) {
+      committedId = finalSeen;
+      throw new XTimelineError(['stale_evidence']);
+    }
     await db
       .prepare(
         `UPDATE sources
@@ -948,7 +989,7 @@ async function pollSingleXSource(
              END
          WHERE id = ?1`,
       )
-      .bind(src.id, nowMs, backoff.failCount, backoff.firstFailAt, backoff.status, backoff.nextPollAt, committedId || null)
+      .bind(src.id, nowMs, backoff.failCount, backoff.firstFailAt, failures.includes('stale_evidence') ? 'degraded' : backoff.status, backoff.nextPollAt, committedId || null)
       .run();
     return { insertedPosts: ingestedResults.length, failures, ingestedResults };
   }
