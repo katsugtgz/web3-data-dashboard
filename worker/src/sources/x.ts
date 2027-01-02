@@ -1,6 +1,8 @@
 import { DROPS_MAX_AGE } from '../../../shared/freshness';
+import { encodeXFailureMask, type XFailureReason as XFailure } from '../../../shared/xSourceHealth';
 import type { AirdropFeed } from '../../../shared/types';
 import { FETCH_TIMEOUT_MS, USER_AGENT } from '../lib/format';
+import { runXSourceUpdate } from '../lib/xDiagnostics';
 import {
   buildSurfIndex,
   ingestPostIntoCluster,
@@ -111,19 +113,32 @@ const MIRROR_TCO_RE = new RegExp(MIRROR_TCO_SOURCE, 'gi');
 const MIRROR_TCO_PATH_RE = /^\/t\.co\/([A-Za-z0-9_-]{5,})$/i;
 const CANONICAL_TCO_RE = /^https:\/\/t\.co\/[A-Za-z0-9_-]{5,}$/;
 
+interface TimelineReadResult {
+  posts: ParsedXPost[];
+  emptyReason?: XFailure;
+}
+
 export function parseNextDataTimeline(html: string, handle: string, nowMs = Date.now()): ParsedXPost[] {
+  return readNextDataTimeline(html, handle, nowMs).posts;
+}
+
+function readNextDataTimeline(html: string, handle: string, nowMs: number): TimelineReadResult {
+  if (!html.trim()) return { posts: [], emptyReason: 'empty' };
   const m = html.match(/<script\b[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
-  if (!m) return [];
+  if (!m) return { posts: [], emptyReason: 'invalid_payload' };
   const maxAllowedTs = nowMs + MAX_FUTURE_SKEW_MS;
   try {
     const json = JSON.parse(m[1]) as {
       props?: { pageProps?: { timeline?: { entries?: { content?: { tweet?: NextTweet } }[] } } };
     };
-    const entries = json?.props?.pageProps?.timeline?.entries ?? [];
+    const entries = json?.props?.pageProps?.timeline?.entries;
+    if (!Array.isArray(entries)) return { posts: [], emptyReason: 'invalid_payload' };
     const out: ParsedXPost[] = [];
+    let sawTweet = false;
     for (const entry of entries) {
       const tweet = entry?.content?.tweet;
       if (!tweet) continue;
+      sawTweet = true;
       const idStr = String(tweet.id_str ?? tweet.id ?? '');
       if (!idStr) continue;
       const text = (tweet.full_text ?? tweet.text ?? '').trim();
@@ -147,9 +162,9 @@ export function parseNextDataTimeline(html: string, handle: string, nowMs = Date
         accountMatch: nextTweetAccountMatch(tweet, handle, idStr),
       });
     }
-    return out;
+    return { posts: out, ...(out.length === 0 ? { emptyReason: sawTweet ? 'parser_rejected' : 'empty' } : {}) };
   } catch {
-    return [];
+    return { posts: [], emptyReason: 'parser_rejected' };
   }
 }
 
@@ -481,7 +496,18 @@ function readMirror(xml: string, handle: string, mirrorHost: string | string[] |
     });
   }
 
-  return { posts: out, hasRecentMatch };
+  // The regex parser accepted no items: distinguish an empty valid-looking feed
+  // from an unexpected HTTP-200 body or a feed containing unparseable items.
+  let emptyReason: XFailure | undefined;
+  if (out.length === 0) {
+    if (!xml.trim()) emptyReason = 'empty';
+    else if (!/<rss\b[^>]*>[\s\S]*<\/rss>/i.test(xml) || !/<channel\b[^>]*>[\s\S]*<\/channel>/i.test(xml)) {
+      emptyReason = 'invalid_payload';
+    } else {
+      emptyReason = /<item\b/i.test(xml) ? 'parser_rejected' : 'empty';
+    }
+  }
+  return { posts: out, hasRecentMatch, emptyReason };
 }
 
 /**
@@ -613,8 +639,6 @@ export async function resolveTcoUrlsInPosts(
   return posts;
 }
 
-type XFailure = 'empty' | 'stale' | 'stale_evidence' | 'rate_limited' | 'upstream_http' | 'timeout' | 'transport' | 'processing';
-
 class XTimelineError extends Error {
   constructor(readonly failures: readonly XFailure[]) {
     super('X endpoints unavailable');
@@ -622,7 +646,11 @@ class XTimelineError extends Error {
 }
 
 function httpFailure(status: number): XFailure {
-  return status === 429 ? 'rate_limited' : 'upstream_http';
+  if (status === 401) return 'http_401';
+  if (status === 403) return 'http_403';
+  if (status === 429) return 'rate_limited';
+  if (status >= 500 && status <= 599) return 'upstream_5xx';
+  return 'upstream_http';
 }
 
 function transportFailures(error: unknown): readonly XFailure[] {
@@ -712,7 +740,11 @@ async function fetchMirrorTimeline(
       // Ignore unparseable res.url
     }
   }
-  return readMirror(body, handle, mirrorHosts, nowMs);
+  try {
+    return readMirror(body, handle, mirrorHosts, nowMs);
+  } catch {
+    throw new XTimelineError(['parser_rejected']);
+  }
 }
 
 export async function fetchXTimelineBestEffort(
@@ -720,6 +752,7 @@ export async function fetchXTimelineBestEffort(
   rssMirrorBaseOrNowMs?: string | number,
   nowMsArg?: number,
   transport = new TimelineTransport(),
+  failures = new Set<XFailure>(),
 ): Promise<ParsedXPost[]> {
   const rssMirrorBase = typeof rssMirrorBaseOrNowMs === 'string' ? rssMirrorBaseOrNowMs : undefined;
   const nowMs =
@@ -733,10 +766,9 @@ export async function fetchXTimelineBestEffort(
     ? [rssMirrorBase.trim()]
     : DEFAULT_X_MIRROR_BASES.map((_, i, pool) => pool[(handleHash(handle) + i) % pool.length]);
 
-  const failures = new Set<XFailure>();
-  const recentPosts = (posts: ParsedXPost[]) => {
+  const recentPosts = (posts: ParsedXPost[], emptyReason?: XFailure) => {
     const recent = posts.filter(p => p.postedAt >= cutoffMs);
-    if (recent.length === 0) failures.add(posts.length === 0 ? 'empty' : 'stale');
+    if (recent.length === 0) failures.add(posts.length === 0 ? (emptyReason ?? 'empty') : 'stale');
     return recent;
   };
   // Preserve whole eligible posts by ID: a newer cache can omit an older,
@@ -754,7 +786,7 @@ export async function fetchXTimelineBestEffort(
         failures.add('transport');
         continue;
       }
-      for (const post of recentPosts(result.posts)) {
+      for (const post of recentPosts(result.posts, result.emptyReason)) {
         const prior = selected.get(post.idStr);
         // A later source with explicit account evidence is preferable to a
         // canonical URL manufactured from a repost/GUID-only item.
@@ -776,7 +808,8 @@ export async function fetchXTimelineBestEffort(
   try {
     const res = await transport.get(syndicationUrl, AbortSignal.timeout(FETCH_TIMEOUT_MS));
     if (res.ok) {
-      const posts = recentPosts(parseNextDataTimeline(await res.text(), handle, nowMs));
+      const result = readNextDataTimeline(await res.text(), handle, nowMs);
+      const posts = recentPosts(result.posts, result.emptyReason);
       if (posts.length > 0) return posts;
     } else {
       failures.add(httpFailure(res.status));
@@ -820,17 +853,18 @@ async function pollSingleXSource(
   projectDomains: Map<string, string>,
   platformDomains: Set<string> | undefined,
   nowMs: number,
-  fetcher: (handle: string, nowMs?: number) => Promise<ParsedXPost[]>,
+  fetcher: (handle: string, nowMs?: number, reasons?: Set<XFailure>) => Promise<ParsedXPost[]>,
   tcoBudget?: TcoResolveBudget,
 ): Promise<{ insertedPosts: number; failures: readonly XFailure[]; ingestedResults: IngestPostResult[] }> {
   const cutoffMs = nowMs - FOURTEEN_DAYS_MS;
   const maxAllowedTs = nowMs + MAX_FUTURE_SKEW_MS;
   let committedId = src.last_seen_id ?? '';
   const ingestedResults: IngestPostResult[] = [];
+  const diagnostics = new Set<XFailure>();
   try {
-    const posts = await fetcher(src.handle, nowMs);
+    const posts = await fetcher(src.handle, nowMs, diagnostics);
     const validPosts = posts.filter(p => Number.isFinite(p.postedAt) && p.postedAt <= maxAllowedTs);
-    if (validPosts.length === 0) throw new XTimelineError(['empty']);
+    if (validPosts.length === 0) throw new XTimelineError([posts.length ? 'parser_rejected' : 'empty']);
     if (!validPosts.some(p => p.postedAt >= cutoffMs)) throw new XTimelineError(['stale']);
     // Receiving readable old content is not evidence that a timeline is fresh.
     // Keep the 14-day backfill window, but require an attributable non-future
@@ -943,8 +977,7 @@ async function pollSingleXSource(
       committedId = finalSeen;
       throw new XTimelineError(['stale_evidence']);
     }
-    await db
-      .prepare(
+    await runXSourceUpdate(db, diagnostic =>
         `UPDATE sources
          SET last_seen_id = CASE
                WHEN ?2 IS NOT NULL AND ?2 != '' AND (
@@ -960,18 +993,18 @@ async function pollSingleXSource(
              status = 'ok',
              fail_count = 0,
              first_fail_at = NULL,
-             next_poll_at = NULL
+             next_poll_at = NULL${diagnostic}
          WHERE id = ?1`,
-      )
-      .bind(src.id, finalSeen || src.last_seen_id, nowMs)
-      .run();
+      [src.id, finalSeen || src.last_seen_id, nowMs], 0, nowMs);
 
     return { insertedPosts: ingestedResults.length, failures: [], ingestedResults };
   } catch (err) {
-    const failures: readonly XFailure[] = err instanceof XTimelineError ? err.failures : ['processing'];
+    // Keep observed failures from optional comparisons only when coverage was
+    // not verified. No raw error strings, bodies, headers, hosts or URLs stored.
+    for (const reason of err instanceof XTimelineError ? err.failures : ['processing'] as const) diagnostics.add(reason);
+    const failures = [...diagnostics];
     const backoff = computeXBackoff(src.fail_count ?? 0, src.first_fail_at ?? null, nowMs);
-    await db
-      .prepare(
+    await runXSourceUpdate(db, diagnostic =>
         `UPDATE sources
          SET last_polled_at = ?2,
              fail_count = ?3,
@@ -986,11 +1019,10 @@ async function pollSingleXSource(
                )
                THEN ?7
                ELSE last_seen_id
-             END
+             END${diagnostic}
          WHERE id = ?1`,
-      )
-      .bind(src.id, nowMs, backoff.failCount, backoff.firstFailAt, failures.includes('stale_evidence') ? 'degraded' : backoff.status, backoff.nextPollAt, committedId || null)
-      .run();
+      [src.id, nowMs, backoff.failCount, backoff.firstFailAt, failures.includes('stale_evidence') ? 'degraded' : backoff.status, backoff.nextPollAt, committedId || null],
+      encodeXFailureMask(failures), nowMs);
     return { insertedPosts: ingestedResults.length, failures, ingestedResults };
   }
 }
@@ -1005,7 +1037,7 @@ export async function pollXBatch(
 ): Promise<XPollSummary> {
   const transport = new TimelineTransport();
   const effectiveFetcher =
-    fetcher ?? ((handle: string, ts?: number) => fetchXTimelineBestEffort(handle, rssMirrorBase, ts, transport));
+    fetcher ?? ((handle: string, ts?: number, reasons?: Set<XFailure>) => fetchXTimelineBestEffort(handle, rssMirrorBase, ts, transport, reasons));
   const res = await db
     .prepare(
       `SELECT id, handle, lang, trust, last_seen_id, fail_count, first_fail_at
@@ -1028,11 +1060,9 @@ export async function pollXBatch(
     ({ projectDomains, platformDomains } = await loadKnownDomains(db, nowMs));
   } catch {
     await Promise.all(
-      sources.map(src =>
-        db
-          .prepare(`UPDATE sources SET last_polled_at = ?2, status = 'degraded' WHERE id = ?1`)
-          .bind(src.id, nowMs)
-          .run(),
+      sources.map(src => runXSourceUpdate(db, diagnostic =>
+        `UPDATE sources SET last_polled_at = ?2, status = 'degraded'${diagnostic} WHERE id = ?1`,
+        [src.id, nowMs], encodeXFailureMask(['processing']), nowMs),
       ),
     );
     return { polled: sources.length, insertedPosts: 0, degraded: sources.length, ingestedResults: [], failures: { processing: sources.length } };

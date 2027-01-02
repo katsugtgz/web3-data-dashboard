@@ -2432,6 +2432,13 @@ dialog#agent-profile-dialog::backdrop {
   margin: 0;
 }
 
+.source-item-diagnostic {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
 .source-item-empty {
   border-bottom: 0;
   padding: var(--spacing-2) 0;

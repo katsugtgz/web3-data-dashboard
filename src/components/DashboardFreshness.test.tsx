@@ -51,7 +51,9 @@ test('Sources trigger identifies a failed refresh without relabeling retained li
 
 test('X degraded labels explain unverified coverage without declaring a confirmed outage', () => {
   const sources: SourceHealth[] = [
-    { id: 'x:fixture', platform: 'x', handle: 'fixture', status: 'degraded', lastOkAt: 1 },
+    { id: 'x:fixture', platform: 'x', handle: 'fixture', status: 'degraded', lastOkAt: 1,
+      xFailureReasons: ['http_403', 'rate_limited'], xLastAttemptAt: Date.now() - 60_000 },
+    { id: 'x:old', platform: 'x', handle: 'old', status: 'down', lastOkAt: 1 },
     { id: 'tg:fixture', platform: 'telegram', handle: 'fixture', status: 'ok', lastOkAt: 1 },
   ];
   const harness = createHookHarness();
@@ -63,11 +65,16 @@ test('X degraded labels explain unverified coverage without declaring a confirme
   try {
     const props = { sources, loading: false, isLiveApi: true, failed: false };
     let tree = harness.renderTree(SourcesHealthPopover, props);
-    const trigger = tree.find(el => el.type === 'button' && el.text.includes('Sources (1/2 ok)'));
+    const trigger = tree.find(el => el.type === 'button' && el.text.includes('Sources (1/3 ok)'));
     expect(tree.elements.some(el => el.type === 'li' && el.text.includes('not necessarily an upstream outage.'))).toBe(false);
     trigger.props.onClick();
     tree = harness.renderTree(SourcesHealthPopover, props);
     expect(tree.find(el => el.type === 'li' && el.text.includes('Degraded can mean quiet or stale data, not necessarily an upstream outage.'))).toBeDefined();
+    const notes = tree.elements.filter(el => el.props.className === 'note source-item-diagnostic');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].text).toContain('Last attempt');
+    expect(notes[0].text).toContain('HTTP 403 forbidden');
+    expect(notes[0].text).toContain('HTTP 429 rate limit');
   } finally {
     harness.unmount();
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);

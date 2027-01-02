@@ -1,6 +1,7 @@
 import { applyDropEvidence, xStatusId } from '../../../shared/publicDrops';
 import { isPublicDropNoise } from '../../../shared/dropNoise';
 import { resolveDeadline } from '../../../shared/deadline';
+import { decodeXFailureMask } from '../../../shared/xSourceHealth';
 import { publisherOf, publisherSql } from '../../../shared/publishers';
 import type {
   AirdropFeed,
@@ -17,6 +18,7 @@ import { isGamblingFeedItem, isGamblingPost } from '../../../shared/gamblingFilt
 import { VAR_REGISTRATION_ID } from './dropIdentity';
 import { sha1Hex } from '../lib/hash';
 import { parseSafeHttpUrl, safeHttpsUrl } from '../lib/url';
+import { isMissingXDiagnosticsColumn } from '../lib/xDiagnostics';
 import {
   evaluateSafety,
   getTrustedSurfCardDomain,
@@ -2193,25 +2195,42 @@ export async function queryFeed(
 }
 
 export async function querySourcesHealth(db: D1Database): Promise<SourceHealth[]> {
-  const res = await db
-    .prepare(
-      `SELECT id, platform, handle, status, last_ok_at
-       FROM sources
-       WHERE enabled = 1
-       ORDER BY platform ASC, handle ASC`,
-    )
-    .all<{
-      id: string;
-      platform: string;
-      handle: string;
-      status: 'ok' | 'degraded' | 'down';
-      last_ok_at: number | null;
-    }>();
-  return (res.results ?? []).map(r => ({
-    id: r.id,
-    platform: r.platform,
-    handle: r.handle,
-    status: r.status,
-    lastOkAt: r.last_ok_at,
-  }));
+  interface Row {
+    id: string;
+    platform: string;
+    handle: string;
+    status: 'ok' | 'degraded' | 'down';
+    last_ok_at: number | null;
+    last_polled_at: number | null;
+    x_failure_mask: number | null;
+    x_failure_recorded_at: number | null;
+  }
+  const select = (diagnostics: string) => db.prepare(
+    `SELECT id, platform, handle, status, last_ok_at, last_polled_at, ${diagnostics}
+     FROM sources
+     WHERE enabled = 1
+     ORDER BY platform ASC, handle ASC`,
+  ).all<Row>();
+  let rows: Row[];
+  try {
+    rows = (await select('x_failure_mask, x_failure_recorded_at')).results ?? [];
+  } catch (error) {
+    if (!isMissingXDiagnosticsColumn(error)) throw error;
+    rows = (await select('NULL AS x_failure_mask, NULL AS x_failure_recorded_at')).results ?? [];
+  }
+  return rows.map(r => {
+    const reasons = r.platform === 'x' ? decodeXFailureMask(r.x_failure_mask) : null;
+    const attempt = r.x_failure_recorded_at;
+    return {
+      id: r.id,
+      platform: r.platform,
+      handle: r.handle,
+      status: r.status,
+      lastOkAt: r.last_ok_at,
+      ...(reasons !== null && typeof attempt === 'number' && Number.isSafeInteger(attempt) && attempt > 0 && attempt <= Date.now() &&
+          attempt === r.last_polled_at
+        ? { xFailureReasons: reasons, xLastAttemptAt: attempt }
+        : {}),
+    };
+  });
 }

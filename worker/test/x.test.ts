@@ -611,7 +611,7 @@ describe('X best-effort syndication parser & backoff', () => {
   test('classifies empty, rate-limited, server-error and timed-out timelines without leaking evidence', async () => {
     const prevFetch = globalThis.fetch;
     try {
-      for (const [status, reason] of [[200, 'empty'], [429, 'rate_limited'], [503, 'upstream_http'], [0, 'timeout']] as const) {
+      for (const [status, reason] of [[200, 'empty'], [429, 'rate_limited'], [503, 'upstream_5xx'], [0, 'timeout']] as const) {
         const calls: string[] = [];
         globalThis.fetch = (async input => {
           calls.push(String(input));
