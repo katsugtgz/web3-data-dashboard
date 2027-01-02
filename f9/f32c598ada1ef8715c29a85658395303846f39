@@ -1,0 +1,26 @@
+scripts/snapshot.mts
+  h_cc1f32aec57e6b 302-303,1049-1050,1052,1078-1080
+scripts/snapshot.test.ts
+  h_cc1f32aec57e6b 759-761,880-887
+shared/sourceHealth.test.ts
+  h_cc1f32aec57e6b 9-10
+shared/sourceHealth.ts
+  h_cc1f32aec57e6b 28-30
+watchdog/audit.ts
+  h_cc1f32aec57e6b 149
+watchdog/feed-duplicates.test.ts
+  h_cc1f32aec57e6b 4,36-39
+watchdog/feed-duplicates.ts
+  h_cc1f32aec57e6b 35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f9f32c598ada1ef8715c29a85658395303846f39",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
