@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runDigest,preview,LIMITS,MODEL } from './ai-digest';
+import { runDigest,runFixtureBaseline,preview,LIMITS,MODEL } from './ai-digest';
 
 const now=Date.now(), revision='a'.repeat(40), token='mock_just_for_offline_fixture_only', account='b'.repeat(32);
 const env={GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'schedule',GITHUB_REF:'refs/heads/master',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:revision,GITHUB_REPOSITORY:'katsugtgz/web3-data-dashboard',RADAR_AI_SHADOW_ENABLED:'yes',RADAR_WORKERS_FREE_VERIFIED:'yes',RADAR_AI_BUDGET_ADMITTED:'yes',RADAR_CF_ACCOUNT_ID:account,RADAR_CF_AI_TOKEN:token};
@@ -113,7 +113,7 @@ test('missing/unknown finish reason, refusal and malformed content have distinct
      return Response.json({success:true,result:{model:MODEL,choices:[{finish_reason:f.finish,message:{content:f.content,...('refusal' in f?{refusal:f.refusal}:{})}}]}});
    });
    expect(n).toBe(1);expect(d.ai).toBe(0);expect(d.status).toBe('invalid_response');
-   expect(d.receipts[0]).toMatchObject({reason:f.reason,finish_reason:f.safeFinish});
+   expect(d.receipts[0]).toMatchObject({reason:f.reason,finish_reason:f.safeFinish,expected_choice_count:1,received_choice_count:f.reason==='wrong_choice_count'?0:null});
    expect(JSON.stringify(d)).not.toContain(token);
  }
 });
@@ -396,4 +396,26 @@ test('An immediate, unconditional waiver applies only to its priced match',async
    const d=await runDigest(context([{...row(),summary,cost:'Free'}]),env,ok);
    expect(d.cards[0]).toMatchObject({group:'review',source_summary:summary});
  }
+});
+
+test('material review guards cannot promote paid chance, capital, mixed attribution or uncertain release',async()=>{
+ const summaries=['Claim reward after 3 paid draws. Entry listed Free.','Stake 50 real tokens to qualify. Claim has no fee.','Complete free testnet quests. Separate additional giveaway closes January 30.','Project A offers free testnet; Project B requires staking. Two unrelated campaigns.','Rewards may be released in Q3 2025; no release confirmation.','Buy token to complete task, then free claim. Reward value $100.'];
+ const d=await runFixtureBaseline(context(summaries.map((summary,i)=>({...row(i),summary}))),now,4);
+ expect(d.cards.every(c=>c.group==='review')).toBe(true);
+ expect(d.cards.map(c=>c.source_summary)).toEqual(summaries);
+});
+
+test('iterate on first holdout failures without marking ambiguous free terms paid',async()=>{
+ const summaries=['Join the free waitlist, but the advertised reward is available only after purchasing the premium package.','Project Cedar: free faucet and 200 test points. Project Elm: lock tokens for 7 days. Combined newsletter.','Early access starts tomorrow. Eligibility and possible network costs will be announced later.'];
+ const d=await runFixtureBaseline(context(summaries.map((summary,i)=>({...row(i),summary}))),now,4);
+ expect(d.cards.every(c=>c.group==='review')).toBe(true);
+ expect(d.cards.every(c=>c.feed_terms.cost==='Free')).toBe(true);
+});
+
+test('experimental projection and eight-case A/B cannot change ordinary production V2 decisions or history',async()=>{
+ const input=context([{...row(),summary:'Claim reward after 3 paid draws. Entry listed Free.'}]);
+ const old=await runDigest(input,{...env,RADAR_AI_SHADOW_ENABLED:'no'},never);
+ const experiment=await runFixtureBaseline(input,now,4);
+ expect(old.policy).toBe('extractive-card-editor-v2');expect(old.cards[0]?.group).toBe('opportunities');
+ expect(experiment.policy).toBe('extractive-card-editor-v4');expect(experiment.cards[0]?.group).toBe('review');
 });

@@ -22,6 +22,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   audit:
+    outputs:
+      qa_passed: ${{ steps.qa_gate.outputs.passed }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -34,6 +36,9 @@ jobs:
       - run: bun test watchdog
       - run: python3 -B watchdog/ai-history.test.py
       - run: python3 -B -m unittest discover -s watchdog -p test_repair.py
+      - name: Mark local QA complete
+        id: qa_gate
+        run: echo "passed=yes" >> "$GITHUB_OUTPUT"
       - name: Observe public feeds
         if: github.event_name != 'pull_request'
         run: bun watchdog/run.ts watchdog-output
@@ -55,8 +60,10 @@ jobs:
 
   ai-shadow:
     # PRs, ordinary manual dispatches, non-master refs and reruns cannot get secrets.
+    # An explicitly reserved synthetic fixture slot may run after failed audit;
+    # production report/digest still require success and are never passed to it.
     needs: audit
-    if: github.repository == 'katsugtgz/web3-data-dashboard' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && needs.audit.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_ai_smoke == true))
+    if: always() && !cancelled() && needs.audit.outputs.qa_passed == 'yes' && github.repository == 'katsugtgz/web3-data-dashboard' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && (github.event_name == 'schedule' || (needs.audit.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.run_ai_smoke == true))
     runs-on: ubuntu-latest
     timeout-minutes: 6
     environment: radar-ai
@@ -77,6 +84,8 @@ jobs:
           RADAR_WORKERS_FREE_VERIFIED: ${{ vars.RADAR_WORKERS_FREE_VERIFIED }}
           RADAR_AI_SHADOW_ENABLED: ${{ vars.RADAR_AI_SHADOW_ENABLED }}
           RADAR_AI_MANUAL_SMOKE: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ai_smoke == true && 'yes' || 'no' }}
+          RADAR_AI_BENCHMARK_UTC_HOUR: ${{ vars.RADAR_AI_BENCHMARK_UTC_HOUR }}
+          RADAR_AI_AUDIT_SUCCEEDED: ${{ needs.audit.result == 'success' && 'yes' || 'no' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -97,7 +106,7 @@ jobs:
           done
           python3 watchdog/ai-history.py admit watchdog-output/run-metadata-schedule.json watchdog-output/run-metadata-workflow_dispatch.json >> "$GITHUB_OUTPUT"
       - name: Load this run's report and recent successful review history
-        if: steps.budget.outputs.admitted == 'yes'
+        if: steps.budget.outputs.admitted == 'yes' && steps.budget.outputs.mode == 'production'
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS_RUNS: ${{ steps.budget.outputs.previous_runs }}
@@ -120,7 +129,7 @@ jobs:
           fi
           [[ -f prior-ai/history.json ]] || printf '[]\n' > prior-ai/history.json
       - name: Run bounded shadow review and editorial digest
-        if: steps.budget.outputs.admitted == 'yes'
+        if: steps.budget.outputs.admitted == 'yes' && steps.budget.outputs.mode == 'production'
         env:
           RADAR_CF_AI_TOKEN: ${{ secrets.RADAR_CF_AI_TOKEN }}
           RADAR_CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -151,9 +160,27 @@ jobs:
           fi
       - name: Save shadow results (never publish to Pages or modify feeds)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always() && steps.budget.outputs.admitted == 'yes'
+        if: always() && steps.budget.outputs.admitted == 'yes' && steps.budget.outputs.mode == 'production'
         with:
           name: radar-watchdog-ai
           path: watchdog-ai-output/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Run reserved synthetic benchmark (no production data or history)
+        if: steps.budget.outputs.admitted == 'yes' && steps.budget.outputs.mode == 'benchmark'
+        env:
+          RADAR_CF_AI_TOKEN: ${{ secrets.RADAR_CF_AI_TOKEN }}
+          RADAR_CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RADAR_WORKERS_FREE_VERIFIED: ${{ vars.RADAR_WORKERS_FREE_VERIFIED }}
+          RADAR_AI_SHADOW_ENABLED: ${{ vars.RADAR_AI_SHADOW_ENABLED }}
+          RADAR_AI_BUDGET_ADMITTED: "yes"
+          RADAR_AI_BENCHMARK_ADMITTED: "yes"
+        run: bun watchdog/ai-benchmark.ts watchdog-benchmark-output/benchmark.json
+      - name: Save synthetic benchmark only (never publish to Pages or live feed)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.budget.outputs.admitted == 'yes' && steps.budget.outputs.mode == 'benchmark'
+        with:
+          name: radar-watchdog-ai-benchmark
+          path: watchdog-benchmark-output/benchmark.json
           retention-days: 14
           if-no-files-found: warn

@@ -63,6 +63,29 @@ def admit(payload, run_id, now, *, manual_payload, event="schedule", manual_smok
     eligible=day_start<=current_start<=now and current_attempt==1 and current_event==event and event_allowed and now<day_end-MIDNIGHT_GUARD
     return eligible and len(recent)<=MAX_RECENT_RUNS, len(recent), [rid for _,rid in sorted(previous,reverse=True)[:8]]
 
+def benchmark_slot(payload, run_id, now, slot):
+    # An explicit UTC hour authorizes at most one ordinary scheduled run. A
+    # duplicate/later run, rerun or delayed prior slot cannot consume another
+    # benchmark reservation. Existing admit() remains the global daily gate.
+    if not isinstance(slot,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}",slot):
+        return False
+    now=now.astimezone(dt.timezone.utc)
+    if now.strftime("%Y-%m-%dT%H")!=slot:
+        return False
+    matching=[]
+    for r in complete_rows(payload,"schedule"):
+        start=iso(r.get("run_started_at") or r["created_at"]).astimezone(dt.timezone.utc)
+        if start.strftime("%Y-%m-%dT%H")==slot:
+            matching.append(r)
+    return len(matching)==1 and matching[0]["id"]==run_id and matching[0].get("run_attempt")==1
+
+def admission_mode(ok, payload, run_id, now, event, slot, audit_succeeded):
+    if not ok:
+        return "none"
+    if event=="schedule" and benchmark_slot(payload,run_id,now,slot):
+        return "benchmark"
+    return "production" if audit_succeeded else "none"
+
 def digests(value):
     if not isinstance(value,list) or len(value)>MAX_HISTORY:
         raise ValueError("invalid digest history")
@@ -93,7 +116,15 @@ def main():
                 event=os.environ["GITHUB_EVENT_NAME"],manual_smoke=os.environ.get("RADAR_AI_MANUAL_SMOKE")=="yes")
         except (ValueError,KeyError,TypeError,OSError,IndexError,AttributeError):
             ok,count,previous=False,0,[]
-        print(f"admitted={'yes' if ok else 'no'}")
+        mode="none"
+        if ok:
+            try:
+                mode=admission_mode(ok,v,int(os.environ["GITHUB_RUN_ID"]),now,os.environ.get("GITHUB_EVENT_NAME"),
+                    os.environ.get("RADAR_AI_BENCHMARK_UTC_HOUR"),os.environ.get("RADAR_AI_AUDIT_SUCCEEDED")=="yes")
+            except (ValueError,KeyError,TypeError,AttributeError):
+                mode="none"
+        print(f"admitted={'yes' if mode!='none' else 'no'}")
+        print(f"mode={mode}")
         print(f"recent_runs={count}")
         print("previous_runs="+",".join(map(str,previous)))
     elif mode=="combine":
