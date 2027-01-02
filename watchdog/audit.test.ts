@@ -131,6 +131,32 @@ describe('read-only watchdog',()=>{
       expect(r.checks.filter(c=>c.surface.endsWith(':sources')).map(c=>c.status)).toEqual(['unavailable','unavailable']);
     }
   });
+  test('reports a sustained live platform outage despite healthy snapshot readiness, with snapshot-only review',async()=>{
+    const sources=[{id:'x:one',platform:'x',handle:'one',status:'down',lastOkAt:now-25*3600_000},
+      {id:'x:two',platform:'x',handle:'two',status:'degraded',lastOkAt:now-7*3600_000},
+      {id:'tg:one',platform:'telegram',handle:'tg',status:'ok',lastOkAt:now-1000}];
+    const r=await audit(mock(u=>u.pathname.endsWith('/sources.json')?sources:undefined),now);
+    expect(r.status).toBe('fail');
+    expect(r.findings.filter(f=>f.rule==='source_platform_stalled').sort((a,b)=>a.surface.localeCompare(b.surface))).toEqual([
+      expect.objectContaining({surface:'live:sources',key:'x',severity:'fail',evidence:expect.objectContaining({total:2,ok:0,degraded:1,down:1})}),
+      expect.objectContaining({surface:'snapshot:sources',key:'x',severity:'review'}),
+    ]);
+    expect(r.metrics['live:sources']).toMatchObject({'platform:x:total':2,'platform:x:ok':0,'platform:x:stalled':true,'platform:telegram:ok':1});
+    expect(r.metrics['live:health']).toMatchObject({ready:true,ok:true});
+    for(const replacement of [{status:'ok',lastOkAt:now-10_000},{status:'degraded',lastOkAt:now-10_000}]){
+      const r=await audit(mock(u=>u.pathname.endsWith('/sources.json')?[sources[0],{...sources[1],...replacement},sources[2]]:undefined),now);
+      expect(r.findings.some(f=>f.rule==='source_platform_stalled')).toBe(false);
+    }
+  });
+  test('conflicting duplicate source evidence cannot certify an outage for that platform',async()=>{
+    const x={id:'x:one',platform:'x',handle:'one',status:'down',lastOkAt:now-48*3600_000};
+    const recent={...x,status:'ok',lastOkAt:now-1000};
+    for(const sources of [[x,recent],[recent,x]]) {
+      const r=await audit(mock(u=>u.pathname.endsWith('/sources.json')?sources:undefined),now);
+      expect(r.findings.some(f=>f.rule==='duplicate_source')).toBe(true);
+      expect(r.findings.some(f=>f.rule==='source_platform_stalled')).toBe(false);
+    }
+  });
   test('report schema requires a complete lowercase SHA-256 digest for response checks',async()=>{
     const contract=reportSchema.properties.checks.items.properties.sha256 as {type:string;pattern?:string;minLength?:number;maxLength?:number};
     expect(contract.type).toBe('string');
@@ -156,8 +182,8 @@ describe('read-only watchdog',()=>{
       expect(r.status).toBe('incomplete');expect(r.checks.filter(c=>c.surface.endsWith(':airdrops')).every(c=>c.status==='unavailable')).toBe(true);
     }
   });
-  test('down and degraded registry states prompt review even before seven days old',async()=>{
-    const source={id:'source:1',platform:'x',handle:'example',lastOkAt:now-48*3600_000};
+  test('down and degraded registry states prompt review even before six hours old',async()=>{
+    const source={id:'source:1',platform:'x',handle:'example',lastOkAt:now-2*3600_000};
     const r=await audit(mock(u=>u.pathname.endsWith('/sources.json')?[{...source,status:'down'},{...source,id:'source:2',status:'degraded'}]:undefined),now);
     expect(r.status).toBe('review');expect(r.findings.filter(f=>f.rule==='source_review_required')).toHaveLength(2);
     expect(r.findings.filter(f=>f.rule==='source_degraded')).toHaveLength(2);

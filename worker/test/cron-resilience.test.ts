@@ -2204,6 +2204,22 @@ describe('HTTP hardening: health, CORS, Allow, HEAD, canonical cache keys, cold 
     expect((await degradedRes.json()) as { ok: boolean }).toMatchObject({ ok: false });
   });
 
+  test('/health publishes source-platform status separately from snapshot readiness',async()=>{
+    const {db}=createTestD1();
+    await upsertSnapshot(db,'airdrops',{cards:[]},Date.now());
+    const old=Date.now()-25*3600_000;
+    const recent=Date.now()-1000;
+    for(const [id,platform,status,at,enabled] of [
+      ['x:one','x','down',old,1],['x:two','x','degraded',old,1],
+      ['tg:one','telegram','ok',recent,1],['x:disabled','x','ok',recent,0],
+    ]) await db.prepare('INSERT INTO sources(id,platform,handle,lang,trust,enabled,status,last_ok_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)').bind(id,platform,id,'en',0.8,enabled,status,at).run();
+    const r=await worker.fetch(new Request('https://radar.test/health'),{DB:db},makeExecCtx());
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ok:true,ingestion:{status:'down',platforms:{
+      x:{total:2,ok:0,degraded:1,down:1,latestOkAt:old,stalled:true},
+      telegram:{total:1,ok:1,degraded:0,down:0,latestOkAt:recent,stalled:false},
+    }}});
+  });
   test('enforces CORS Max-Age, 405 Allow, HEAD empty body + Content-Length + stream cancel, canonical cache keys, cold 304 warming, and Vary', async () => {
     const { db, queries } = createTestD1();
     await upsertSnapshot(db, 'airdrops', withOpportunities(withOfficialTestnets({ cards: [], tge: [], counts: { active: 0, preToken: 0 }, fetchedAt: NOW }),[],Date.now()), NOW);
