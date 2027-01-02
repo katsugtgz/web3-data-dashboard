@@ -1,0 +1,14 @@
+watchdog/ai-benchmark.ts
+  h_cc1f32aec57e6b 15,18-19,22,24,50-55,71,74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ddc449ff52697820482e19fe0e0563ea7fe89ccf",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
