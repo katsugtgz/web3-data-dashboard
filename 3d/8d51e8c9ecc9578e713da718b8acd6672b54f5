@@ -1,0 +1,18 @@
+docs/watchdog-ai.md
+  h_cc1f32aec57e6b 45,47,54-55
+watchdog/ai-benchmark.test.ts
+  h_cc1f32aec57e6b 13,27,30-32
+watchdog/ai-benchmark.ts
+  h_cc1f32aec57e6b 30,74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3d8d51e8c9ecc9578e713da718b8acd6672b54f5",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
