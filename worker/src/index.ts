@@ -919,9 +919,9 @@ export function buildCacheKey(requestUrl: string | URL): Request {
   const url = typeof requestUrl === 'string' ? new URL(requestUrl) : requestUrl;
   const base = `${url.origin}${url.pathname}`;
   // A new filter revision must not reuse edge bodies from before the policy.
-  const revision = url.pathname === '/feed.json' ? '14'
+  const revision = url.pathname === '/feed.json' ? '15'
     : url.pathname === '/airdrops.json' ? '9'
-    : url.pathname === '/markets.json' ? '7'
+    : url.pathname === '/markets.json' ? '8'
     : '6';
   if (url.pathname !== '/feed.json') {
     return new Request(`${base}?__radar_public=${revision}`, { method: 'GET' });

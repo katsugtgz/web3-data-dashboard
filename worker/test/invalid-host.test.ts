@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { cleanUrl, extractUrls, getRegistrableDomain, parseDropPost } from '../src/normalize/parse';
 import { parseSafeHttpUrl } from '../src/lib/url';
+import worker, { buildCacheKey, bodyEtag } from '../src/index';
+import { createTestD1 } from './helpers';
 import { publicDropItems } from '../../shared/publicDrops';
 import type { FeedItem } from '../../shared/types';
 
@@ -73,4 +75,38 @@ test('reject malformed DNS labels on both fast and fallback cleaning paths', () 
 test('quarantine legacy malformed project while retaining valid independent card', () => {
   const valid: FeedItem = { ...legacy, id:'valid', project:'Voice', domain:'voice.cc', summary:'Voice public testnet', links:[{url:'https://voice.cc/',known:false}] };
   expect(publicDropItems([legacy, valid])).toEqual([valid]);
+});
+
+test('malformed-card edge body and ETag from revision 14 are not reused', async () => {
+  const {db, sqlite} = createTestD1();
+  const request = new URL('https://radar.test/feed.json');
+  const oldKey = `${request.href}?__radar_public=14`;
+  const oldBody = JSON.stringify({generatedAt: legacy.lastSeen, items: [legacy]});
+  const oldEtag = await bodyEtag(oldBody);
+  const store = new Map([[oldKey, new Response(oldBody, {headers: {ETag: oldEtag}})]]);
+  const readKeys: string[] = [];
+  const pending: Promise<unknown>[] = [];
+  const ctx = {waitUntil(work: Promise<unknown>) { pending.push(work); }} as unknown as ExecutionContext;
+  const target = globalThis as unknown as {caches?: unknown};
+  const existing = target.caches;
+  const hadCaches = 'caches' in target;
+  target.caches = {default: {
+    async match(key: Request) { readKeys.push(key.url); return store.get(key.url)?.clone(); },
+    async put(key: Request, value: Response) { store.set(key.url, value); },
+  }};
+  try {
+    const res = await worker.fetch(new Request(request.href, {headers: {'If-None-Match': oldEtag}}), {DB: db}, ctx);
+    await Promise.all(pending.splice(0));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({generatedAt: 0, items: []});
+    expect(res.headers.get('ETag')).not.toBe(oldEtag);
+    expect(readKeys).toEqual([buildCacheKey(request).url]);
+    expect(readKeys).not.toContain(oldKey);
+    expect(store.has(buildCacheKey(request).url)).toBe(true);
+    expect(store.has(oldKey)).toBe(true); // Namespaced, not destructive.
+  } finally {
+    if (hadCaches) target.caches = existing;
+    else delete target.caches;
+    sqlite.close();
+  }
 });
