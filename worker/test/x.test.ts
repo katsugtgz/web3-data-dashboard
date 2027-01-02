@@ -121,6 +121,7 @@ describe('X best-effort syndication parser & backoff', () => {
       {
         idStr: '18880009',
         postUrl: `https://x.com/${handle}/status/18880009`,
+        accountMatch: true,
         postedAt,
         text: 'Fresh testnet airdrop quest live https://novaproto.xyz/quest',
         urls: ['https://novaproto.xyz/quest'],
@@ -129,6 +130,7 @@ describe('X best-effort syndication parser & backoff', () => {
       {
         idStr: '18880010',
         postUrl: `https://x.com/${handle}/status/18880010`,
+        accountMatch: true,
         postedAt,
         text: 'Good morning everyone, grabbing coffee before checking charts!',
         urls: [],
@@ -137,6 +139,7 @@ describe('X best-effort syndication parser & backoff', () => {
       {
         idStr: '18880001',
         postUrl: `https://x.com/${handle}/status/18880001`,
+        accountMatch: true,
         postedAt,
         text: 'old seeded airdrop post',
         urls: [],
@@ -776,6 +779,7 @@ describe('X best-effort syndication parser & backoff', () => {
     const tweets = Array.from({ length: 15 }, (_, i) => ({
       idStr: String(19000000 + i),
       postUrl: `https://x.com/BusyAlpha/status/${19000000 + i}`,
+      accountMatch: true,
       postedAt: now - (15 - i) * 60_000,
       text: `Proto${i} testnet airdrop quest live at https://xproto${i}.xyz/quest`,
       urls: [`https://xproto${i}.xyz/quest`],
@@ -970,6 +974,7 @@ describe('X best-effort syndication parser & backoff', () => {
       {
         idStr: '18880003',
         postUrl: `https://x.com/${handle}/status/18880003`,
+        accountMatch: true,
         postedAt,
         text: 'ThirdXProto testnet airdrop live https://thirdx.xyz',
         urls: ['https://thirdx.xyz'],
@@ -977,6 +982,7 @@ describe('X best-effort syndication parser & backoff', () => {
       {
         idStr: '18880001',
         postUrl: `https://x.com/${handle}/status/18880001`,
+        accountMatch: true,
         postedAt,
         text: 'FirstXProto testnet airdrop live https://firstx.xyz',
         urls: ['https://firstx.xyz'],
@@ -984,6 +990,7 @@ describe('X best-effort syndication parser & backoff', () => {
       {
         idStr: '18880002',
         postUrl: `https://x.com/${handle}/status/18880002`,
+        accountMatch: true,
         postedAt,
         text: 'SecondXProto faucet claim live https://secondx.xyz',
         urls: ['https://secondx.xyz'],
@@ -1014,6 +1021,7 @@ describe('X best-effort syndication parser & backoff', () => {
       {
         idStr: '18880009',
         postUrl: `https://x.com/${handle}/status/18880009`,
+        accountMatch: true,
         postedAt: now - 60_000,
         text: 'Fresh testnet airdrop live https://t.co/unresolvable1',
         urls: ['https://t.co/unresolvable1'],
@@ -1058,6 +1066,7 @@ describe('X best-effort syndication parser & backoff', () => {
     const chatter = Array.from({ length: 9 }, (_, i) => ({
       idStr: String(18880001 + i),
       postUrl: `https://x.com/DefiIgnas/status/${18880001 + i}`,
+      accountMatch: true,
       postedAt: now - 120_000,
       text: `Good morning everyone https://t.co/chatter${i}`,
       urls: [`https://t.co/chatter${i}`],
@@ -1065,6 +1074,7 @@ describe('X best-effort syndication parser & backoff', () => {
     const drop = {
       idStr: '18880099',
       postUrl: 'https://x.com/DefiIgnas/status/18880099',
+      accountMatch: true,
       postedAt: now - 60_000,
       text: 'DropsTab API testnet airdrop live https://t.co/drop1',
       urls: ['https://t.co/drop1'],
@@ -1304,6 +1314,7 @@ describe('X best-effort syndication parser & backoff', () => {
       return {
         idStr,
         postUrl: `https://x.com/MultiPoll/status/${idStr}`,
+        accountMatch: true,
         postedAt: now - (16 - seq) * 60_000,
         text: `MultiProto${seq} testnet airdrop quest live at https://mpproto${seq}.xyz/quest`,
         urls: [`https://mpproto${seq}.xyz/quest`],

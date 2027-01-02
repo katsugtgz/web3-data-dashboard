@@ -253,3 +253,16 @@ test('unproven high IDs do not skip later own-account historical or fresh lower 
     expect(sqlite.query('SELECT post_url FROM posts').all()).toEqual([{ post_url: 'https://x.com/FixtureAlerts/status/111111' }]);
   });
 });
+
+test('injected post with no explicit account evidence cannot ingest or advance the cursor', async () => {
+  const { db, sqlite } = sourceDb([handle]);
+  const result = await pollXBatch(db, 1, now, null, async () => [{
+    idStr: '99999999', postUrl: `https://x.com/${handle}/status/99999999`,
+    postedAt: now - hour, text: 'FakeProto testnet airdrop live at https://fakeproto.xyz/quest',
+    urls: ['https://fakeproto.xyz/quest'],
+  }]);
+  expect(result).toMatchObject({ insertedPosts: 0, degraded: 1, failures: { stale_evidence: 1 } });
+  expect(sqlite.query('SELECT last_seen_id,last_ok_at FROM sources').get()).toEqual({
+    last_seen_id: '111110', last_ok_at: now - hour,
+  });
+});

@@ -837,7 +837,7 @@ async function pollSingleXSource(
     // post in the visible Drops window before resetting the source's health.
     const attributablePosts = validPosts.filter(p =>
       /^\d+$/.test(p.idStr) && p.postedAt <= nowMs &&
-      (p.accountMatch ?? matchesAccountStatus(p.postUrl, src.handle, p.idStr))
+      p.accountMatch === true
     );
     const hasFreshEvidence = attributablePosts.some(p => nowMs - p.postedAt <= DROPS_MAX_AGE);
 
