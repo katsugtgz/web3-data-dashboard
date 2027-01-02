@@ -13,7 +13,7 @@ describe('worker/sources.json registry', () => {
     const enabledSheet = validated.filter(s => s.platform === 'sheet' && s.enabled);
     const enabledFeed = validated.filter(s => s.platform === 'feed' && s.enabled);
 
-    expect(enabledTg.length).toBe(37);
+    expect(enabledTg.length).toBe(38);
     expect(enabledX.length).toBe(28);
     expect(enabledSheet.length).toBe(2);
     expect(enabledFeed.length).toBe(7);
@@ -49,6 +49,7 @@ describe('worker/sources.json registry', () => {
     const ids = new Set(validated.map(s => `${s.platform}:${s.handle}`));
     for (const expectedId of [
       'telegram:airdrops_io',
+      'telegram:airdrop_alert_dot_com',
       'telegram:binance_wallet_announcements',
       'telegram:testnet_guide',
       'telegram:Alpha_Insiders',

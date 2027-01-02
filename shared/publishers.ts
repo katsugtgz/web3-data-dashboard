@@ -5,7 +5,7 @@
  */
 const PUBLISHER_CHANNELS: Readonly<Record<string, readonly string[]>> = {
   'airdrops.io': ['x:airdrops_io', 'telegram:airdrops_io', 'feed:airdrops_io_rss'],
-  airdropalert: ['x:airdropalertcom', 'feed:airdropalert_calendar'],
+  airdropalert: ['x:airdropalertcom', 'feed:airdropalert_calendar', 'telegram:airdrop_alert_dot_com'],
   alpha_insiders: ['x:alphainsiders', 'telegram:alpha_insiders'],
   arndxt: ['sheet:arndxt_sheet', 'feed:threading_substack', 'telegram:threadingontheedge'],
   asso7878: ['x:asso7878', 'sheet:asso7878_sheet'],
