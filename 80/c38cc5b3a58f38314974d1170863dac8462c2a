@@ -1,0 +1,44 @@
+docs/feed-freshness.md
+  h_cc1f32aec57e6b 50-55
+server/db.test.ts
+  h_cc1f32aec57e6b 23
+shared/types.ts
+  h_cc1f32aec57e6b 247-249
+shared/xSourceHealth.ts
+  h_cc1f32aec57e6b 1-24
+src/components/DashboardFreshness.test.tsx
+  h_cc1f32aec57e6b 54-56,68,73-77
+src/components/SourcesHealthPopover.tsx
+  h_cc1f32aec57e6b 3,13-37,135-137,150-152
+src/styles/components.css
+  h_cc1f32aec57e6b 2435-2441
+worker/migrations/0015_x_failure_mask.sql
+  h_cc1f32aec57e6b 1-5
+worker/src/lib/xDiagnostics.ts
+  h_cc1f32aec57e6b 1-26
+worker/src/normalize/cluster.ts
+  h_cc1f32aec57e6b 4,21,2198-2235
+worker/src/sources/x.ts
+  h_cc1f32aec57e6b 2,5,116-120,122-126,128,134-135,137,141,165,167,499-510,649-653,743-747,755,769,771,789,811-812,856,863,865,867,980,996,998,1002-1005,1007,1022,1024-1025,1040,1063-1065
+worker/test/helpers.ts
+  h_cc1f32aec57e6b 30
+worker/test/pack-paid-draw.test.ts
+  h_cc1f32aec57e6b 49
+worker/test/x-diagnostics.test.ts
+  h_cc1f32aec57e6b 1-180
+worker/test/x-freshness.test.ts
+  h_cc1f32aec57e6b 137
+worker/test/x.test.ts
+  h_cc1f32aec57e6b 614
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "80c38cc5b3a58f38314974d1170863dac8462c2a",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
