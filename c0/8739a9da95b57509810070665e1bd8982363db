@@ -1,0 +1,26 @@
+docs/airdropalert-telegram-source.md
+  h_cc1f32aec57e6b 1-7
+shared/publishers.ts
+  h_cc1f32aec57e6b 8
+worker/sources.json
+  h_cc1f32aec57e6b 56
+worker/src/normalize/airdropAlertTelegram.ts
+  h_cc1f32aec57e6b 1-58
+worker/src/normalize/parse.ts
+  h_cc1f32aec57e6b 5,561-562,566,582-584,601,649,652
+worker/test/airdropalert-telegram.test.ts
+  h_cc1f32aec57e6b 1-76
+worker/test/sources.test.ts
+  h_cc1f32aec57e6b 16,52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c08739a9da95b57509810070665e1bd8982363db",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
