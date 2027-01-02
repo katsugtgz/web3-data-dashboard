@@ -1,3 +1,5 @@
+import { isValidDnsHostname } from '../lib/url';
+
 /** Social / messaging platforms — never a project's canonical domain. */
 export const SOCIAL_PLATFORM_DOMAINS = new Set<string>([
   't.me',
@@ -428,10 +430,10 @@ export function isRawIpHost(host: string): boolean {
 function normalizeDnsHost(hostRaw: string): string | undefined {
   if (!hostRaw) return undefined;
   let host = hostRaw.trim().toLowerCase();
-  if (host.endsWith('.')) host = host.slice(0, -1);
-  if (!host || host.startsWith('.') || host.endsWith('.') || host.includes('..')) {
+  if (!isRawIpHost(host) && !isValidDnsHostname(host)) {
     return undefined;
   }
+  if (host.endsWith('.')) host = host.slice(0, -1);
   if (host.startsWith('www.')) host = host.slice(4);
   return host || undefined;
 }
@@ -704,7 +706,8 @@ function tryFastCleanHttpsUrl(cleaned: string): string | null {
   const tldFirst = cleaned.charCodeAt(lastDotIdx + 1);
   if (tldFirst < 97 || tldFirst > 122) return null;
   if (cleaned.indexOf('xn--', 8) !== -1 && cleaned.indexOf('xn--', 8) < hostEnd) return null;
-  if (isRedirectWrapperHost(cleaned.slice(8, hostEnd))) return null;
+  const host = cleaned.slice(8, hostEnd);
+  if (!isValidDnsHostname(host) || isRedirectWrapperHost(host)) return null;
 
   if (hostEnd === len) {
     return `${cleaned}/`;
@@ -789,7 +792,7 @@ export function cleanUrlParts(raw: string): CleanedUrlParts | null {
     }
 
     const hostLower = u.hostname.toLowerCase();
-    if (!hostLower || !hostLower.includes('.') || isRawIpHost(hostLower)) return null;
+    if (!hostLower || !hostLower.includes('.') || isRawIpHost(hostLower) || !isValidDnsHostname(hostLower)) return null;
 
     const host = hostLower.startsWith('www.') ? hostLower.slice(4) : hostLower;
     const reg = registrableFromHost(host) ?? '';

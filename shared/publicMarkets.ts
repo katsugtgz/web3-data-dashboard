@@ -29,10 +29,15 @@ const GITHUB_SPAM_LOW_STAR_BOT_RE =
 
 const GITHUB_SPAM_BOT_STAR_EXEMPT = 10;
 
+// Manually verified search false positive: a jobs directory, not airdrop,
+// testnet, or protocol tooling. Exact repository identity avoids dropping SDKs.
+const GITHUB_OFF_TOPIC_REPOS = new Set(['boerji/awesome-remote-job-scan']);
+
 /** Filters out forks, archived repos, and spam/scam arbitrage-bot template farms. */
 export function isSpamGithubRepo(repo: GithubRepoSignal): boolean {
   if (repo.fork || repo.archived) return true;
   const fullName = repo.full_name ?? '';
+  if (GITHUB_OFF_TOPIC_REPOS.has(fullName.toLowerCase())) return true;
   const repoSlug = fullName.includes('/') ? fullName.slice(fullName.indexOf('/') + 1) : fullName;
   const text = repo.description ? `${repoSlug} ${repo.description}` : repoSlug;
   if (GITHUB_SPAM_HIGH_CONFIDENCE_RE.test(repoSlug) || GITHUB_SPAM_HIGH_CONFIDENCE_RE.test(text)) {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { MARKET_SECTIONS_ORDER } from '../shared/constants';
 import { freshness } from '../shared/freshness';
+import { summarizeSourceHealth, SOURCE_PLATFORM_STALL_MS } from '../shared/sourceHealth';
 import { findGamblingAirdropViolations, isGamblingFeedItem } from '../shared/gamblingFilter';
 import { countPublishers, publisherOf } from '../shared/publishers';
 import { tokenomicsAllocationEvidence } from '../shared/numericProjectTitle';
@@ -9,6 +10,7 @@ import type { AirdropFeed, FeedItem, MarketsResponse } from '../shared/types';
 import { publicFeedItem, publicCard, publicTge } from './public-shape';
 import { isPublicDropNoise } from '../shared/dropNoise';
 import { collectCrossSortMaterial, inspectCardFidelity } from './card-quality';
+import { duplicateFeedCandidates } from './feed-duplicates';
 
 export const SITE = 'https://katsugtgz.github.io/web3-data-dashboard/';
 export const WORKER = 'https://web3-radar.naufalmahdi0902.workers.dev/';
@@ -139,9 +141,13 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
   // neither card nor its source refs are changed or merged.
   type TokenomicsGroup = {ids:Set<string>; refs:Set<string>; issuer:string; publisher:string};
   const tokenomicsGroups = new Map<string, Map<string, TokenomicsGroup>>();
+  const duplicateRows = new Map<string,FeedItem[]>();
   const inspectItems = (surface:string,values:unknown[],seen:Set<string>) => {
     for (const raw of values) {
       const item=publicFeedItem(raw);
+      const rows=duplicateRows.get(surface)??[];
+      if(rows.length<2000)rows.push(item);
+      duplicateRows.set(surface,rows);
       const id=stableKey(item.id,'item');
       if (seen.has(id)) add('duplicate_feed_id',surface,'review',id);
       seen.add(id);
@@ -277,12 +283,30 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
   };
   const inspectSources=(surface:string,value:unknown)=>{
     const rows=arr(value);if(!rows.length)throw new Error('empty registry');const seen=new Set<string>();const statuses={ok:0,degraded:0,down:0};
+    const uniqueSources: Parameters<typeof summarizeSourceHealth>[0] = [];
+    const ambiguousPlatforms=new Set<string>();
+    const recordsByKey=new Map<string,typeof uniqueSources[number]>();
     for(const raw of rows){const s=obj(raw);if(!identity(s.id)||!identity(s.platform)||!identity(s.handle)||typeof s.status!=='string'||!['ok','degraded','down'].includes(s.status)||!(s.lastOkAt===null||stamp(s.lastOkAt,now)))throw new Error('invalid source health');
-      statuses[s.status as keyof typeof statuses]++;const key=stableKey(s.id,'source');if(seen.has(key)) add('duplicate_source',surface,'review',key);seen.add(key);
+      statuses[s.status as keyof typeof statuses]++;const key=stableKey(s.id,'source');const source={platform:s.platform as string,status:s.status as keyof typeof statuses,lastOkAt:s.lastOkAt as number|null};
+      if(seen.has(key)){
+        add('duplicate_source',surface,'review',key);
+        const previous=recordsByKey.get(key)!;
+        if(previous.platform!==source.platform||previous.status!==source.status||previous.lastOkAt!==source.lastOkAt){
+          ambiguousPlatforms.add(previous.platform);ambiguousPlatforms.add(source.platform);
+        }
+      }else {uniqueSources.push(source);recordsByKey.set(key,source);}
+      seen.add(key);
       if(s.status==='down')add('source_review_required',surface,'review',key,{last_ok_at:s.lastOkAt,reason:s.lastOkAt===null||now-(s.lastOkAt as number)>7*86400_000?'last success unknown or older than seven days':'source reported down'});
     }
     if(statuses.degraded)add('source_degraded',surface,'review','degraded',{count:statuses.degraded});
-    for(const [status,count] of Object.entries(statuses))metric(surface,'source_'+status,count);return rows.length;
+    for(const [status,count] of Object.entries(statuses))metric(surface,'source_'+status,count);
+    const ingestion=summarizeSourceHealth(uniqueSources,now);
+    for(const [platform,group] of Object.entries(ingestion.platforms)){
+      const key=stableKey(platform,'platform');
+      for(const [name,value] of Object.entries(group))metric(surface,'platform:'+key+':'+name,value);
+      if(group.stalled&&!ambiguousPlatforms.has(platform))add('source_platform_stalled',surface,surface==='live:sources'?'fail':'review',key,{...group,threshold_ms:SOURCE_PLATFORM_STALL_MS,reason:'zero healthy sources and no reported successful poll within threshold'});
+    }
+    return rows.length;
   };
   await check('live:health',new URL('health',WORKER),value=>{
     const body=obj(value),snap=obj(body.snapshots);if(body.ok!==true||body.ready!==true)add('worker_not_ready','live:health','fail','health',{ok:body.ok,ready:body.ready});
@@ -324,6 +348,8 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       distinct_source_ref_count:group.refs.size, untrusted_source_text:true,
     });
   }
+  for(const [surface,items] of duplicateRows) for(const candidate of duplicateFeedCandidates(items))
+    add('duplicate_feed_project_review',surface,'review',candidate.key,{basis:candidate.basis,cluster_ids:candidate.cluster_ids,untrusted_source_text:true});
   report.findings.sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint));
   report.status=report.findings.some(f=>f.severity==='fail')?'fail':report.findings.some(f=>f.severity==='unavailable')?'incomplete':report.findings.some(f=>f.severity==='review')?'review':'pass';
   return report;

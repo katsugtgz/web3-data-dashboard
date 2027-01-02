@@ -152,6 +152,8 @@ export interface HealthSnapshotStatus {
 }
 
 export interface HealthResponse {
+  /** Ingestion availability is independent of snapshot readiness. */
+  ingestion?: import('./sourceHealth').SourceIngestionHealth;
   ready?: boolean;
   ok: boolean;
   snapshots: Record<string, HealthSnapshotStatus>;

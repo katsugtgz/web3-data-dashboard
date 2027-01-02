@@ -1,5 +1,6 @@
 import { DETAIL_PATH, loadSourceDetails } from './normalize/sourceDetails';
 import { freshness } from '../../shared/freshness';
+import { summarizeSourceHealth } from '../../shared/sourceHealth';
 import { filterGamblingAirdropFeed, isGamblingSourceHandle } from '../../shared/gamblingFilter';
 import { readPublicCampaignObservations } from './sources/opportunities';
 import { earliestOpportunityCutoff, withOpportunities } from '../../shared/opportunities';
@@ -918,9 +919,9 @@ export function buildCacheKey(requestUrl: string | URL): Request {
   const url = typeof requestUrl === 'string' ? new URL(requestUrl) : requestUrl;
   const base = `${url.origin}${url.pathname}`;
   // A new filter revision must not reuse edge bodies from before the policy.
-  const revision = url.pathname === '/feed.json' ? '14'
+  const revision = url.pathname === '/feed.json' ? '15'
     : url.pathname === '/airdrops.json' ? '9'
-    : url.pathname === '/markets.json' ? '7'
+    : url.pathname === '/markets.json' ? '8'
     : '6';
   if (url.pathname !== '/feed.json') {
     return new Request(`${base}?__radar_public=${revision}`, { method: 'GET' });
@@ -1042,10 +1043,19 @@ export default {
       // Metadata-only: /health is no-store and must not read full snapshot bodies.
       const rows = (await listSnapshotMeta(env.DB)).filter(row => isPublicSnapshot(row.key));
       const snapshots = toHealthMap(rows);
+      let ingestion = summarizeSourceHealth([],Date.now());
+      try {
+        const sources = (await querySourcesHealth(env.DB)).filter(s => !isGamblingSourceHandle(s.handle));
+        ingestion = summarizeSourceHealth(sources, Date.now());
+      } catch {
+        // Preserve snapshot readiness semantics if the registry is unavailable.
+        // The independent ingestion signal stays explicitly unknown.
+      }
       const body: HealthResponse = {
         ok: rows.length > 0 && rows.every(r => r.ok === 1),
         snapshots,
         ready: snapshotsReady(snapshots),
+        ingestion,
       };
       return stripBodyIfHead(jsonResponse(JSON.stringify(body), 200, { 'Cache-Control': 'no-store' }));
     }

@@ -1,4 +1,5 @@
 import type { FeedItem } from './types';
+import { isValidDnsHostname } from '../worker/src/lib/url';
 import { isWingfoRecapFeedItem, reviewedMixedRecapReason } from './telegramRecap';
 import { getRegistrableDomain, isNewsDomain, isPlatformDomain, isRedirectWrapperUrl } from '../worker/src/normalize/domains';
 
@@ -188,7 +189,9 @@ function isDropNoise(item: FeedItem, origin: NoiseTextOrigin): boolean {
 
 /** Read-time summaries do not establish the lack of omitted source content. */
 export function isPublicDropNoise(item: FeedItem): boolean {
-  return isDropNoise(item, 'public-summary');
+  // Old stored rows may predate strict hostname validation. Quarantine an
+  // invalid project identity rather than guessing the intended destination.
+  return (!!item.domain && !isValidDnsHostname(item.domain)) || isDropNoise(item, 'public-summary');
 }
 
 /** Use only for a source's own captured body, not any aggregate summary. */

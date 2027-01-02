@@ -738,6 +738,43 @@ describe('snapshot hardening (M-34)', () => {
     expect(merged?.sectors).toEqual(priorSectors);
   });
 
+  test('snapshot date gate blocks mass false today and future Token live labels without rewriting source evidence', () => {
+    const now = Date.UTC(2027, 0, 1, 13);
+    const cards = Array.from({ length: 6 }, (_, i) => ({
+      r: i + 1, n: 'Project ' + i, u: 'today', updatedTs: Date.UTC(2027, 2, i + 1) / 1000,
+    }));
+    const tge = Array.from({ length: 6 }, (_, i) => ({
+      n: 'Launch ' + i, t: 'T' + i, s: 'Token live', d: i % 2 ? '2027-05' : '2027-05-20',
+    }));
+    const markets = { generatedAt: now, sections: [section('crypto')], sectors: [] } as MarketsResponse;
+    const feed = { generatedAt: now, items: [{ id: '1', summary: 'Clean English' }] } as unknown as FeedResponse;
+    const sources = [{ id: 'telegram:alpha', platform: 'telegram', handle: 'alpha', status: 'ok', lastOkAt: now }] as SourceHealth[];
+    const bundle = (rows: unknown[], launches: unknown[]) => ({
+      airdrops: { cards: rows, tge: launches, counts: { active: rows.length, preToken: rows.length }, fetchedAt: now } as unknown as AirdropFeed,
+      markets, feed, sources,
+    });
+    expect(() => validateSnapshotBundle(bundle(cards, []), now)).toThrow(/future historical update/i);
+    expect(() => validateSnapshotBundle(bundle([{ n: 'Past' }], tge), now)).toThrow(/future Token live/i);
+
+    expect(() => validateSnapshotBundle(bundle([{ n: 'Past' }], tge.map(row => ({ ...row, d: '2028' }))), now)).toThrow(/future Token live/i);
+    expect(() => validateSnapshotBundle(bundle([{ n: 'Past' }], {} as unknown as unknown[]), now)).toThrow(/Snapshot validation failed: airdrops.tge must be an array/i);
+
+    // Explicit source future dates are review evidence, not false freshness.
+    // Unknown timestamp units, a small clock skew, invalid ISO and upcoming
+    // statuses must not be silently reinterpreted as mass historical errors.
+    const allowed = bundle([
+      ...cards.map(card => ({ ...card, u: 'Future date' })),
+      { n: 'Historical', u: 'today', updatedTs: now / 1000 - 60 },
+      { n: 'Clock skew', u: 'today', updatedTs: now / 1000 + 60 },
+      ...cards.map(card => ({ ...card, updatedTs: card.updatedTs * 1000 })),
+    ], [
+      ...tge.slice(0, 5),
+      ...tge.map(row => ({ ...row, s: 'Upcoming' })),
+      ...tge.map(row => ({ ...row, d: '2027-02-30' })),
+    ]);
+    expect(JSON.parse(validateSnapshotBundle(allowed, now).airdropsJson)).toEqual(allowed.airdrops);
+  });
+
   test('validateSnapshotBundle enforces non-empty collections and zero forbidden CJK', () => {
     const airdrops = { cards: [{ r: 1, n: 'Alpha' }], tge: [], counts: { active: 1, preToken: 1 }, fetchedAt: 1 } as unknown as AirdropFeed;
     const markets = { generatedAt: 1, sections: [section('crypto')], sectors: [] } as MarketsResponse;
@@ -839,6 +876,14 @@ describe('snapshot hardening (M-34)', () => {
     });
     expect(fromWorker.cards.map(c => c.n)).toEqual(['CleanProto']);
     expect(fromWorker.tge).toEqual([]);
+
+    const fromMalformedWorker = await buildAirdrops({
+      workerBase: 'https://worker.example',
+      fetchWorker: async () => new Response(JSON.stringify({ ...dirtyFeed, tge: {} }), { status: 200 }),
+      fetchLive: async () => dirtyFeed,
+    });
+    expect(fromMalformedWorker.cards.map(c => c.n)).toEqual(['CleanProto']);
+    expect(fromMalformedWorker.tge).toEqual([]);
 
     const fromPrior = await buildAirdrops({
       workerBase: '',

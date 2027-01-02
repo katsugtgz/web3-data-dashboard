@@ -1,0 +1,145 @@
+[
+  {
+    "id": "9311de328d7916eca859e786f8a621bffdd3c02d",
+    "project": "Airdrop Roundup",
+    "chains": [],
+    "taskTypes": [
+      "other"
+    ],
+    "summary": "2026 airdrops, month by month 😈 = paid 🤪 = cooked",
+    "summarySource": "rule",
+    "links": [],
+    "linkAttribution": "project",
+    "sources": [
+      {
+        "platform": "telegram",
+        "handle": "airdrops_io",
+        "postUrl": "https://t.me/airdrops_io/8183",
+        "postedAt": 1798732645000
+      }
+    ],
+    "sourceCount": 1,
+    "score": 0.5259,
+    "risk": {
+      "level": "ok",
+      "reasons": []
+    },
+    "firstSeen": 1798732645000,
+    "lastSeen": 1798732645000
+  },
+  {
+    "id": "6d0c5be0b61b9dd568455a8741263e626938b348",
+    "project": "Airdrop Roundup",
+    "chains": [],
+    "taskTypes": [
+      "other"
+    ],
+    "summary": "2026 airdrops, month by month 😈 = paid 🤪 = cooked",
+    "summarySource": "rule",
+    "links": [],
+    "linkAttribution": "project",
+    "sources": [
+      {
+        "platform": "x",
+        "handle": "airdrops_io",
+        "postUrl": "https://x.com/airdrops_io/status/2138665608854081699",
+        "postedAt": 1798732590000
+      }
+    ],
+    "sourceCount": 1,
+    "score": 0.5258,
+    "risk": {
+      "level": "ok",
+      "reasons": []
+    },
+    "firstSeen": 1798732590000,
+    "lastSeen": 1798732590000
+  },
+  {
+    "id": "1aee8cb2d4c74a6b758a917dd2fa3ed9e5629dca",
+    "project": "QMS",
+    "chains": [],
+    "taskTypes": [
+      "testnet",
+      "quest",
+      "stake",
+      "trade"
+    ],
+    "summary": "QMS Testnet 2 Streak Finale Complete quests in #quanta -testnet Tasks · Claim a block · Transaction finalized · Swap on QWAP · Add liquidity Deadline: January 1, 2027, 8:00 PM WIB",
+    "summarySource": "rule",
+    "links": [
+      {
+        "url": "https://discord.com/channels/1537025615616811059/1542222465194008616/1587455166188093491",
+        "known": false
+      }
+    ],
+    "linkAttribution": "project",
+    "sources": [
+      {
+        "platform": "telegram",
+        "handle": "airdropfind",
+        "postUrl": "https://t.me/airdropfind/131045",
+        "postedAt": 1798597016000
+      }
+    ],
+    "sourceCount": 1,
+    "score": 0.1799,
+    "risk": {
+      "level": "ok",
+      "reasons": []
+    },
+    "firstSeen": 1798597016000,
+    "lastSeen": 1798597016000,
+    "deadline": "January 1, 2027",
+    "deadlineAt": 1798847999999,
+    "steps": [
+      "Claim a block",
+      "Swap on QWAP",
+      "Add liquidity",
+      "Complete quests in #quanta -testnet"
+    ]
+  },
+  {
+    "id": "aa8f1b5f540e22f9705187d2088d1cc6cc27a3f5",
+    "project": "QMS",
+    "chains": [],
+    "taskTypes": [
+      "testnet",
+      "quest",
+      "stake",
+      "trade"
+    ],
+    "summary": "QMS Testnet 2 Streak Finale Kerjakan quest di #quanta-testnet Task · Claim a block · Transaksi finalized · Swap di QWAP · Add liquidity Testnet: Deadline: 1 Januari 2027, 20.00 WIB",
+    "summarySource": "rule",
+    "links": [
+      {
+        "url": "https://discord.com/channels/1537025615616811059/1542222465194008616/1587455166188093491",
+        "known": false
+      }
+    ],
+    "linkAttribution": "project",
+    "sources": [
+      {
+        "platform": "telegram",
+        "handle": "airdropsultanindonesia",
+        "postUrl": "https://t.me/airdropsultanindonesia/37915",
+        "postedAt": 1798596177000
+      }
+    ],
+    "sourceCount": 1,
+    "score": 0.1791,
+    "risk": {
+      "level": "ok",
+      "reasons": []
+    },
+    "firstSeen": 1798596177000,
+    "lastSeen": 1798596177000,
+    "deadline": "1 Jan",
+    "deadlineAt": 1798847999999,
+    "steps": [
+      "Claim a block",
+      "Swap di QWAP",
+      "Add liquidity"
+    ]
+  }
+]
