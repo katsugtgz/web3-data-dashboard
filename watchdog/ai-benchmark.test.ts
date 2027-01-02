@@ -17,8 +17,8 @@ test('fixture-only benchmark does not spend without exact scheduled admission; d
 test('controlled old 24 vs 3x8 uses identical ordered projected evidence, exact counts, no gold or raw IDs; no extra calls',async()=>{
  const seen:Case[][]=[];let n=0;
  const d=await runBenchmark(env,async(url,init)=>{
-  n++;const body=String(init.body);expect(body).not.toContain('Fixture 1');expect(body).not.toContain('Claim reward after');expect(body).not.toContain('expected_group');expect(body).not.toContain('0000000000000000000000000000000000000001');
-  if(url.endsWith(CLEF)){const req=JSON.parse(body);const answers=Object.fromEntries(Object.keys(req.questions).map(k=>[k,{type:'choice',choice:'insufficient',probabilities:{concern_supported:.01,concern_not_supported:.02,insufficient:.97},confidence:.97}]));return Response.json({success:true,result:{model:'clef-flash',answers,usage:{input_tokens:20}}});}
+  n++;const body=String(init.body);expect(body).not.toContain('Fixture 1');expect(body).not.toContain('Claim reward after');expect(body).not.toContain('expected_group');expect(body).not.toMatch(/\b[a-f0-9]{40}\b/);
+  if(url.endsWith(CLEF)){const req=JSON.parse(body);const caseValues=Object.values(req.state.cases) as {evidence_signals:{signals:string[]}[]}[];const prediction=caseValues.find(c=>c.evidence_signals.some(s=>s.signals.includes('prediction_market_language')));expect(prediction).toBeDefined();expect(prediction?.evidence_signals.flatMap(s=>s.signals)).not.toContain('published_cost_label_free');const answers=Object.fromEntries(Object.keys(req.questions).map(k=>[k,{type:'choice',choice:'insufficient',probabilities:{concern_supported:.01,concern_not_supported:.02,insufficient:.97},confidence:.97}]));return Response.json({success:true,result:{model:'clef-flash',answers,usage:{input_tokens:20}}});}
   const cs=cases(init);seen.push(cs);return answer(n===1?valid(cs).slice(0,20):valid(cs));
  });
  expect(d.status).toBe('complete');expect(n).toBe(5);expect(seen.map(x=>x.length)).toEqual([24,8,8,8]);

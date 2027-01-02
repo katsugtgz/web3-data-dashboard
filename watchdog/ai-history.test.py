@@ -67,6 +67,7 @@ class HistoryTest(unittest.TestCase):
         self.assertFalse(history.benchmark_slot(payload([row(1)]),2,NOW,slot))
         self.assertFalse(history.benchmark_slot(payload([row(1)]),1,NOW,"2027-01-01T13"))
         self.assertFalse(history.benchmark_slot(payload([row(1)]),1,NOW+dt.timedelta(hours=1),slot))
+        self.assertFalse(history.benchmark_slot(payload([row(1,1)]),1,NOW,slot))
         self.assertFalse(history.benchmark_slot(payload([row(1)]),1,NOW,None))
         with self.assertRaises(ValueError): history.benchmark_slot(dict(workflow_runs=[row(1)],total_count=2),1,NOW,slot)
         self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"schedule",slot,False),"benchmark")
