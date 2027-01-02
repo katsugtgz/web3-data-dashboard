@@ -47,3 +47,13 @@ test('Sources trigger identifies a failed refresh without relabeling retained li
   const fallback = renderToStaticMarkup(<SourcesHealthPopover sources={sources} loading={false} isLiveApi={false} failed />);
   expect(fallback).toContain('Sources snapshot (1/1 ok) · Refresh failed');
 });
+
+test('X degraded labels explain unverified coverage without declaring a confirmed outage', () => {
+  const sources: SourceHealth[] = [
+    { id: 'x:fixture', platform: 'x', handle: 'fixture', status: 'degraded', lastOkAt: 1 },
+    { id: 'tg:fixture', platform: 'telegram', handle: 'fixture', status: 'ok', lastOkAt: 1 },
+  ];
+  const html = renderToStaticMarkup(<SourcesHealthPopover sources={sources} loading={false} isLiveApi failed={false} />);
+  expect(html).toContain('Sources (1/2 ok)');
+  expect(html).toContain('Degraded can mean quiet or stale data, not necessarily an upstream outage.');
+});

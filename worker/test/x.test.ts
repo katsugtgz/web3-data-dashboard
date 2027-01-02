@@ -671,7 +671,7 @@ describe('X best-effort syndication parser & backoff', () => {
         const url = String(input);
         if (url === `${base}/RsshubUser/rss` && mirrorStatus === 200) {
           return new Response(
-            `<rss version="2.0"><channel><item><title>Quiet account</title><link>https://twitter.com/RsshubUser/status/212500401</link><guid isPermaLink="false">https://twitter.com/RsshubUser/status/212500401</guid><pubDate>Mon, 23 Nov 2026 12:00:00 GMT</pubDate><description>Quiet account</description></item></channel></rss>`,
+            `<rss version="2.0"><channel><item><title>Quiet account</title><link>https://twitter.com/RsshubUser/status/212500401</link><guid isPermaLink="false">https://twitter.com/RsshubUser/status/212500401</guid><pubDate>Tue, 24 Nov 2026 12:00:00 GMT</pubDate><description>Quiet account</description></item></channel></rss>`,
             { status: 200 },
           );
         }
@@ -1361,6 +1361,7 @@ test('pollXBatch attributes a dated Variational registration tweet to the event 
         entries: [{
           id_str: idStr,
           created_at: '2026-12-01T19:04:09.650Z',
+          user: { screen_name: handle },
           full_text: 'You can now sign Variational Terms & Conditions. The VAR Airdrop Program Terms and Conditions are now live in the Omni app.',
         }],
       }), requestedHandle);
