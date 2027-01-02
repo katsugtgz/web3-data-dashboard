@@ -53,6 +53,7 @@
   { "platform": "telegram", "handle": "ayyyeandy", "lang": "en", "trust": 0.65, "tags": ["intel", "research"], "enabled": false },
   { "platform": "telegram", "handle": "CoinMarketCapAnnouncements", "lang": "en", "trust": 0.8, "tags": ["intel", "news"], "enabled": false },
   { "platform": "telegram", "handle": "airdrops_io", "lang": "en", "trust": 0.8, "tags": ["airdrop", "intel"], "enabled": true },
+  { "platform": "telegram", "handle": "airdrop_alert_dot_com", "lang": "en", "trust": 0.85, "tags": ["airdrop", "testnet"], "enabled": true },
   { "platform": "telegram", "handle": "binance_wallet_announcements", "lang": "en", "trust": 0.85, "tags": ["airdrop", "alpha", "exchange"], "enabled": true },
   { "platform": "telegram", "handle": "testnet_guide", "lang": "en", "trust": 0.7, "tags": ["airdrop", "testnet"], "enabled": true },
   { "platform": "telegram", "handle": "Alpha_Insiders", "lang": "en", "trust": 0.7, "tags": ["airdrop", "alpha", "research"], "enabled": true },

@@ -2,6 +2,7 @@ import { isDescriptiveActionHeading } from '../../../shared/actionHeading';
 import { extractRewardPool } from '../../../shared/rewardPool';
 import { isNumericQuantityLabel, tokenomicsAllocationEvidence } from '../../../shared/numericProjectTitle';
 import { observedDropIdentity } from './dropIdentity';
+import { scopeAirdropAlertTelegram } from './airdropAlertTelegram';
 import { DIGEST_RE } from '../../../shared/dropNoise';
 import { observedCampaigns } from '../../../shared/opportunities';
 import type { TaskType } from '../../../shared/types';
@@ -557,10 +558,12 @@ export function buildRuleSummary(
 
 export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseContext = {}): ParsedDrop {
   const rawUrls = extractUrls(text, htmlUrls);
+  const alertScope = scopeAirdropAlertTelegram(text, rawUrls, ctx.postUrl);
+  const projectionText = alertScope?.eligible ? alertScope.text : text;
   const reviewed = observedCampaigns({text,urls:htmlUrls,postUrl:ctx.postUrl});
   const campaign = reviewed.length===1 && !DIGEST_RE.test(text) ? reviewed[0] : undefined;
   const launchpool = reviewedLaunchpool(ctx.postUrl, text);
-  const urls = campaign ? [campaign.terms.officialUrl] : launchpool ? [launchpool.url] : rawUrls;
+  const urls = campaign ? [campaign.terms.officialUrl] : launchpool ? [launchpool.url] : alertScope?.eligible ? [alertScope.guide] : rawUrls;
   const rawIpUrls = extractSuspiciousRawIpUrls(text, htmlUrls);
   let projectDomain = launchpool?.projectDomain;
   let wrapperHint: string | undefined;
@@ -576,9 +579,9 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     break;
   }
 
-  const isRoundup = !campaign && !launchpool && isMultiProjectRoundup(text, urls);
-  const roundupSections = isRoundup ? splitRoundupSections(text) : [];
-  const rawTicker = launchpool?.ticker ?? extractTicker(text);
+  const isRoundup = !campaign && !launchpool && isMultiProjectRoundup(projectionText, urls);
+  const roundupSections = isRoundup ? splitRoundupSections(projectionText) : [];
+  const rawTicker = launchpool?.ticker ?? extractTicker(projectionText);
   const targetSection = isRoundup
     ? findTargetRoundupSection(roundupSections, projectDomain, rawTicker)
     : undefined;
@@ -595,7 +598,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
         section: targetSection,
       })
     : urls;
-  const metadataText = isRoundup ? (targetSection ?? '') : text;
+  const metadataText = isRoundup ? (targetSection ?? '') : projectionText;
   // This reviewed custodial Launchpool has no on-chain task. Do not borrow chains from source boilerplate.
   const chains = launchpool ? [] : extractChainsFromText(metadataText);
   const taskTypes: TaskType[] = launchpool ? ['stake'] : extractTaskTypes(metadataText, scopedUrls);
@@ -643,9 +646,10 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
     /^(?:[^:\n]{1,40}):\s*other(?:\s+on\s+[A-Za-z ,.-]+)?$/i.test(summary);
   const relevance = isGambling
     ? { isDrop: false, reason: 'gambling-or-betting' }
+    : (alertScope?.eligible === false || (alertScope?.eligible && rawIpUrls.length > 0)) ? { isDrop: false, reason: 'source-guide-unverified' }
     : campaign ? {isDrop:true, reason:'reviewed-opportunity'} : (() => {
         const classified = classifyDropRelevance({
-          text,
+          text: projectionText,
           textOrigin: 'captured-source',
           urls: scopedUrls,
           projectDomain,
