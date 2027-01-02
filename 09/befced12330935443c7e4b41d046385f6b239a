@@ -1,0 +1,34 @@
+.github/workflows/watchdog.yml
+  h_cc1f32aec57e6b 88,188-231
+docs/watchdog-ai.md
+  h_cc1f32aec57e6b 56-66
+watchdog/ai-digest.ts
+  h_cc1f32aec57e6b 9,87,91,111,114,230,243-250,259,261,267
+watchdog/ai-history.py
+  h_cc1f32aec57e6b 82,87-89,125,132-137
+watchdog/ai-history.test.py
+  h_cc1f32aec57e6b 79-82
+watchdog/audit.ts
+  h_cc1f32aec57e6b 9,17,100,155,291
+watchdog/non-x-context.ts
+  h_cc1f32aec57e6b 1-108
+watchdog/non-x-decision.ts
+  h_cc1f32aec57e6b 1-70
+watchdog/non-x-shadow.test.ts
+  h_cc1f32aec57e6b 1-94
+watchdog/non-x-shadow.ts
+  h_cc1f32aec57e6b 1-128
+watchdog/run.ts
+  h_cc1f32aec57e6b 6,10-12,18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "09befced12330935443c7e4b41d046385f6b239a",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
