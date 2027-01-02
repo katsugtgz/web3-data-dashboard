@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { SourceHealth } from '../../shared/types';
+import { X_FAILURE_REASONS, type XFailureReason } from '../../shared/xSourceHealth';
 import { usePopoverDismiss } from '../hooks/usePopoverDismiss';
 import { formatSourceHandle, formatSourcesSummary } from '../lib/feedDisplay';
 import { formatRelativeTime } from '../lib/format';
@@ -8,6 +9,33 @@ import { ActivityIcon, ClockIcon, XIcon } from './Icons';
 
 type SourceFilter = 'all' | 'issues';
 const X_COVERAGE_NOTE = 'X coverage requires a recent attributable post. Degraded can mean quiet or stale data, not necessarily an upstream outage.';
+
+const X_REASON_LABELS: Record<XFailureReason, string> = {
+  empty: 'Empty response',
+  stale: 'No posts in 14 days',
+  stale_evidence: 'No verified recent post',
+  rate_limited: 'HTTP 429 rate limit',
+  upstream_http: 'Other HTTP error',
+  timeout: 'Timeout',
+  transport: 'Transport unavailable',
+  processing: 'Local processing error',
+  http_401: 'HTTP 401 unauthorized',
+  http_403: 'HTTP 403 forbidden',
+  upstream_5xx: 'HTTP 5xx server error',
+  invalid_payload: 'Unexpected response format',
+  parser_rejected: 'Unusable entries',
+};
+
+function xDiagnosticText(source: SourceHealth): string | null {
+  const attempt = source.xLastAttemptAt;
+  if (source.platform !== 'x' || source.status === 'ok' || !Array.isArray(source.xFailureReasons) ||
+      typeof attempt !== 'number' || !Number.isFinite(attempt) || attempt <= 0) return null;
+  // Worker validates timestamps; a browser's clock can lag the Worker's.
+  const observed = new Set(source.xFailureReasons);
+  const labels = X_FAILURE_REASONS.filter(reason => observed.has(reason)).map(reason => X_REASON_LABELS[reason]);
+  return labels.length ? `Last attempt ${formatRelativeTime(attempt)}: ${labels.join(' · ')}` : null;
+}
+
 
 interface Props {
   sources: SourceHealth[];
@@ -106,8 +134,9 @@ function SourcesPopoverBody({
           All {sources.length} sources operating normally.
         </li>
       ) : (
-        visibleSources.map(src => (
-          <li key={src.id} className="source-item">
+        visibleSources.map(src => {
+          const diagnostic = xDiagnosticText(src);
+          return <li key={src.id} className="source-item">
             <span className="source-item-main">
               <span className={`status-dot status-dot-${src.status}`} aria-hidden="true" />
               <PlatformBadge source={src.platform} size={12} className="source-item-platform" />
@@ -120,8 +149,9 @@ function SourcesPopoverBody({
                 <span>{src.lastOkAt ? formatRelativeTime(src.lastOkAt) : 'never'}</span>
               </span>
             </span>
-          </li>
-        ))
+            {diagnostic && <span className="note source-item-diagnostic">{diagnostic}</span>}
+          </li>;
+        })
       )}
     </ul>
   );

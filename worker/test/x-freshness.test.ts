@@ -134,7 +134,7 @@ test('a denied origin is not retried by a concurrent sibling or fallback until t
 test('an oversized batch still spends at most fifteen timeline fetches and leaves unpolled sources alone', async () => {
   const { db, sqlite } = sourceDb(['TestA', 'TestB', 'TestC', 'TestD']);
   await withResponses(() => new Response(null, { status: 503 }), async requests => {
-    expect(await pollXBatch(db, 12, now)).toMatchObject({ polled: 3, degraded: 3, failures: { upstream_http: 3 } });
+    expect(await pollXBatch(db, 12, now)).toMatchObject({ polled: 3, degraded: 3, failures: { upstream_5xx: 3 } });
     expect(requests).toHaveLength(15);
     expect(sqlite.query('SELECT COUNT(*) AS n FROM sources WHERE last_polled_at IS NULL').get()).toEqual({ n: 1 });
   });

@@ -46,7 +46,7 @@ for (const storage of ['re-rendered D1','same-revision stored JSON','pre-read-mo
   test(`/feed.json removes the historical Pack row before pagination: ${storage}`, async () => {
     const fallback = storage === 'pre-read-model D1 fallback';
     const cached = storage === 'same-revision stored JSON';
-    const {db, sqlite, queries} = createTestD1(fallback ? MIGRATION_FILES.slice(0, -1) : MIGRATION_FILES);
+    const {db, sqlite, queries} = createTestD1(fallback ? MIGRATION_FILES.slice(0, MIGRATION_FILES.indexOf('../migrations/0014_feed_items.sql')) : MIGRATION_FILES);
     const pending: Promise<unknown>[] = [];
     const ctx = {waitUntil(work: Promise<unknown>) { pending.push(work); }} as unknown as ExecutionContext;
     // The Worker deliberately logs its fallback when migration 0014 is absent.

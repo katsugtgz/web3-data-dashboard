@@ -244,6 +244,9 @@ export interface SourceHealth {
   handle: string;
   status: 'ok' | 'degraded' | 'down';
   lastOkAt: number | null;
+  /** Only present after an X poll records a diagnostic; [] means verified coverage. */
+  xFailureReasons?: import('./xSourceHealth').XFailureReason[];
+  xLastAttemptAt?: number;
 }
 
 export interface FeedResponse {
