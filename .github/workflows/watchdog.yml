@@ -85,6 +85,7 @@ jobs:
           RADAR_AI_SHADOW_ENABLED: ${{ vars.RADAR_AI_SHADOW_ENABLED }}
           RADAR_AI_MANUAL_SMOKE: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ai_smoke == true && 'yes' || 'no' }}
           RADAR_AI_BENCHMARK_UTC_HOUR: ${{ vars.RADAR_AI_BENCHMARK_UTC_HOUR }}
+          RADAR_AI_NON_X_SHADOW_ENABLED: ${{ vars.RADAR_AI_NON_X_SHADOW_ENABLED }}
           RADAR_AI_AUDIT_SUCCEEDED: ${{ needs.audit.result == 'success' && 'yes' || 'no' }}
         shell: bash
         run: |
@@ -182,5 +183,49 @@ jobs:
         with:
           name: radar-watchdog-ai-benchmark
           path: watchdog-benchmark-output/benchmark.json
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Load source-only candidates and bounded prior source receipts
+        if: steps.budget.outputs.admitted == 'yes' && steps.budget.outputs.mode == 'non_x'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_SOURCE_RUNS: ${{ steps.budget.outputs.previous_source_runs }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p non-x-evidence non-x-prior non-x-output
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name radar-watchdog-report --dir non-x-evidence
+          if [[ -n "$PREVIOUS_SOURCE_RUNS" ]]; then
+            IFS=, read -ra runs <<< "$PREVIOUS_SOURCE_RUNS"
+            for rid in "${runs[@]}"; do
+              [[ "$rid" =~ ^[0-9]+$ ]] || exit 1
+              names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/artifacts" --jq '.artifacts[] | select(.expired==false) | .name')"
+              if grep -Fxq radar-watchdog-non-x-source <<< "$names"; then
+                gh run download "$rid" --repo "$GITHUB_REPOSITORY" --name radar-watchdog-non-x-source --dir non-x-prior
+                break
+              fi
+            done
+          fi
+      - name: Review exact captured non-X source evidence only
+        if: steps.budget.outputs.admitted == 'yes' && steps.budget.outputs.mode == 'non_x'
+        env:
+          RADAR_CF_AI_TOKEN: ${{ secrets.RADAR_CF_AI_TOKEN }}
+          RADAR_CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RADAR_WORKERS_FREE_VERIFIED: ${{ vars.RADAR_WORKERS_FREE_VERIFIED }}
+          RADAR_AI_SHADOW_ENABLED: ${{ vars.RADAR_AI_SHADOW_ENABLED }}
+          RADAR_AI_BUDGET_ADMITTED: "yes"
+          RADAR_AI_NON_X_ADMITTED: "yes"
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(non-x-evidence/report.json non-x-evidence/non-x-candidates.json non-x-output/source-shadow.json)
+          if [[ -f non-x-prior/source-shadow.json ]]; then args+=(non-x-prior/source-shadow.json); fi
+          bun watchdog/non-x-shadow.ts "${args[@]}"
+      - name: Save separate source-only shadow report (never publish or repair)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.budget.outputs.admitted == 'yes' && steps.budget.outputs.mode == 'non_x'
+        with:
+          name: radar-watchdog-non-x-source
+          path: non-x-output/source-shadow.json
           retention-days: 14
           if-no-files-found: warn

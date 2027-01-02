@@ -6,6 +6,7 @@ import { cleanPublicText as clean, feedTermNames, sanitizeFeedTerms, type FeedTe
 export const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 export const POLICY = 'extractive-card-editor-v2';
 const projectionPolicy=(v:Projection)=>`extractive-card-editor-v${v}`;
+const SOURCE_ONLY_POLICY='non-x-source-extractive-review-v1';
 export const LIMITS = { batches: 6, cards: 24, requestBytes: 12_000, outputTokens: 1_000, responseBytes: 64_000, inputCards: 2_000 } as const;
 const repo = 'katsugtgz/web3-data-dashboard';
 const groups = ['opportunities','updates','review'] as const;
@@ -83,11 +84,11 @@ type FailureReason = 'http_quota'|'http_error'|'network_error'|'missing_body'|'r
 type Receipt = {cards:number; request_bytes:number; status:'ok'|'quota'|'unavailable'|'invalid_response';
   expected_choice_count:number; received_choice_count:number|null; reason:FailureReason|null; finish_reason:FinishReason|null; http_status:number|null;
   input_tokens:number|null; output_tokens:number|null; reasoning_tokens:number|null; output_cap_reached:boolean|null; neurons:number|null};
-type Summary = { schema_version:1;mode:'shadow_only';model:string;policy:string;revision:string|null;observed_at:string|null;
+type Summary = { schema_version:1;mode:'shadow_only'|'non_x_source_only_shadow';model:string;policy:string;revision:string|null;observed_at:string|null;
   status:string; total_input:number;excluded:number;duplicates:number;ai:number;reused:number;deterministic:number;
   source_health:Record<string,number>; market_rows:Record<string,number>; no_editorial_choice:number;
   calls:number; receipts:Receipt[]; cards:Entry[] };
-function makeCard(row: unknown,projection:Projection=4): Card|null {
+function makeCard(row: unknown,projection:Projection=4,sourceOnly=false): Card|null {
   const v=obj(row), title=clean(v?.project,120);
   if (!v||typeof v.id!=='string'||!/^[-A-Za-z0-9_:]{1,160}$/.test(v.id)||!title||typeof v.summary!=='string'||v.summary.length>4_000) return null;
   // No sentence truncation: cutting before a qualifier would change its claim.
@@ -107,10 +108,10 @@ function makeCard(row: unknown,projection:Projection=4): Card|null {
   // Separately show observed normalized feed terms as claims, never facts.
   // Unusable provided fields, a nonfree/unknown cost field or a potential
   // monetary requirement warrant review regardless of the model's choice.
-  const reviewRequired=omitted_feed_terms.length>0||
+  const reviewRequired=sourceOnly||omitted_feed_terms.length>0||
     (feed_terms.cost!==undefined&&!explicitlyFree(feed_terms.cost))||phrases.some(possibleCharge)||phrases.some(p=>materialReview(p,projection));
   return {id:v.id,title,source_summary:text,phrases,signals,feed_terms,omitted_feed_terms,reviewRequired,
-    digest:hash([projectionPolicy(projection),MODEL,v.id,title,text,feed_terms,omitted_feed_terms])};
+    digest:hash([sourceOnly?SOURCE_ONLY_POLICY:projectionPolicy(projection),MODEL,v.id,title,text,feed_terms,omitted_feed_terms])};
 }
 const legalPicks=(c:Card)=>{
   // Prefer a detected condition as the editorial lead; every phrase in the
@@ -226,7 +227,7 @@ function modelChoices(out:Record<string,unknown>,receipt:Receipt,batch:Card[]):R
   if(receipt.output_tokens!==null&&receipt.output_tokens>LIMITS.outputTokens)return {reason:'output_limit_exceeded'};
   return readChoices(content,batch,receipt);
 }
-type DigestArm = {batchCards:number; batches:number; legacy:boolean; includeForced:boolean; requireMeasured:boolean; projection?:Projection};
+type DigestArm = {batchCards:number; batches:number; legacy:boolean; includeForced:boolean; requireMeasured:boolean; projection?:Projection;sourceOnly?:boolean};
 const productionArm: DigestArm={batchCards:LIMITS.cards,batches:LIMITS.batches,legacy:true,includeForced:false,requireMeasured:false,projection:2};
 export function runDigest(input:unknown,env:Env,call:Call=fetch,prior?:unknown,now=Date.now()):Promise<Summary>{
  return runDigestArm(input,env,call,prior,now,productionArm);
@@ -239,6 +240,14 @@ export function runDigestFixtureArm(input:unknown,env:Env,arm:'old'|'new',call:C
  return runDigestArm(input,trusted?env:{...env,RADAR_AI_BUDGET_ADMITTED:'no'},call,undefined,now,
   {batchCards:arm==='old'?24:8,batches:arm==='old'?1:3,legacy:arm==='old',includeForced:true,requireMeasured:true,projection:4});
 }
+// Scoped caller validates the original failed audit and exact source capture;
+// this separate mode accepts no ordinary/live context and can only group
+// evidence into Review. Never reuse production report/history or publish.
+export function runSourceOnlyDigest(input:unknown,env:Env,call:Call=fetch,now=Date.now()):Promise<Summary>{
+ const allowed=env.GITHUB_EVENT_NAME==='schedule'&&env.RADAR_AI_NON_X_ADMITTED==='yes';
+ return runDigestArm(input,allowed?env:{...env,RADAR_AI_BUDGET_ADMITTED:'no'},call,undefined,now,
+  {batchCards:8,batches:2,legacy:false,includeForced:false,requireMeasured:true,projection:2,sourceOnly:true});
+}
 export function runFixtureBaseline(input:unknown,now=Date.now(),projection:Projection=4):Promise<Summary>{
  return runDigestArm(input,{},()=>{throw new Error('offline only');},undefined,now,{...productionArm,projection});
 }
@@ -247,15 +256,15 @@ export function fixtureDigestProjection(rows:readonly unknown[], projection:Proj
 }
 async function runDigestArm(input:unknown,env:Env,call:Call,prior:unknown,now:number,policy:DigestArm):Promise<Summary>{
  const v=obj(input), ts=typeof v?.observed_at==='string'?Date.parse(v.observed_at):NaN;
- const d:Summary={schema_version:1,mode:'shadow_only',policy:projectionPolicy(policy.projection??2),model:MODEL,revision:null,observed_at:null,
+ const d:Summary={schema_version:1,mode:policy.sourceOnly?'non_x_source_only_shadow':'shadow_only',policy:policy.sourceOnly?SOURCE_ONLY_POLICY:projectionPolicy(policy.projection??2),model:MODEL,revision:null,observed_at:null,
    status:'invalid_context',total_input:0,excluded:0,duplicates:0,ai:0,reused:0,deterministic:0,source_health:{},market_rows:{},no_editorial_choice:0,calls:0,receipts:[],cards:[]};
- if(!v||v.schema_version!==1||(v.audit_status!=='pass'&&v.audit_status!=='review')||!validRevision(v.revision)||!Number.isFinite(ts)||ts>now+120_000||now-ts>3_600_000||!Array.isArray(v.cards)||v.cards.length>LIMITS.inputCards)return d;
+ if(!v||v.schema_version!==1||(policy.sourceOnly?(v.mode!=='non_x_source_only'||v.audit_status!=='fail'):(v.audit_status!=='pass'&&v.audit_status!=='review'))||!validRevision(v.revision)||!Number.isFinite(ts)||ts>now+120_000||now-ts>3_600_000||!Array.isArray(v.cards)||v.cards.length>LIMITS.inputCards)return d;
  const sm=obj(v.source_metrics),mm=obj(v.market_metrics);
  for(const status of ['ok','degraded','down']){const count=sm?.['source_'+status];if(whole(count))d.source_health[status]=count;}
  for(const section of ['crypto','defi','yields','trending','github']){const count=mm?.[section+':rows'];if(whole(count))d.market_rows[section]=count;}
  d.revision=v.revision;d.observed_at=new Date(ts).toISOString();d.total_input=v.cards.length;
  const seen=new Set<string>(), cards:Card[]=[];
- for(const raw of v.cards){const c=makeCard(raw,policy.projection);if(!c){d.excluded++;continue;}if(seen.has(c.id)){d.duplicates++;continue;}seen.add(c.id);cards.push(c);}
+ for(const raw of v.cards){const c=makeCard(raw,policy.projection,policy.sourceOnly);if(!c){d.excluded++;continue;}if(seen.has(c.id)){d.duplicates++;continue;}seen.add(c.id);cards.push(c);}
  const old=priorIndex(prior), changed:Card[]=[], entries=new Map<string,Entry>();
  for(const c of cards){const p=old?.get(c.digest);
    if(p&&p.id===c.id&&valid(c,p.pick,p.group)){entries.set(c.id,entry(c,{pick:p.pick as number,group:p.group as Group},'reused_ai'));d.reused++;}

@@ -79,12 +79,14 @@ def benchmark_slot(payload, run_id, now, slot):
             matching.append(r)
     return len(matching)==1 and matching[0]["id"]==run_id and matching[0].get("run_attempt")==1
 
-def admission_mode(ok, payload, run_id, now, event, slot, audit_succeeded):
+def admission_mode(ok, payload, run_id, now, event, slot, audit_succeeded, non_x_enabled=False):
     if not ok:
         return "none"
     if event=="schedule" and benchmark_slot(payload,run_id,now,slot):
         return "benchmark"
-    return "production" if audit_succeeded else "none"
+    if audit_succeeded:
+        return "production"
+    return "non_x" if non_x_enabled and event=="schedule" else "none"
 
 def digests(value):
     if not isinstance(value,list) or len(value)>MAX_HISTORY:
@@ -120,13 +122,19 @@ def main():
         if ok:
             try:
                 mode=admission_mode(ok,v,int(os.environ["GITHUB_RUN_ID"]),now,os.environ.get("GITHUB_EVENT_NAME"),
-                    os.environ.get("RADAR_AI_BENCHMARK_UTC_HOUR"),os.environ.get("RADAR_AI_AUDIT_SUCCEEDED")=="yes")
+                    os.environ.get("RADAR_AI_BENCHMARK_UTC_HOUR"),os.environ.get("RADAR_AI_AUDIT_SUCCEEDED")=="yes",os.environ.get("RADAR_AI_NON_X_SHADOW_ENABLED")=="yes")
             except (ValueError,KeyError,TypeError,AttributeError):
                 mode="none"
         print(f"admitted={'yes' if mode!='none' else 'no'}")
         print(f"mode={mode}")
         print(f"recent_runs={count}")
         print("previous_runs="+",".join(map(str,previous)))
+        source_history=[]
+        if mode=="non_x":
+            for r in complete_rows(v,"schedule"):
+                if r["id"]!=int(os.environ["GITHUB_RUN_ID"]) and r.get("status")=="completed" and r.get("run_attempt")==1:
+                    source_history.append((iso(r.get("run_started_at") or r["created_at"]),r["id"]))
+        print("previous_source_runs="+",".join(str(rid) for _,rid in sorted(source_history,reverse=True)[:8]))
     elif mode=="combine":
         prior=bounded_json(sys.argv[2],MAX_HISTORY_BYTES)
         review=bounded_json(sys.argv[3],MAX_INPUT_BYTES)
