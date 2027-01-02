@@ -6,7 +6,7 @@ import { findGamblingAirdropViolations, isGamblingFeedItem } from '../shared/gam
 import { countPublishers, publisherOf } from '../shared/publishers';
 import { tokenomicsAllocationEvidence } from '../shared/numericProjectTitle';
 import { filterPublicMarkets } from '../shared/publicMarkets';
-import type { AirdropFeed, FeedItem, MarketsResponse } from '../shared/types';
+import type { AirdropFeed, FeedItem, MarketsResponse, SourceHealth } from '../shared/types';
 import { publicFeedItem, publicCard, publicTge } from './public-shape';
 import { isPublicDropNoise } from '../shared/dropNoise';
 import { collectCrossSortMaterial, inspectCardFidelity } from './card-quality';
@@ -14,6 +14,7 @@ import { duplicateFeedCandidates } from './feed-duplicates';
 
 export const SITE = 'https://katsugtgz.github.io/web3-data-dashboard/';
 export const WORKER = 'https://web3-radar.naufalmahdi0902.workers.dev/';
+export const AUDIT_SURFACES=['live:health','live:feed:score','live:feed:new','live:airdrops','live:markets','live:sources','snapshot:feed','snapshot:airdrops','snapshot:markets','snapshot:sources','ui:html','ui:origin'] as const;
 export const PAGE_LIMIT = 100;
 export const MAX_PAGES = 8;
 export const MAX_BYTES = 8 * 1024 * 1024;
@@ -96,7 +97,7 @@ export async function readPublic(url: URL, format: 'json' | 'html') {
 
 // Optional exact public details payloads may be passed from a separately bounded
 // targeted audit. The default scheduled observer does not fetch source details.
-export async function audit(read: Read = readPublic, now = Date.now(), revision = 'unknown', observeItem?: (item:FeedItem)=>void, sourceDetails?: ReadonlyMap<string,unknown>): Promise<Report> {
+export async function audit(read: Read = readPublic, now = Date.now(), revision = 'unknown', observeItem?: (item:FeedItem)=>void, sourceDetails?: ReadonlyMap<string,unknown>, sourceObserver?: {item:(item:FeedItem)=>void;source:(source:SourceHealth)=>void}): Promise<Report> {
   const crossSort=collectCrossSortMaterial();
   const report: Report = {schema_version:1,observed_at:new Date(now).toISOString(),revision,mode:'read_only',status:'pass',findings:[],checks:[],metrics:{},
     limitations:['Bounded live score/new scans: at most 800 rows per sort; overlap possible; not the entire database.',
@@ -151,7 +152,7 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       const id=stableKey(item.id,'item');
       if (seen.has(id)) add('duplicate_feed_id',surface,'review',id);
       seen.add(id);
-      if(surface==='live:feed:score'||surface==='live:feed:new')crossSort.observe(surface==='live:feed:score'?'score':'new',item);
+      if(surface==='live:feed:score'||surface==='live:feed:new'){crossSort.observe(surface==='live:feed:score'?'score':'new',item);sourceObserver?.item(item);}
       const fidelity=inspectCardFidelity(item,sourceDetails?.get(item.id));
       inc(surface,'fidelity_observations',1);
       for(const coverage of ['unknown','partial','unavailable','captured_displayed_refs'] as const)
@@ -287,6 +288,7 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
     const ambiguousPlatforms=new Set<string>();
     const recordsByKey=new Map<string,typeof uniqueSources[number]>();
     for(const raw of rows){const s=obj(raw);if(!identity(s.id)||!identity(s.platform)||!identity(s.handle)||typeof s.status!=='string'||!['ok','degraded','down'].includes(s.status)||!(s.lastOkAt===null||stamp(s.lastOkAt,now)))throw new Error('invalid source health');
+      if(surface==='live:sources')sourceObserver?.source(s as unknown as SourceHealth);
       statuses[s.status as keyof typeof statuses]++;const key=stableKey(s.id,'source');const source={platform:s.platform as string,status:s.status as keyof typeof statuses,lastOkAt:s.lastOkAt as number|null};
       if(seen.has(key)){
         add('duplicate_source',surface,'review',key);

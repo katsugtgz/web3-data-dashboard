@@ -76,6 +76,10 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"schedule",None,False),"none")
         self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"schedule",None,True),"production")
         self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"workflow_dispatch",slot,False),"none")
+        self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"schedule",None,False,True),"non_x")
+        self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"schedule",slot,False,True),"benchmark")
+        self.assertEqual(history.admission_mode(True,payload([row(1)]),1,NOW,"schedule",None,True,True),"production")
+        self.assertEqual(history.admission_mode(False,payload([row(1)]),1,NOW,"schedule",None,False,True),"none")
     def test_incomplete_and_wrong_branch(self):
         with self.assertRaises(ValueError): admit(dict(workflow_runs=[row(1)],total_count=2),1,NOW)
         r=row(1);r["head_branch"]="pr"
