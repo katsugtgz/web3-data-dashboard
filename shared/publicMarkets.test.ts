@@ -33,6 +33,13 @@ describe('public market content policy', () => {
     expect(filterPublicMarkets(payload).sections[0].rows).toEqual([safeRow]);
   });
 
+  test('filters the verified off-topic remote-job directory from legacy Github rows', () => {
+    const noise = { id: 'BoerJi/awesome-remote-job-scan', cells: ['BoerJi/awesome-remote-job-scan', 'Unknown', '8', '2027-01-01'] };
+    const keep = { id: 'example/web3-testnet-sdk', cells: ['example/web3-testnet-sdk', 'TypeScript', '8', '2027-01-01'] };
+    const payload = { generatedAt: 17, sections: [{ ...crypto, id: 'github' as const, rows: [noise, keep] }] };
+    expect(filterPublicMarkets(payload).sections[0].rows).toEqual([keep]);
+  });
+
   test('preserves safe payload identity and hides retired storage keys from health', () => {
     const safe = { generatedAt: 17, sections: [crypto] };
     expect(filterPublicMarkets(safe)).toBe(safe);
