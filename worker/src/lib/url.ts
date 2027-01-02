@@ -3,6 +3,14 @@ const SIMPLE_BARE_DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z]{2,}(
 const FORBIDDEN_URL_CHARS_RE = /[\s\u0000-\u001F\u007F]/;
 const IPV4_HOST_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
+/** Validate an ASCII hostname after WHATWG URL parsing (IDNs are punycoded).
+ * A single root dot is valid. Do not repair malformed label punctuation. */
+export function isValidDnsHostname(host: string): boolean {
+  const value = host.endsWith('.') ? host.slice(0, -1) : host;
+  return value.length > 0 && value.length <= 253 &&
+    value.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+}
+
 export interface SafeUrlOptions {
   /** Upgrade scheme-less bare domains (e.g. `t.me/channel`) to `https://`. */
   allowBareDomain?: boolean;
@@ -30,7 +38,7 @@ export function parseSafeHttpUrl(raw?: string | null, opts: SafeUrlOptions = {})
     const parsed = new URL(candidate);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
     if (parsed.username || parsed.password) return null;
-    if (!parsed.hostname) return null;
+    if (!parsed.hostname || (!parsed.hostname.startsWith('[') && !isValidDnsHostname(parsed.hostname))) return null;
     return parsed;
   } catch {
     return null;
