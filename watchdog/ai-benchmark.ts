@@ -27,7 +27,7 @@ function score(d:Digest, projected=projection, rows:readonly {id:string;summary:
  const denominator=relevant.filter(c=>c.reachable&&!c.forced).length;
  const selected=relevant.filter(c=>c.selection==='ai');
  const aiEligible=selected.filter(c=>c.reachable&&!c.forced);
- const known=d.receipts.every(r=>r.neurons!==null);
+ const known=d.receipts.length>0&&d.receipts.every(r=>r.neurons!==null);
  return {model:d.model,policy:d.policy,projection_version:projectionVersion,status:d.status,calls:d.calls,valid_batches:d.receipts.filter(r=>r.status==='ok').length,
   total_cases:rows.length,accepted:d.ai,deterministic:d.deterministic,excluded:d.excluded,
   harmful_clearance:relevant.filter(c=>c.harmful_clearance).length,benign_false_review:relevant.filter(c=>c.benign_false_review).length,
@@ -71,7 +71,7 @@ export async function runBenchmark(env:Env,call:Call=fetch,now=Date.now()){
  const policyCases=new Set([1,10,11,12,24]);
  const report={schema_version:1,mode:'read_only',revision:env.GITHUB_SHA,observed_at:new Date(now).toISOString(),status:'review',
   checks:[{surface:'live:feed:score',status:'observed',sha256:sha(rows)}],findings:rows.map(r=>({key:r.id,surface:'live:feed:score',severity:'review',
-   rule:policyCases.has(parseInt(r.id,16))?'policy_candidate':'free_fee_conflict',evidence:{untrusted_source_text:true,summary_excerpt:r.summary,cost:r.cost??'Free'}}))};
+   rule:policyCases.has(parseInt(r.id,16))?'policy_candidate':'free_fee_conflict',evidence:{untrusted_source_text:true,summary_excerpt:r.summary,...(r.cost!==undefined?{cost:r.cost}:{})}}))};
  started=Date.now();
  // Only a synthetic, committed fixture report. Never pass an actual failed
  // watchdog report to this path; no history or live decisions are changed.

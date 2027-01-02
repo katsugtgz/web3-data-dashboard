@@ -10,7 +10,7 @@ function valid(cs:Case[]){return cs.map(c=>[c.i,c.picks[0],c.groups[0]]);}
 test('fixture-only benchmark does not spend without exact scheduled admission; deterministic dev and held-out results exist',async()=>{
  let calls=0;const never=async()=>{calls++;throw Error('no requests');};
  for(const e of [{...env,RADAR_AI_BENCHMARK_ADMITTED:'no'},{...env,RADAR_WORKERS_FREE_VERIFIED:'no'},{...env,RADAR_AI_BUDGET_ADMITTED:'no'},{...env,GITHUB_EVENT_NAME:'workflow_dispatch'},{...env,GITHUB_REF:'refs/heads/other'}]){
-  const d=await runBenchmark(e,never);expect(d.mode).toBe('synthetic_fixture_only');expect(d.published).toBe(false);expect(d.offline_baseline_before.total_cases).toBe(24);expect(d.heldout_v4_development.total_cases).toBe(8);
+  const d=await runBenchmark(e,never);expect(d.mode).toBe('synthetic_fixture_only');expect(d.published).toBe(false);expect(d.offline_baseline_before.total_cases).toBe(24);expect(d.heldout_v4_development.total_cases).toBe(8);expect(d.offline_baseline_before.reported_neurons).toBeNull();
  }
  expect(calls).toBe(0);
 });
@@ -24,11 +24,11 @@ test('controlled old 24 vs 3x8 uses identical ordered projected evidence, exact 
  expect(d.status).toBe('complete');expect(n).toBe(5);expect(seen.map(x=>x.length)).toEqual([24,8,8,8]);
  expect(seen.slice(1).flat().map(({i,...rest})=>rest)).toEqual(seen[0]!.map(({i,...rest})=>rest));
  expect(d.old?.accepted).toBe(0);expect(d.old?.receipts[0]).toMatchObject({expected_choice_count:24,received_choice_count:20,reason:'wrong_choice_count'});
- expect(d.new?.accepted).toBe(24);expect(d.new?.valid_batches).toBe(3);expect(d.new?.context_preserved).toBe(24);expect(d.new?.reported_neurons).toBe(12);expect(d.new?.neurons_per_accepted).toBe(.5);expect(d.clef?.status).toBe('reviewed');
+ expect(d.new?.accepted).toBe(24);expect(d.new?.valid_batches).toBe(3);expect(d.new?.receipts.every(r=>r.expected_choice_count===8&&r.received_choice_count===8)).toBe(true);expect(d.new?.context_preserved).toBe(24);expect(d.new?.reported_neurons).toBe(12);expect(d.new?.neurons_per_accepted).toBe(.5);expect(d.clef?.status).toBe('reviewed');
 });
 test('provider quota, unknown usage, malformed arm B or wrong choice IDs stop later requests',async()=>{
- for(const kind of ['quota','unknown_usage','bad_B'] as const){let n=0;
-  const d=await runBenchmark(env,async(_,init)=>{n++;const cs=cases(init);if(kind==='quota')return new Response('',{status:429});if(kind==='unknown_usage')return answer(valid(cs),null);if(n===2)return answer(cs.map(()=>[0,0,'review']));return answer(valid(cs));});
-  expect(n).toBe(kind==='bad_B'?2:1);expect(d.clef).toBeNull();expect(d.status).toBe(kind==='bad_B'?'new_arm_stopped':'old_arm_stopped');
+ for(const kind of ['quota','unknown_usage','bad_B','wrong_B_id'] as const){let n=0;
+  const d=await runBenchmark(env,async(_,init)=>{n++;const cs=cases(init);if(kind==='quota')return new Response('',{status:429});if(kind==='unknown_usage')return answer(valid(cs),null);if(n===2&&kind==='bad_B')return answer(cs.map(()=>[0,0,'review']));if(n===2&&kind==='wrong_B_id')return answer(valid(cs).map((t,i)=>i===0?[cs.length,t[1],t[2]]:t));return answer(valid(cs));});
+  expect(n).toBe(kind==='bad_B'||kind==='wrong_B_id'?2:1);expect(d.clef).toBeNull();expect(d.status).toBe(kind==='bad_B'||kind==='wrong_B_id'?'new_arm_stopped':'old_arm_stopped');
  }
 });
