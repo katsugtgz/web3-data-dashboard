@@ -1031,7 +1031,36 @@ export interface SerializedSnapshotBundle {
   sourcesJson: string;
 }
 
-export function validateSnapshotBundle(bundle: SnapshotBundle): SerializedSnapshotBundle {
+// Block mass contradictions before any snapshot files are written. A small
+// number remain review-only (watchdog); explicit future dates labeled as
+// such, upcoming launches, unknown date formats and clock skew are retained.
+function validateSnapshotDates(airdrops: AirdropFeed, asOfMs: number): void {
+  const maxFutureContradictions = 5;
+  const futureUpdates = airdrops.cards.filter(card =>
+    typeof card.u === 'string' && card.u.trim().toLowerCase() === 'today' &&
+    typeof card.updatedTs === 'number' && Number.isSafeInteger(card.updatedTs) &&
+    card.updatedTs > 0 && card.updatedTs < Date.UTC(10000, 0, 1) / 1000 &&
+    card.updatedTs * 1000 > asOfMs + 120_000
+  ).length;
+  if (futureUpdates > maxFutureContradictions) {
+    throw new Error(`Snapshot validation failed: ${futureUpdates} future historical update dates labeled today (maximum ${maxFutureContradictions})`);
+  }
+  const futureLaunches = (airdrops.tge ?? []).filter(entry => {
+    if (typeof entry.s !== 'string' || entry.s.trim().toLowerCase() !== 'token live' || typeof entry.d !== 'string') return false;
+    const match = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(entry.d.trim());
+    if (!match) return false;
+    const year = Number(match[1]), month = Number(match[2]), day = Number(match[3] ?? 1);
+    if (year < 1000 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+    const start = Date.UTC(year, month - 1, day), date = new Date(start);
+    return start > asOfMs && date.getUTCFullYear() === year &&
+      date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }).length;
+  if (futureLaunches > maxFutureContradictions) {
+    throw new Error(`Snapshot validation failed: ${futureLaunches} future Token live dates (maximum ${maxFutureContradictions})`);
+  }
+}
+
+export function validateSnapshotBundle(bundle: SnapshotBundle, asOfMs = nowMs): SerializedSnapshotBundle {
   if (!Array.isArray(bundle.airdrops?.cards) || bundle.airdrops.cards.length === 0) {
     throw new Error('Snapshot validation failed: airdrops.cards is empty');
   }
@@ -1045,6 +1074,8 @@ export function validateSnapshotBundle(bundle: SnapshotBundle): SerializedSnapsh
   if (sources.length === 0) {
     throw new Error('Snapshot validation failed: sources is empty');
   }
+
+  validateSnapshotDates(bundle.airdrops, asOfMs);
 
   const serialized: SerializedSnapshotBundle = {
     airdropsJson: JSON.stringify(bundle.airdrops),
