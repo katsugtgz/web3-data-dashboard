@@ -25,8 +25,9 @@ export function summarizeSourceHealth(rows: Pick<SourceHealth,'platform'|'status
   for (const row of rows) {
     const group = groups.get(row.platform) ?? {total:0,ok:0,degraded:0,down:0,latestOkAt:null,stalled:false};
     group.total++;
-    group[row.status]++;
-    if (typeof row.lastOkAt === 'number' && Number.isFinite(row.lastOkAt) && row.lastOkAt > 0) {
+    const hasReportedSuccess = typeof row.lastOkAt === 'number' && Number.isFinite(row.lastOkAt) && row.lastOkAt > 0;
+    group[row.status === 'ok' && !hasReportedSuccess ? 'degraded' : row.status]++;
+    if (hasReportedSuccess && row.lastOkAt !== null) {
       group.latestOkAt = Math.max(group.latestOkAt ?? 0, row.lastOkAt);
     }
     groups.set(row.platform, group);

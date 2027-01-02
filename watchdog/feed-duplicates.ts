@@ -31,9 +31,8 @@ function basis(a:FeedItem,b:FeedItem):'exact_crosspost'|'same_message_deadline'|
 }
 export function duplicateFeedCandidates(items:readonly FeedItem[]){
   const findings:{key:string;basis:'exact_crosspost'|'same_message_deadline';cluster_ids:string[]}[]=[];
-  if(items.length>MAX_SCAN)return findings;
   const groups=new Map<string,FeedItem[]>();
-  for(const item of items){
+  for(const item of items.slice(0,MAX_SCAN)){
     // Skip oversized/ambiguous candidates rather than truncate evidence.
     if(item.id.length>160||item.project.length>160||item.summary.length>MAX_FIELD||item.links.length>20||
       (item.steps?.length??0)>20||item.sources.length!==1||item.sources[0].postUrl.length>2_048)continue;

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'bun:test';
 import { audit, type Read } from './audit';
+import { duplicateFeedCandidates } from './feed-duplicates';
 import { repairPlan } from './repair-plan';
 import { publicDropItems } from '../shared/publicDrops';
 import type { FeedItem } from '../shared/types';
@@ -31,6 +32,10 @@ describe('same project duplicate candidates',()=>{
     const plan=repairPlan(report);
     expect(plan.actions).toEqual([]);
     expect(plan.incidents.filter(i=>i.rule==='duplicate_feed_project_review').map(i=>i.status)).toEqual(['requires_source_review','requires_source_review']);
+  });
+  test('oversized surface still inspects the bounded sample', () => {
+    const filler = Array.from({length:1999},(_,i)=>({...a,id:'fill-'+i,project:'Different '+i}));
+    expect(duplicateFeedCandidates([a,b,...filler]).map(x=>x.cluster_ids)).toEqual([[a.id,b.id].sort()]);
   });
   test('same project, generic Discord, different deadlines, different qualification and older crosspost not sufficient',async()=>{
     for(const pair of [

@@ -146,7 +146,7 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
     for (const raw of values) {
       const item=publicFeedItem(raw);
       const rows=duplicateRows.get(surface)??[];
-      if(rows.length<=2000)rows.push(item);
+      if(rows.length<2000)rows.push(item);
       duplicateRows.set(surface,rows);
       const id=stableKey(item.id,'item');
       if (seen.has(id)) add('duplicate_feed_id',surface,'review',id);

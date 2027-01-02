@@ -756,6 +756,9 @@ describe('snapshot hardening (M-34)', () => {
     expect(() => validateSnapshotBundle(bundle(cards, []), now)).toThrow(/future historical update/i);
     expect(() => validateSnapshotBundle(bundle([{ n: 'Past' }], tge), now)).toThrow(/future Token live/i);
 
+    expect(() => validateSnapshotBundle(bundle([{ n: 'Past' }], tge.map(row => ({ ...row, d: '2028' }))), now)).toThrow(/future Token live/i);
+    expect(() => validateSnapshotBundle(bundle([{ n: 'Past' }], {} as unknown as unknown[]), now)).toThrow(/Snapshot validation failed: airdrops.tge must be an array/i);
+
     // Explicit source future dates are review evidence, not false freshness.
     // Unknown timestamp units, a small clock skew, invalid ISO and upcoming
     // statuses must not be silently reinterpreted as mass historical errors.
@@ -873,6 +876,14 @@ describe('snapshot hardening (M-34)', () => {
     });
     expect(fromWorker.cards.map(c => c.n)).toEqual(['CleanProto']);
     expect(fromWorker.tge).toEqual([]);
+
+    const fromMalformedWorker = await buildAirdrops({
+      workerBase: 'https://worker.example',
+      fetchWorker: async () => new Response(JSON.stringify({ ...dirtyFeed, tge: {} }), { status: 200 }),
+      fetchLive: async () => dirtyFeed,
+    });
+    expect(fromMalformedWorker.cards.map(c => c.n)).toEqual(['CleanProto']);
+    expect(fromMalformedWorker.tge).toEqual([]);
 
     const fromPrior = await buildAirdrops({
       workerBase: '',

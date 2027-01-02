@@ -6,6 +6,8 @@ test('unknown or recent last success cannot establish sustained platform outage'
   for(const lastOkAt of [null, now, now-SOURCE_PLATFORM_STALL_MS+1]) {
     expect(summarizeSourceHealth([x(lastOkAt)],now)).toMatchObject({status:'degraded',platforms:{x:{stalled:false}}});
   }
+  expect(summarizeSourceHealth([x(null,'ok')],now)).toMatchObject({status:'degraded',platforms:{x:{ok:0,degraded:1,stalled:false}}});
+  expect(summarizeSourceHealth([x(null,'ok'),x(now-SOURCE_PLATFORM_STALL_MS,'down')],now)).toMatchObject({status:'down',platforms:{x:{ok:0,stalled:true}}});
   expect(summarizeSourceHealth([],now)).toEqual({status:'unknown',platforms:{}});
 });
 test('threshold exact, recovery, and partial failures do not conflate ingestion with snapshot status',()=>{

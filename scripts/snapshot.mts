@@ -299,8 +299,8 @@ async function fetchJson(url: string): Promise<unknown> {
 
 function isValidAirdropsPayload(data: unknown): data is AirdropFeed {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
-  const d = data as { cards?: unknown; fetchedAt?: unknown };
-  return Array.isArray(d.cards) && d.cards.length > 0 && typeof d.fetchedAt === 'number' && Number.isFinite(d.fetchedAt);
+  const d = data as { cards?: unknown; tge?: unknown; fetchedAt?: unknown };
+  return Array.isArray(d.cards) && d.cards.length > 0 && (d.tge === undefined || Array.isArray(d.tge)) && typeof d.fetchedAt === 'number' && Number.isFinite(d.fetchedAt);
 }
 
 export interface BuildAirdropsDeps {
@@ -1046,10 +1046,10 @@ function validateSnapshotDates(airdrops: AirdropFeed, asOfMs: number): void {
     throw new Error(`Snapshot validation failed: ${futureUpdates} future historical update dates labeled today (maximum ${maxFutureContradictions})`);
   }
   const futureLaunches = (airdrops.tge ?? []).filter(entry => {
-    if (typeof entry.s !== 'string' || entry.s.trim().toLowerCase() !== 'token live' || typeof entry.d !== 'string') return false;
-    const match = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(entry.d.trim());
+    if (!entry || typeof entry.s !== 'string' || entry.s.trim().toLowerCase() !== 'token live' || typeof entry.d !== 'string') return false;
+    const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(entry.d.trim());
     if (!match) return false;
-    const year = Number(match[1]), month = Number(match[2]), day = Number(match[3] ?? 1);
+    const year = Number(match[1]), month = Number(match[2] ?? 1), day = Number(match[3] ?? 1);
     if (year < 1000 || month < 1 || month > 12 || day < 1 || day > 31) return false;
     const start = Date.UTC(year, month - 1, day), date = new Date(start);
     return start > asOfMs && date.getUTCFullYear() === year &&
@@ -1075,6 +1075,9 @@ export function validateSnapshotBundle(bundle: SnapshotBundle, asOfMs = nowMs): 
     throw new Error('Snapshot validation failed: sources is empty');
   }
 
+  if (bundle.airdrops.tge !== undefined && !Array.isArray(bundle.airdrops.tge)) {
+    throw new Error('Snapshot validation failed: airdrops.tge must be an array');
+  }
   validateSnapshotDates(bundle.airdrops, asOfMs);
 
   const serialized: SerializedSnapshotBundle = {
