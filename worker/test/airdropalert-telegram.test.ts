@@ -35,6 +35,11 @@ test('publisher-specific mixed guide and generic no-guide messages do not become
   expect(freePassportOnly.isRelevantDrop).toBe(false);
   expect(parse({ ...orbinum, text: orbinum.text + '<br>Minimum stake is 100 ORB.' }).isRelevantDrop).toBe(false);
   expect(parse({ ...real, guide: 'https://airdropalert.com/airdrops/other-project-testnet/' }).isRelevantDrop).toBe(false);
+  for (const extra of ['Free to participate; pay 10 USDC to claim.', 'Complete testnet quests, then buy 10 tokens.', 'Then lock 10 tokens.', 'Then burn 10 tokens.', 'Then bridge real tokens.', 'This campaign is not free to participate.', 'Free participation ended.', 'Then supply 10 USDC.']) {
+    expect(parse({ ...orbinum, text: orbinum.text + '<br>' + extra }).isRelevantDrop).toBe(false);
+  }
+  expect(parse({ ...orbinum, text: orbinum.text.replace('ORBINUM', 'ART'), guide: 'https://airdropalert.com/airdrops/partial-testnet/' }).isRelevantDrop).toBe(false);
+  expect(parseDropPost(real.text.replaceAll('<br>', '\n'), [real.guide, 'https://t.me/untrusted_fixture/42'], { postUrl: `https://t.me/${handle}/3792` }).isRelevantDrop).toBe(false);
   const untrusted = parseDropPost(real.text.replaceAll('<br>', '\n'), [real.guide, 'https://unverified-fixture.example/claim'], {
     postUrl: `https://t.me/${handle}/3792`,
   });
@@ -50,8 +55,21 @@ test('verified single-guide free testnet qualification remains attributable; foo
   expect(r.rewardPool).toBeUndefined();
   expect(r.deadline).toBeUndefined();
   expect(r.summary).not.toContain('500 $USDC');
+  const multiLine = parse({ ...real, text: real.text.replace('giveaway until January 30.', 'giveaway!<br>Ends January 30.<br>Complete 3 tasks for the giveaway.') });
+  expect(multiLine).toMatchObject({ project: 'REAL FINANCE', isRelevantDrop: true, cost: 'Free' });
+  expect(multiLine.deadline).toBeUndefined();
+  expect(multiLine.summary).not.toContain('Complete 3 tasks');
   expect(countPublishers(['telegram:' + handle, 'x:airdropalertcom', 'feed:airdropalert_calendar'])).toBe(1);
   expect(SEED_SOURCES.find(s => s.platform === 'telegram' && s.handle === handle)?.enabled).toBe(true);
+});
+
+test('verified guide-only headline does not inherit a mismatched ticker identity or enrichment', () => {
+  const parsed = parseDropPost(real.text.replaceAll('<br>', '\n'), [real.guide], {
+    postUrl: `https://t.me/${handle}/3792`,
+    surfByTicker: new Map([['ASSET', { name: 'Unrelated Asset', ticker: 'ASSET', tier: 'S', cardRank: 1 }]]),
+  });
+  expect(parsed).toMatchObject({ project: 'REAL FINANCE', isRelevantDrop: true });
+  expect(parsed.ticker).toBeUndefined();
 });
 
 test('normal Telegram poll keeps complete source text, publishes only two verified sample cards, and advances cursor normally', async () => {
@@ -72,5 +90,8 @@ test('normal Telegram poll keeps complete source text, publishes only two verifi
   const cards = (await queryFeed(db, new Set(), { since: now - 86400000 })).items;
   expect(cards.map(c => c.project.toUpperCase()).sort()).toEqual(['ORBINUM','REAL FINANCE']);
   expect(cards.every(c => c.sourceCount === 1)).toBe(true);
+  const realCard = cards.find(c => c.project.toUpperCase() === 'REAL FINANCE')!;
+  expect(realCard.rewardPool).toBeUndefined();
+  expect(realCard.deadline).toBeUndefined();
   sqlite.close();
 });

@@ -581,7 +581,9 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
 
   const isRoundup = !campaign && !launchpool && isMultiProjectRoundup(projectionText, urls);
   const roundupSections = isRoundup ? splitRoundupSections(projectionText) : [];
-  const rawTicker = launchpool?.ticker ?? extractTicker(projectionText);
+  // A publisher guide is not a project domain; do not let a shared token
+  // ticker cause this verified headline to inherit an unrelated Surf project.
+  const rawTicker = alertScope?.eligible ? undefined : (launchpool?.ticker ?? extractTicker(projectionText));
   const targetSection = isRoundup
     ? findTargetRoundupSection(roundupSections, projectDomain, rawTicker)
     : undefined;
@@ -618,6 +620,7 @@ export function parseDropPost(text: string, htmlUrls: string[] = [], ctx: ParseC
   const rawProject =
     campaign?.title ||
     launchpool?.project ||
+    (alertScope?.eligible ? alertScope.project : undefined) ||
     identity?.project ||
     surfMatch?.name ||
     (projectDomain && ctx.knownDomains?.get(projectDomain)) ||
