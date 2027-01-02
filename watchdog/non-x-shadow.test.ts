@@ -41,7 +41,8 @@ test('source-only full captured ref permits review excerpt but never clearance, 
  const result=await runNonXShadow(r,m,env,async c=>details(c),async(url,init)=>{calls++;const payload=String(init.body);expect(payload).not.toContain('example_public');expect(payload).not.toContain('A testnet launched');expect(payload).not.toContain(id(1));return url.endsWith(CLEF)?clefReply(init):modelReply(init);},undefined,now);
  expect(calls).toBe(2);expect(result).toMatchObject({mode:'non_x_source_only_shadow',audit_status:'fail',published:false,repair_authorized:false,captured:1,model_eligible:1,status:'complete'});
  expect(result.digest?.mode).toBe('non_x_source_only_shadow');expect(result.digest?.cards[0]?.group).toBe('review');expect(result.digest?.ai).toBe(1);expect(result.reviewed_source_keys).toHaveLength(1);
- const prior=await runNonXShadow(r,m,env,never,never,result,now);expect(prior.prior_skipped).toBe(1);expect(prior.detail_calls).toBe(0);expect(prior.digest?.calls).toBe(0);
+ const prior=await runNonXShadow(r,m,env,async c=>details(c),never,result,now);expect(prior.prior_skipped).toBe(1);expect(prior.detail_calls).toBe(1);expect(prior.digest?.calls).toBe(0);
+ const editedCapture=await runNonXShadow(r,m,env,async c=>details(c,'A testnet launched. Register for a changed task.'),async(url,i)=>url.endsWith(CLEF)?clefReply(i):modelReply(i),result,now);expect(editedCapture.prior_skipped).toBe(0);expect(editedCapture.reviewed_captures).toHaveLength(2);expect(editedCapture.digest?.ai).toBe(1);
  const invalid=await runNonXShadow(r,m,env,async c=>details(c),async(url,i)=>url.endsWith(CLEF)?clefReply(i):modelReply(i,'opportunities'),undefined,now);expect(invalid.digest?.status).toBe('invalid_response');expect(invalid.digest?.ai).toBe(0);expect(invalid.digest?.cards[0]?.group).toBe('review');
  const production=await runDigest({schema_version:1,revision:sha,audit_status:'fail',observed_at:new Date(now).toISOString(),cards:[]},env,never,undefined,now);expect(production.status).toBe('invalid_context');expect(production.calls).toBe(0);
 });
@@ -91,4 +92,27 @@ test('CLEF source decision rejects malformed signal types, wrong choice count an
  expect((await runSourceDecision([{...c,step_gap_candidate:false}],env,never)).attempted).toBe(false);
  const short=await runSourceDecision([c],env,async()=>Response.json({success:true,result:{model:'clef-flash',answers:{},usage:{input_tokens:20}}}));expect(short).toMatchObject({status:'invalid_response',expected_choices:1,received_choices:0,judgments:[]});
  for(const usage of [{},{input_tokens:30000},{input_tokens:10,neurons:100}]){const result=await runSourceDecision([c],env,async(_,i)=>{const raw=await clefReply(i).json() as {result:{usage:unknown}};raw.result.usage=usage;return Response.json(raw);});expect(['usage_unreported','invalid_usage']).toContain(result.status);expect(result.advisory).toBe(0);}
+});
+
+test('CLEF prefix fits exact byte cap; unassessed candidates do not trigger Gemma and abstention gates the digest',async()=>{
+ const rows=Array.from({length:12},(_,i)=>({id:id(i+1),source_key:(i+1).toString(16).padStart(64,'0'),source_ordered_steps:7,card_extracted_steps:4,card_summary_ellipsis:true,card_term_ellipsis:['cost','deadline','rewardPool'],possible_missing_term_context:['cost','deadline','rewardPool'],step_gap_candidate:true})) as SourceDecisionCase[];
+ const result=await runSourceDecision(rows,env,async(_,i)=>{expect(Buffer.byteLength(String(i.body))).toBeLessThanOrEqual(6000);return clefReply(i);});expect(result.candidates).toBe(12);expect(result.expected_choices).toBeGreaterThan(0);expect(result.expected_choices).toBeLessThanOrEqual(10);expect(result.received_choices).toBe(result.expected_choices);
+ const manyReport=report(),manyManifest=manifest(12,manyReport);
+ const many=await runNonXShadow(manyReport,manyManifest,env,async c=>details(c,'A fee may be required. Eligibility remains unknown.'),async(url,i)=>url.endsWith(CLEF)?clefReply(i):modelReply(i),undefined,now);
+ expect(many.decision?.candidates).toBe(12);expect(many.gemma_admitted).toBe(many.decision?.expected_choices??-1);expect(many.reviewed_captures).toHaveLength(many.gemma_admitted);expect(many.gemma_admitted).toBeLessThan(12);
+ const r=report(),m=manifest(1,r);let calls=0;
+ const abstained=await runNonXShadow(r,m,env,async c=>details(c,'A fee may be required. Eligibility remains unknown.'),async(url,i)=>{calls++;expect(url.endsWith(CLEF)).toBe(true);return clefReply(i,'review_not_supported');},undefined,now);
+ expect(calls).toBe(1);expect(abstained.gemma_admitted).toBe(0);expect(abstained.digest?.calls).toBe(0);expect(abstained.reviewed_source_keys).toHaveLength(1);
+ const excessive=await runNonXShadow(r,m,env,async c=>details(c,'A fee may be required. Eligibility remains unknown.'),async(url,i)=>{if(url.endsWith(CLEF))return clefReply(i);const raw=await modelReply(i).json() as {result:{usage:unknown}};raw.result.usage={prompt_tokens:30,completion_tokens:20,neurons:151};return Response.json(raw);},undefined,now);expect(excessive.digest?.ai).toBe(0);expect(excessive.digest?.receipts[0]?.reason).toBe('usage_limit_exceeded');
+});
+test('safe full decision projection has separate 4000-char cap; no raw long text enters either model',async()=>{
+ const r=report(),m=manifest(1,r);let calls=0;
+ const longer='Register before Friday. Reward terms unknown. '+ 'Extra description. '.repeat(90);
+ const assessed=await runNonXShadow(r,m,env,async c=>details(c,longer),async(url,i)=>{calls++;expect(url.endsWith(CLEF)).toBe(true);expect(String(i.body)).not.toContain('Extra description');return clefReply(i);},undefined,now);expect(calls).toBe(1);expect(assessed.model_eligible).toBe(0);expect(assessed.decision?.attempted).toBe(true);expect(assessed.digest?.calls).toBe(0);
+ const over=await runNonXShadow(r,m,env,async c=>details(c,'Register before Friday. '+ 'Extra description. '.repeat(250)),never,undefined,now);expect(over.decision?.attempted).toBe(false);expect(over.digest?.calls).toBe(0);
+});
+test('bounded recapture prioritizes unseen visible keys and never replays unchanged capture inference',async()=>{
+ const r=report(),first=manifest(MAX_DETAILS,r),old=await runNonXShadow(r,first,env,async c=>details(c,'A description.'),never,undefined,now);
+ const r2=report(),m=manifest(MAX_DETAILS+1,r2),visited:string[]=[];
+ const result=await runNonXShadow(r2,m,env,async c=>{visited.push(c.id);return details(c,'A description.');},never,old,now);expect(visited[0]).toBe(id(MAX_DETAILS+1));expect(visited).toHaveLength(MAX_DETAILS);expect(result.prior_skipped).toBe(MAX_DETAILS-1);expect(result.reviewed_captures).toHaveLength(MAX_DETAILS+1);
 });

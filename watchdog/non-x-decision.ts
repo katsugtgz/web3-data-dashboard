@@ -31,23 +31,29 @@ async function readBody(response:Response):Promise<unknown>{
 // this one request within the shared Free admission. No source body or URL
 // reaches the model. Only advisory review or abstention is ever actionable.
 export async function runSourceDecision(cases:readonly SourceDecisionCase[],env:Env,call:Call){
- const output={model:MODEL,status:'no_candidates',attempted:false,expected_choices:0,received_choices:null as number|null,
+ const output={model:MODEL,status:'no_candidates',attempted:false,candidates:0,expected_choices:0,received_choices:null as number|null,
   usage:{input_tokens:null as number|null,neurons:null as number|null,reserved_neurons_estimate:0},http_status:null as number|null,
   advisory:0,abstained:0,measured_accuracy:null,accuracy_reason:'no independent live adjudication labels',judgments:[] as {id:string;source_key:string;choice:Label|null;confidence:number|null;probability:number|null;status:'advisory_review'|'abstain'}[]};
  if(env.GITHUB_ACTIONS!=='true'||env.GITHUB_REPOSITORY!=='katsugtgz/web3-data-dashboard'||env.GITHUB_EVENT_NAME!=='schedule'||env.GITHUB_REF!=='refs/heads/master'||env.GITHUB_RUN_ATTEMPT!=='1'||
   env.RADAR_WORKERS_FREE_VERIFIED!=='yes'||env.RADAR_AI_SHADOW_ENABLED!=='yes'||env.RADAR_AI_BUDGET_ADMITTED!=='yes'||env.RADAR_AI_NON_X_ADMITTED!=='yes'||
   !env.RADAR_CF_ACCOUNT_ID||!/^[a-f0-9]{32}$/.test(env.RADAR_CF_ACCOUNT_ID)||!env.RADAR_CF_AI_TOKEN||!/^[-A-Za-z0-9_]{20,256}$/.test(env.RADAR_CF_AI_TOKEN)){output.status='not_admitted';return output;}
  if(cases.length>12||cases.some(c=>!validCase(c))||new Set(cases.map(c=>c.id)).size!==cases.length||new Set(cases.map(c=>c.source_key)).size!==cases.length){output.status='invalid_request';return output;}
- const rows=cases.filter(c=>c.step_gap_candidate||c.card_summary_ellipsis||c.card_term_ellipsis.length>0||c.possible_missing_term_context.length>0).slice(0,MAX_CANDIDATES);
+ const candidates=cases.filter(c=>c.step_gap_candidate||c.card_summary_ellipsis||c.card_term_ellipsis.length>0||c.possible_missing_term_context.length>0);
+ output.candidates=candidates.length;
+ const rows=candidates.slice(0,MAX_CANDIDATES);
  if(!rows.length)return output;
- const state=Object.fromEntries(rows.map((c,i)=>['c'+(i+1),{source_ordered_steps:c.source_ordered_steps,card_extracted_steps:c.card_extracted_steps,card_summary_ellipsis:c.card_summary_ellipsis,
-  card_term_ellipsis:c.card_term_ellipsis,possible_missing_term_context:c.possible_missing_term_context,step_gap_candidate:c.step_gap_candidate}]));
- const questions=Object.fromEntries(rows.map((_,i)=>['c'+(i+1),{type:'choice',instructions:`Assess candidate c${i+1} from these bounded observed signals only. Captured source is one displayed post, not proof of whole-card attribution. Never clear the card or infer omitted values.`,criteria:{
-  review_supported:'The exact captured post and visible card show a possible material fidelity gap worth human review.',
-  review_not_supported:'These signals do not establish a material fidelity gap; this is not source or card clearance.',
-  insufficient:'The signal is ambiguous or insufficient for an advisory assessment.'}}]));
- const body=JSON.stringify({model:'clef-flash',state:{cases:state},questions});
- if(Buffer.byteLength(body)>MAX_REQUEST_BYTES){output.status='invalid_request';return output;}
+ const payload=()=>{
+  const state=Object.fromEntries(rows.map((c,i)=>['c'+(i+1),{source_ordered_steps:c.source_ordered_steps,card_extracted_steps:c.card_extracted_steps,card_summary_ellipsis:c.card_summary_ellipsis,
+   card_term_ellipsis:c.card_term_ellipsis,possible_missing_term_context:c.possible_missing_term_context,step_gap_candidate:c.step_gap_candidate}]));
+  const questions=Object.fromEntries(rows.map((_,i)=>['c'+(i+1),{type:'choice',instructions:`Assess candidate c${i+1} from these bounded observed signals only. Captured source is one displayed post, not proof of whole-card attribution. Never clear the card or infer omitted values.`,criteria:{
+   review_supported:'The exact captured post and visible card show a possible material fidelity gap worth human review.',
+   review_not_supported:'These signals do not establish a material fidelity gap; this is not source or card clearance.',
+   insufficient:'The signal is ambiguous or insufficient for an advisory assessment.'}}]));
+  return JSON.stringify({model:'clef-flash',state:{cases:state},questions});
+ };
+ let body=payload();
+ while(rows.length&&Buffer.byteLength(body)>MAX_REQUEST_BYTES){rows.pop();body=payload();}
+ if(!rows.length){output.status='invalid_request';return output;}
  output.expected_choices=rows.length;output.attempted=true;output.usage.reserved_neurons_estimate=RESERVED_NEURONS;
  let raw:unknown;try{
   const r=await call('https://api.cloudflare.com/client/v4/accounts/'+env.RADAR_CF_ACCOUNT_ID+'/ai/run/'+MODEL,{method:'POST',headers:{Authorization:'Bearer '+env.RADAR_CF_AI_TOKEN,'Content-Type':'application/json',Accept:'application/json'},body,redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10_000)});

@@ -80,7 +80,7 @@ type FinishReason = 'stop'|'length'|'content_filter'|'tool_calls'|'function_call
 type FailureReason = 'http_quota'|'http_error'|'network_error'|'missing_body'|'response_read_error'|'response_too_large'|
   'invalid_envelope_json'|'invalid_envelope_shape'|'provider_not_successful'|'invalid_result'|'model_mismatch'|
   'invalid_choice_envelope'|'missing_finish_reason'|'finish_not_stop'|'refusal'|'unexpected_tool_call'|'output_limit_exceeded'|
-  'usage_unreported'|'missing_content'|'content_too_large'|'invalid_content_json'|'invalid_content_shape'|'wrong_choice_count'|'invalid_tuple'|'duplicate_case'|'disallowed_choice';
+  'usage_unreported'|'usage_limit_exceeded'|'missing_content'|'content_too_large'|'invalid_content_json'|'invalid_content_shape'|'wrong_choice_count'|'invalid_tuple'|'duplicate_case'|'disallowed_choice';
 type Receipt = {cards:number; request_bytes:number; status:'ok'|'quota'|'unavailable'|'invalid_response';
   expected_choice_count:number; received_choice_count:number|null; reason:FailureReason|null; finish_reason:FinishReason|null; http_status:number|null;
   input_tokens:number|null; output_tokens:number|null; reasoning_tokens:number|null; output_cap_reached:boolean|null; neurons:number|null};
@@ -307,6 +307,12 @@ async function runDigestArm(input:unknown,env:Env,call:Call,prior:unknown,now:nu
        const decisions=modelChoices(out,receipt,batch);
        if('reason' in decisions){failed(decisions.reason);break;}
        if(policy.requireMeasured&&receipt.neurons===null){failed('usage_unreported');break;}
+       if(policy.sourceOnly){
+         if(receipt.input_tokens===null||receipt.output_tokens===null){failed('usage_unreported');break;}
+         // Existing conservative per-call workload reservation; if actual
+         // provider usage exceeds it, do not issue another source-only call.
+         if(receipt.input_tokens<=0||receipt.input_tokens>24_576||(receipt.neurons??Infinity)>150){failed('usage_limit_exceeded');break;}
+       }
        for(const [i,c] of batch.entries()){entries.set(c.id,entry(c,decisions.value[i]!,'ai'));d.ai++;}
        receipt.status='ok';pos+=batch.length;
      }catch{failed(receipt.status==='unavailable'?'network_error':'response_read_error');break;}
