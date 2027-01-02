@@ -29,8 +29,10 @@ const X_REASON_LABELS: Record<XFailureReason, string> = {
 function xDiagnosticText(source: SourceHealth): string | null {
   const attempt = source.xLastAttemptAt;
   if (source.platform !== 'x' || source.status === 'ok' || !Array.isArray(source.xFailureReasons) ||
-      typeof attempt !== 'number' || !Number.isFinite(attempt) || attempt <= 0 || attempt > Date.now()) return null;
-  const labels = X_FAILURE_REASONS.filter(reason => source.xFailureReasons?.includes(reason)).map(reason => X_REASON_LABELS[reason]);
+      typeof attempt !== 'number' || !Number.isFinite(attempt) || attempt <= 0) return null;
+  // Worker validates timestamps; a browser's clock can lag the Worker's.
+  const observed = new Set(source.xFailureReasons);
+  const labels = X_FAILURE_REASONS.filter(reason => observed.has(reason)).map(reason => X_REASON_LABELS[reason]);
   return labels.length ? `Last attempt ${formatRelativeTime(attempt)}: ${labels.join(' · ')}` : null;
 }
 

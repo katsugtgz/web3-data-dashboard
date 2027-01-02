@@ -52,7 +52,7 @@ test('Sources trigger identifies a failed refresh without relabeling retained li
 test('X degraded labels explain unverified coverage without declaring a confirmed outage', () => {
   const sources: SourceHealth[] = [
     { id: 'x:fixture', platform: 'x', handle: 'fixture', status: 'degraded', lastOkAt: 1,
-      xFailureReasons: ['http_403', 'rate_limited'], xLastAttemptAt: Date.now() - 60_000 },
+      xFailureReasons: ['http_403', 'rate_limited'], xLastAttemptAt: Date.now() + 60_000 },
     { id: 'x:old', platform: 'x', handle: 'old', status: 'down', lastOkAt: 1 },
     { id: 'tg:fixture', platform: 'telegram', handle: 'fixture', status: 'ok', lastOkAt: 1 },
   ];
