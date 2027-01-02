@@ -7,7 +7,7 @@ const MAX_CHECKS = 32;
 const KEY = /^[A-Za-z0-9:_./-]{1,160}$/;
 const SURFACES = new Set(['live:feed:score', 'live:feed:new', 'snapshot:feed']);
 const REPAIR_CANDIDATES = new Set(['duplicate_feed_id', 'item_timestamp_conflict', 'invalid_deadline']);
-const REVIEW_CANDIDATES = new Set(['policy_candidate','free_fee_conflict','invalid_reward_claim','publisher_count_inconsistent','historical_policy_review','excluded_content','feed_fidelity_review','public_drop_noise_candidate','cross_sort_material_conflict']);
+const REVIEW_CANDIDATES = new Set(['policy_candidate','free_fee_conflict','invalid_reward_claim','publisher_count_inconsistent','historical_policy_review','excluded_content','feed_fidelity_review','public_drop_noise_candidate','cross_sort_material_conflict','duplicate_feed_project_review']);
 const UNKNOWN_RULES = new Set(['stale_data','invalid_timestamp','observation_unavailable','snapshot_refresh_failed']);
 export type RepairIncident = {
   incident_id: string;

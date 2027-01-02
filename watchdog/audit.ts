@@ -9,6 +9,7 @@ import type { AirdropFeed, FeedItem, MarketsResponse } from '../shared/types';
 import { publicFeedItem, publicCard, publicTge } from './public-shape';
 import { isPublicDropNoise } from '../shared/dropNoise';
 import { collectCrossSortMaterial, inspectCardFidelity } from './card-quality';
+import { duplicateFeedCandidates } from './feed-duplicates';
 
 export const SITE = 'https://katsugtgz.github.io/web3-data-dashboard/';
 export const WORKER = 'https://web3-radar.naufalmahdi0902.workers.dev/';
@@ -139,9 +140,13 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
   // neither card nor its source refs are changed or merged.
   type TokenomicsGroup = {ids:Set<string>; refs:Set<string>; issuer:string; publisher:string};
   const tokenomicsGroups = new Map<string, Map<string, TokenomicsGroup>>();
+  const duplicateRows = new Map<string,FeedItem[]>();
   const inspectItems = (surface:string,values:unknown[],seen:Set<string>) => {
     for (const raw of values) {
       const item=publicFeedItem(raw);
+      const rows=duplicateRows.get(surface)??[];
+      if(rows.length<=2000)rows.push(item);
+      duplicateRows.set(surface,rows);
       const id=stableKey(item.id,'item');
       if (seen.has(id)) add('duplicate_feed_id',surface,'review',id);
       seen.add(id);
@@ -324,6 +329,8 @@ export async function audit(read: Read = readPublic, now = Date.now(), revision 
       distinct_source_ref_count:group.refs.size, untrusted_source_text:true,
     });
   }
+  for(const [surface,items] of duplicateRows) for(const candidate of duplicateFeedCandidates(items))
+    add('duplicate_feed_project_review',surface,'review',candidate.key,{basis:candidate.basis,cluster_ids:candidate.cluster_ids,untrusted_source_text:true});
   report.findings.sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint));
   report.status=report.findings.some(f=>f.severity==='fail')?'fail':report.findings.some(f=>f.severity==='unavailable')?'incomplete':report.findings.some(f=>f.severity==='review')?'review':'pass';
   return report;
