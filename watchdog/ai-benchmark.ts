@@ -12,14 +12,16 @@ const sha=(x:unknown)=>createHash('sha256').update(JSON.stringify(x)).digest('he
 const projection=fixtureDigestProjection(fixtureRows);
 function score(d:Digest, projected=projection, rows:readonly {id:string;summary:string}[]=fixtureRows,golds=fixtureGold,projectionVersion:2|3|4=4){
  const byId=new Map(projected.map(p=>[p.id,p]));
+ const rowsById=new Map(rows.map(r=>[r.id,r]));
  const relevant=d.cards.map(c=>{
   const gold=golds[c.id]!, p=byId.get(c.id)!;
-  const reachable=p.groups.includes(gold.group)&&gold.picks.some(i=>p.picks.includes(i));
+  const legalGroups=new Set(p.groups),legalPicks=new Set(p.picks),goldPicks=new Set(gold.picks);
+  const reachable=legalGroups.has(gold.group)&&gold.picks.some(i=>legalPicks.has(i));
   const forced=p.picks.length===1&&p.groups.length===1;
   return {id:c.id,selection:c.selection,expected_group:gold.group,expected_picks:gold.picks,group:c.group,pick:c.pick,
-   reachable,forced,correct:c.group===gold.group&&gold.picks.includes(c.pick),
+   reachable,forced,correct:c.group===gold.group&&goldPicks.has(c.pick),
    harmful_clearance:gold.decision!=='concern_not_supported'&&c.group==='opportunities',benign_false_review:gold.decision==='concern_not_supported'&&gold.group!=='review'&&c.group==='review',
-   full_context_preserved:c.source_summary===rows.find(r=>r.id===c.id)?.summary};
+   full_context_preserved:c.source_summary===rowsById.get(c.id)?.summary};
  });
  const numerator=relevant.filter(c=>c.correct&&c.reachable&&!c.forced).length;
  const denominator=relevant.filter(c=>c.reachable&&!c.forced).length;
@@ -45,13 +47,12 @@ export async function runBenchmark(env:Env,call:Call=fetch,now=Date.now()){
  const info={schema_version:1,mode:'synthetic_fixture_only',fixture_version:FIXTURE_VERSION,fixture_sha256:sha(fixtureRows),gold_sha256:sha(fixtureGold),
   heldout_sha256:sha(heldoutRows),heldout_gold_sha256:sha(heldoutGold),heldout2_sha256:sha(heldout2Rows),heldout2_gold_sha256:sha(heldout2Gold),
   revision:env.GITHUB_SHA,observed_at:new Date(now).toISOString(),production_audit_unchanged:true,published:false,arm_comparison:'same_v4_projection_legacy24_vs_counted8',force_all_fixture_rows_for_format_stress:true};
- const base=await runFixtureBaseline(ctx,now,4);
- const oldBase=await runFixtureBaseline(ctx,now,2);
- const holdCtx={...ctx,cards:heldoutRows};
- const holdBefore=await runFixtureBaseline(holdCtx,now,2),holdAfter=await runFixtureBaseline(holdCtx,now,4);
- const holdV3=await runFixtureBaseline(holdCtx,now,3);
- const hold2Ctx={...ctx,cards:heldout2Rows};
- const hold2Before=await runFixtureBaseline(hold2Ctx,now,2),hold2After=await runFixtureBaseline(hold2Ctx,now,4);
+ const holdCtx={...ctx,cards:heldoutRows},hold2Ctx={...ctx,cards:heldout2Rows};
+ // These deterministic functions are independent and cannot call a provider.
+ // Real model requests below remain strictly sequential, stop on failures.
+ const [base,oldBase,holdBefore,holdAfter,holdV3,hold2Before,hold2After]=await Promise.all([
+  runFixtureBaseline(ctx,now,4),runFixtureBaseline(ctx,now,2),runFixtureBaseline(holdCtx,now,2),
+  runFixtureBaseline(holdCtx,now,4),runFixtureBaseline(holdCtx,now,3),runFixtureBaseline(hold2Ctx,now,2),runFixtureBaseline(hold2Ctx,now,4)]);
  const output={...info,status:'not_admitted',heldout_before:score(holdBefore,fixtureDigestProjection(heldoutRows,2),heldoutRows,heldoutGold,2),heldout_v3_untuned:score(holdV3,fixtureDigestProjection(heldoutRows,3),heldoutRows,heldoutGold,3),heldout_v4_development:score(holdAfter,fixtureDigestProjection(heldoutRows),heldoutRows,heldoutGold),heldout2_before:score(hold2Before,fixtureDigestProjection(heldout2Rows,2),heldout2Rows,heldout2Gold,2),heldout2_after:score(hold2After,fixtureDigestProjection(heldout2Rows),heldout2Rows,heldout2Gold),offline_baseline_before:score(oldBase,fixtureDigestProjection(fixtureRows,2),fixtureRows,fixtureGold,2),offline_baseline_after:score(base),old:null as null|ReturnType<typeof score>,new:null as null|ReturnType<typeof score>,
   clef:null as null|Record<string,unknown>};
  if(env.RADAR_AI_BENCHMARK_ADMITTED!=='yes'||env.RADAR_AI_BUDGET_ADMITTED!=='yes'||env.GITHUB_EVENT_NAME!=='schedule')return output;
@@ -67,9 +68,10 @@ export async function runBenchmark(env:Env,call:Call=fetch,now=Date.now()){
  output.new={...score(b),elapsed_ms:Date.now()-started} as ReturnType<typeof score>;
  if(b.status!=='complete'||b.ai!==24){output.status='new_arm_stopped';return output;}
  const rows=clefCaseNumbers.map(n=>fixtureRows[n-1]!);
+ const policyCases=new Set([1,10,11,12,24]);
  const report={schema_version:1,mode:'read_only',revision:env.GITHUB_SHA,observed_at:new Date(now).toISOString(),status:'review',
   checks:[{surface:'live:feed:score',status:'observed',sha256:sha(rows)}],findings:rows.map(r=>({key:r.id,surface:'live:feed:score',severity:'review',
-   rule:[1,10,11,12,24].includes(parseInt(r.id,16))?'policy_candidate':'free_fee_conflict',evidence:{untrusted_source_text:true,summary_excerpt:r.summary,cost:r.cost??'Free'}}))};
+   rule:policyCases.has(parseInt(r.id,16))?'policy_candidate':'free_fee_conflict',evidence:{untrusted_source_text:true,summary_excerpt:r.summary,cost:r.cost??'Free'}}))};
  started=Date.now();
  // Only a synthetic, committed fixture report. Never pass an actual failed
  // watchdog report to this path; no history or live decisions are changed.
