@@ -1,0 +1,16 @@
+worker/src/normalize/airdropAlertTelegram.ts
+  h_cc1f32aec57e6b 14
+worker/test/airdropalert-telegram.test.ts
+  h_cc1f32aec57e6b 53-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "da7ca89773bda5a642d2dd4eeb54a696fe4f16a1",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
