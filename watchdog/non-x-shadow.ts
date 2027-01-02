@@ -73,6 +73,7 @@ export async function runNonXShadow(report:unknown,manifest:unknown,env:Env,deta
  const output={schema_version:2,mode:'non_x_source_only_shadow',revision:env.GITHUB_SHA??null,observed_at:new Date(now).toISOString(),audit_status:['pass','review','fail','incomplete'].includes(String(observedStatus))?String(observedStatus):'unknown',excluded_platform:null as string|null,
   source_scope:'exact displayed Telegram capture only; aggregate card claims not verified',published:false,repair_authorized:false,history_valid:false,status:'not_admitted',
   candidates:0,detail_calls:0,captured:0,model_eligible:0,gemma_admitted:0,prior_skipped:0,omitted:0,no_signal:0,reviewed_captures:[] as CaptureReceipt[],reviewed_source_keys:[] as string[],
+  reused_evidence:[] as {id:string;source:SourceCandidate['ref'];source_key:string;card_key:string;capture_digest:string;source_last_ok_at:number}[],
   evidence:[] as {id:string;source:SourceCandidate['ref'];source_key:string;card_key:string;capture_digest:string;source_last_ok_at:number;card_term_ellipsis:string[];source_term_mentions:string[];possible_missing_term_context:string[];card_extracted_steps:number;card_summary_ellipsis:boolean;source_ordered_steps:number|null;source_extracted_steps:number;step_gap_candidate:boolean;model_eligible:boolean;decision_eligible:boolean}[],
   decision:null as Awaited<ReturnType<typeof runSourceDecision>>|null,
   digest:null as Awaited<ReturnType<typeof runSourceOnlyDigest>>|null};
@@ -98,7 +99,7 @@ export async function runNonXShadow(report:unknown,manifest:unknown,env:Env,deta
   const capture=captured(c,raw);if(!capture){output.omitted++;return visit(index+1);}
   output.captured++;
   const reviewKey=captureKey(c.key,capture.digest);
-  if(previous.has(reviewKey)){output.prior_skipped++;return visit(index+1);}
+  if(previous.has(reviewKey)){output.prior_skipped++;output.reused_evidence.push({id:c.id,source:c.ref,source_key:reviewKey,card_key:c.key,capture_digest:capture.digest,source_last_ok_at:c.lastOkAt});return visit(index+1);}
   const receipt={card_key:c.key,capture_digest:capture.digest,review_key:reviewKey};pending.set(c.id,receipt);
   const present=new Set(c.cardTermPresence);
   const termContext=capture.termSignals.filter(t=>!present.has(t));
