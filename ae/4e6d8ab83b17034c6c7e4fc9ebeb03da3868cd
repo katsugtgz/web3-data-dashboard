@@ -1,0 +1,22 @@
+docs/watchdog-ai.md
+  h_cc1f32aec57e6b 60,66
+watchdog/ai-digest.ts
+  h_cc1f32aec57e6b 83,310-315
+watchdog/non-x-decision.ts
+  h_cc1f32aec57e6b 34,41-43,45-56
+watchdog/non-x-shadow.test.ts
+  h_cc1f32aec57e6b 44-45,96-118
+watchdog/non-x-shadow.ts
+  h_cc1f32aec57e6b 57,59-67,73,75-76,82,85-91,95,100-102,108-109,112,116,118-122,126-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae4e6d8ab83b17034c6c7e4fc9ebeb03da3868cd",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
