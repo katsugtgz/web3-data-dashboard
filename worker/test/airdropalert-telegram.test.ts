@@ -50,6 +50,9 @@ test('publisher-specific mixed guide and generic no-guide messages do not become
 
 test('verified single-guide free testnet qualification remains attributable; footer giveaway is not the testnet reward or deadline', () => {
   expect(parse(orbinum)).toMatchObject({ project: 'ORBINUM', isRelevantDrop: true, cost: 'Free' });
+  for (const extra of ['Fee-free.', 'Participate without fees.', 'No fees.']) {
+    expect(parse({ ...orbinum, text: orbinum.text + '<br>' + extra }).isRelevantDrop).toBe(true);
+  }
   const r = parse(real);
   expect(r).toMatchObject({ project: 'REAL FINANCE', isRelevantDrop: true, cost: 'Free' });
   expect(r.rewardPool).toBeUndefined();
