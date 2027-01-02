@@ -1,0 +1,20 @@
+src/components/DashboardFreshness.test.tsx
+  h_cc1f32aec57e6b 9,57-75
+worker/src/sources/x.ts
+  h_cc1f32aec57e6b 840
+worker/test/x-freshness.test.ts
+  h_cc1f32aec57e6b 256-268
+worker/test/x.test.ts
+  h_cc1f32aec57e6b 124,133,142,782,977,985,993,1024,1069,1077,1317
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "65275489dfbf7f146a1637ba9b7f0199fa98b880",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
