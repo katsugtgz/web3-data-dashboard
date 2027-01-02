@@ -1,0 +1,20 @@
+worker/src/index.ts
+  h_cc1f32aec57e6b 922,924
+worker/test/cron-resilience.test.ts
+  h_cc1f32aec57e6b 2318,2333,2337
+worker/test/etag.test.ts
+  h_cc1f32aec57e6b 16,20,24-25
+worker/test/invalid-host.test.ts
+  h_cc1f32aec57e6b 4-5,79-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2f42464a09cdea82482a0b8a021f569fa702aa4f",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
