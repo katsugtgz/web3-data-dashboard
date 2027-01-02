@@ -61,7 +61,7 @@ export function scopeAirdropAlertTelegram(text: string, urls: readonly string[],
     if (ADDITIONAL_PROMO.test(line)) { inPromo = true; return false; }
     return !inPromo || GLOBAL_FREE.test(line);
   }).join('\n');
-  if (!/\btestnet\b/i.test(scoped) || !FREE_SCOPE.test(scoped) || FREE_CONTRADICTION.test(scoped) || !TESTNET_ACTION.test(scoped) ||
+  if (!/\btestnet\b/i.test(scoped) || !FREE_SCOPE.test(scoped) || lines.some(line => FREE_CONTRADICTION.test(line) && !(/^\W*(?:additional|bonus)\s+free\s+(?:giveaway|raffle|lottery)\s+(?:ended|expired|closed|unavailable)[.!]?\s*$/i.test(line))) || !TESTNET_ACTION.test(scoped) ||
       lines.some(line => CAPITAL_ACTION.test(line) || CAPITAL_TERM.test(line.replace(NO_CAPITAL, '')))) return { eligible: false };
   return { eligible: true, guide, text: scoped, project: headline.trim() };
 }

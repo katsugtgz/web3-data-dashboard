@@ -65,6 +65,7 @@ test('verified single-guide free testnet qualification remains attributable; foo
   const endedPromotion = parse({ ...real, text: real.text.replace('Additional 500 $USDC giveaway until January 30.', 'Additional free giveaway ended.') });
   expect(endedPromotion).toMatchObject({ project: 'REAL FINANCE', isRelevantDrop: true, cost: 'Free' });
   expect(endedPromotion.summary).not.toContain('giveaway ended');
+  expect(parse({ ...real, text: real.text + '<br>The testnet is not free to participate.' }).isRelevantDrop).toBe(false);
   expect(countPublishers(['telegram:' + handle, 'x:airdropalertcom', 'feed:airdropalert_calendar'])).toBe(1);
   expect(SEED_SOURCES.find(s => s.platform === 'telegram' && s.handle === handle)?.enabled).toBe(true);
 });
