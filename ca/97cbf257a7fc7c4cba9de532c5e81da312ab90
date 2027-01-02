@@ -1,0 +1,16 @@
+shared/publicMarkets.test.ts
+  h_cc1f32aec57e6b 36-42
+shared/publicMarkets.ts
+  h_cc1f32aec57e6b 32-35,40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ca97cbf257a7fc7c4cba9de532c5e81da312ab90",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
