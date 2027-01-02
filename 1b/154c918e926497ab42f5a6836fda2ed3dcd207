@@ -1,0 +1,24 @@
+docs/feed-freshness.md
+  h_cc1f32aec57e6b 44-49
+src/components/DashboardFreshness.test.tsx
+  h_cc1f32aec57e6b 50-59
+src/components/SourcesHealthPopover.tsx
+  h_cc1f32aec57e6b 10,97-99,148
+worker/src/sources/x.ts
+  h_cc1f32aec57e6b 29-30,46,78-100,147,165,179,471-472,480,616,758-761,835-842,844-845,847,939-945,992
+worker/test/x-freshness.test.ts
+  h_cc1f32aec57e6b 181-255
+worker/test/x.test.ts
+  h_cc1f32aec57e6b 674,1364
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1b154c918e926497ab42f5a6836fda2ed3dcd207",
+  "prompts": {},
+  "humans": {
+    "h_cc1f32aec57e6b": {
+      "author": "Muhammad Naufal Mahdi <053792227@ecampus.ut.ac.id>"
+    }
+  }
+}
